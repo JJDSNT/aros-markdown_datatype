@@ -244,12 +244,27 @@ def check(dump, markdown, gfm):
     got = Projection(tree, markdown).run()
     return got
 
+def check_display(exe, markdown, gfm):
+    # Independent width-unconstrained layout differential, not an HTML
+    # oracle. The C test checks semantic/display roundtrips and every
+    # emitted fragment's text, node, style, link and image attribution.
+    p = subprocess.run([str(exe.resolve()), "--gfm" if gfm else "--commonmark"],
+                       input=markdown.encode("utf-8"), capture_output=True, timeout=10)
+    if p.returncode:
+        raise RuntimeError(f"display projection failed ({p.returncode}): {p.stderr[:500]!r}")
+    return int(p.stdout)
+
 # Coverage guards: fail if the exact corpus format, selection or totals change.
 CORPORA = (
     ("commonmark-0.31.2.txt", False, 652, 652),
     ("gfm-0.29.txt", True, 672, 24),
     ("gfm-extensions.txt", True, 30, 27),
 )
+
+# Number of independently validated scopes of the pinned semantic model,
+# including headings, cells and direct inline groups in tight list items.
+DISPLAY_EXPECTED_SCOPES = {"commonmark-0.31.2.txt":728, "gfm-0.29.txt":64,
+                           "gfm-extensions.txt":176}
 
 def matches(got, want):
     return got == want or canonical(got) == canonical(want)
@@ -280,6 +295,7 @@ def main():
     p.add_argument("--spec-dir", type=Path, default=Path("build/deps/specs"))
     p.add_argument("--known", type=Path, default=Path("tests/conformance-known.json"))
     p.add_argument("--reference", type=Path, help="optional pinned MD4C HTML oracle")
+    p.add_argument("--display", type=Path, help="optional logical display/layout differential executable")
     p.add_argument("--report", type=Path)
     args = p.parse_args()
     known = {}
@@ -289,6 +305,7 @@ def main():
             raise ValueError("invalid/duplicate reviewed difference")
         known[key] = entry
     failures, unexpected, counts, observed = [], [], {}, set()
+    display_counts = {}
     for corpus, gfm, expected_total, expected_selected in CORPORA:
         cases = list(examples(args.spec_dir / corpus))
         if len(cases) != expected_total:
@@ -296,6 +313,7 @@ def main():
         counts[corpus] = {"total":0, "matches":0, "crash_only":0,
                           "upstream":0, "profile":0, "unexpected":0}
         stats = counts[corpus]
+        display_count = 0
         for num, section, md, want in cases:
             # GFM 0.29 has an older CommonMark baseline. Only the tagged
             # extension sections are evaluated; 0.31.2 is exercised above.
@@ -309,6 +327,11 @@ def main():
                 continue
             stats["total"] += 1
             key = (corpus, num)
+            if args.display:
+                try:
+                    display_count += check_display(args.display, md, gfm)
+                except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+                    raise RuntimeError(f"{key}: display differential: {e}") from e
             got = check(args.dump.resolve(), md, gfm)
             if key == ("gfm-extensions.txt", 20):
                 if want.strip() != "<IGNORE>" or key in known:
@@ -341,6 +364,11 @@ def main():
             failures.append(record)
         if stats["total"] != expected_selected:
             raise ValueError(f"{corpus}: incorrect selected coverage {stats['total']}")
+        if args.display:
+            if display_count != DISPLAY_EXPECTED_SCOPES[corpus]:
+                raise ValueError(f"{corpus}: display scope coverage changed: {display_count}")
+            display_counts[corpus] = {"examples":stats["total"], "scopes":display_count}
+            print(f"{corpus}: {display_count} display scopes across {stats['total']} examples match layout")
         print(f"{corpus}: {stats['matches']}/{stats['total']} semantic projection matches; "
               f"{stats['crash_only']} crash-only; {stats['upstream']} upstream, "
               f"{stats['profile']} profile, {stats['unexpected']} unexpected")
@@ -355,8 +383,10 @@ def main():
     passed=sum(v["matches"] for v in counts.values())
     crash=sum(v["crash_only"] for v in counts.values())
     if args.report:
-        args.report.write_text(json.dumps({"counts":counts,"failures":failures,"unexpected":unexpected},
-                                          ensure_ascii=False,indent=2)+"\n")
+        report = {"counts":counts,"failures":failures,"unexpected":unexpected}
+        if args.display:
+            report["display_projection"] = display_counts
+        args.report.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")
     print(f"{passed}/{total} matched, {crash} crash-only passed, "
           f"{len(failures)} differences, {len(unexpected)} regression findings")
     return 1 if unexpected else 0

@@ -1,5 +1,10 @@
 # Portable semantic conformance — CommonMark and selected GFM
 
+> Later checkpoint: [logical paragraph display projection](portable-display-paragraph.md)
+> adds a width-independent semantic/display map and optional whole-scope
+> grapheme analysis. Visual bidi, cross-style shaping and rendering
+> integration remain open. The evidence below describes this checkpoint.
+
 Date: 2026-12-18. Scope: R2/R4/R5 portable grammar and regression gate.
 No native AROS or full rendering acceptance.
 

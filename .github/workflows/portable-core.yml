@@ -33,7 +33,7 @@ jobs:
         run: make test
       - name: Fetch pinned CommonMark and GFM conformance examples
         run: make conformance-deps
-      - name: Check semantic conformance and reproduce known upstream differences
+      - name: Check semantic and display conformance; reproduce known upstream differences
         run: make test-conformance
       - name: Run address, undefined-behavior, and leak checks
         env:
@@ -59,7 +59,7 @@ jobs:
         run: make test-cairo render-demo
       - name: Fetch pinned optional Unicode segmentation sources and corpus
         run: make unicode-deps
-      - name: Qualify Unicode boundaries, LTR itemization and CJK wrapping
+      - name: Qualify Unicode boundaries, paragraph analysis, LTR itemization and CJK wrapping
         run: make BUILD=build/unicode UNICODE_BREAKS=1 test-unicode test-itemize test-cairo render-demo
       - name: Upload rendered Markdown sample
         uses: actions/upload-artifact@v4

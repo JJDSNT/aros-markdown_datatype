@@ -1,5 +1,10 @@
 # Portable layout — headless reflow checkpoint
 
+> Later checkpoint: [logical paragraph display projection](portable-display-paragraph.md)
+> adds a width-independent semantic/display map and optional whole-scope
+> grapheme analysis. Visual bidi, cross-style shaping and rendering
+> integration remain open. The evidence below describes this checkpoint.
+
 > Later checkpoint: [optional mixed-script LTR shaping and reflow](portable-mixed-script.md)
 > extends the restricted profile within one semantic span. The evidence
 > and limitations below describe this original checkpoint; paragraph-wide

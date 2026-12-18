@@ -1,5 +1,10 @@
 # Portable interaction — selection, copy and syntax coloring
 
+> Later checkpoint: [logical paragraph display projection](portable-display-paragraph.md)
+> adds a width-independent semantic/display map and optional whole-scope
+> grapheme analysis. Visual bidi, cross-style shaping and rendering
+> integration remain open. The evidence below describes this checkpoint.
+
 Date: 2026-12-18. Advances R2/R3/R5 portable portions on top of the
 [code checkpoint](portable-code.md). Native acceptance remains open.
 

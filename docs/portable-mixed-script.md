@@ -1,5 +1,10 @@
 # Optional mixed-script LTR shaping and reflow
 
+> Later checkpoint: [logical paragraph display projection](portable-display-paragraph.md)
+> adds a width-independent semantic/display map and optional whole-scope
+> grapheme analysis. Visual bidi, cross-style shaping and rendering
+> integration remain open. The evidence below describes this checkpoint.
+
 Date: 2026-12-18. Advances R2/R3/R5 after the
 [Unicode boundary checkpoint](portable-unicode-segmentation.md).
 No new dependencies, native binary, or native acceptance.

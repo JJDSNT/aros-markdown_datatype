@@ -26,7 +26,12 @@ remains independent of Sapience, Bellatrix and other application projects.
   grapheme-safe script ranges inside a semantic span, exact multi-face
   shaping/caret geometry and verified mixed Latin/Han/kana wrap;
   default core/profile unchanged.
-- [ ] Improve source/display mapping and paragraph-level Unicode
+- [x] [Logical paragraph display projection](portable-display-paragraph.md):
+  bounded semantic/display byte mapping, paragraph/heading/cell/tight
+  list groups, full-scope optional grapheme/line opportunities and
+  cross-style grapheme selection API; 703/703 corpus input differentials
+  (968 scopes). Existing visual layout stays unchanged.
+- [ ] Integrate the logical display stream into paragraph-level Unicode
   itemization/line-breaking (full line-break corpus, language/punctuation
   tailoring, bidi/UAX #9, cross-style grapheme/caret policy), font
   discovery/style matching and emoji/color fallback. Restricted mixed LTR
