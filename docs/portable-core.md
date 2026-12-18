@@ -113,9 +113,11 @@ Linux x86-64, GCC 14.2, C99 with warnings-as-errors for project code:
   The CI workflow runs the normal tests and attempts ASan/UBSan/LeakSanitizer
   on a hosted runner, separately from SDK/AROS qualification.
 
-These are focused tests, **not the entire CommonMark 0.31.2 or GFM
-conformance suite**, and not evidence of big-endian correctness on real
-hardware. The source uses explicit UTF-8 byte operations and native in-memory
+These initial focused tests were not the entire CommonMark/GFM suite.
+The later [conformance checkpoint](portable-conformance.md) exercises all
+652 CommonMark 0.31.2 cases and selected GFM extension corpora, with
+reviewed differences. Neither checkpoint proves big-endian correctness on
+real hardware. The source uses explicit UTF-8 byte operations and native in-memory
 indices (no binary serialization), but m68k and AROS hosted still need
 compiler/runtime and endian qualification.
 
@@ -125,7 +127,8 @@ compiler/runtime and endian qualification.
    measured-unit reflow and semantic fragment hit testing. Real font metrics,
    grapheme segmentation, shaping/bidi, native pixel rendering and full
    source mapping remain open.
-2. Add broader CommonMark/GFM fixture coverage, source-to-display mapping,
+2. The [conformance checkpoint](portable-conformance.md) adds pinned suite
+   coverage; close the recorded GFM gaps, add source-to-display mapping,
    bounds/robustness and cross-architecture tests.
 3. When the native SDK is accessible, qualify R1 descriptor/BOOPSI integration
    and R2 MultiView, then run C1a–C1c for Cairo/Pixman before enabling the

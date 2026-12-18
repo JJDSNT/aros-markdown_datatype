@@ -3,6 +3,7 @@ CC ?= cc
 AR ?= ar
 PYTHON ?= python3
 MD4C_DIR ?= build/deps/md4c
+SPEC_DIR ?= build/deps/specs
 BUILD ?= build
 CPPFLAGS += -Iinclude -I$(MD4C_DIR) -DMD4C_USE_UTF8
 CFLAGS ?= -O2 -g
@@ -64,8 +65,22 @@ test: $(BUILD)/test-amdt $(BUILD)/test-layout $(BUILD)/test-interaction $(BUILD)
 sanitize:
 	$(MAKE) BUILD=$(BUILD)/sanitize MD4C_DIR="$(MD4C_DIR)" CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test
 
+# Host-only conformance oracle. No HTML renderer is linked into libamdt.
+.PHONY: conformance-deps check-conformance-deps test-conformance
+conformance-deps:
+	$(PYTHON) tools/fetch_specs.py --dir "$(SPEC_DIR)"
+
+check-conformance-deps:
+	$(PYTHON) tools/fetch_specs.py --check --dir "$(SPEC_DIR)"
+
+$(BUILD)/md4c-reference: tools/md4c-reference.c $(SPEC_DIR)/md4c-html.c $(SPEC_DIR)/md4c-html.h $(BUILD)/md4c.o $(BUILD)/entity.o | $(BUILD) check-conformance-deps
+	$(CC) $(CPPFLAGS) -I$(SPEC_DIR) $(CFLAGS) $(DEP_WARN) tools/md4c-reference.c $(SPEC_DIR)/md4c-html.c $(BUILD)/md4c.o $(BUILD)/entity.o $(LDFLAGS) $(LDLIBS) -o $@
+
+test-conformance: check-conformance-deps $(BUILD)/amdt-dump $(BUILD)/md4c-reference
+	$(PYTHON) tests/test_conformance.py $(BUILD)/amdt-dump --spec-dir "$(SPEC_DIR)" --reference $(BUILD)/md4c-reference --report $(BUILD)/conformance.json
+
 clean:
-	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/markdown-preview.png"
+	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
 
 # Optional host OpenType qualification; default build remains dependency-free
 # except for the pinned MD4C sources. Override flags for alternative SDKs.

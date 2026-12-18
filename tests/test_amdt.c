@@ -131,6 +131,25 @@ static void table_and_strike(void)
     CHECK(!nth(d, AMDT_TABLE, 0) && !nth(d, AMDT_STRIKE, 0));
     amdt_free(d);
 }
+static void table_code_pipe_escape(void)
+{
+    const char *input="| f\\|oo | `a\\|b` |\n| --- | --- |\n"
+                      "| `b\\|c\\_d` | **`é\\|x`** |\n\n"
+                      "outside `a\\|b`\n\n```c\na\\|b\n```\n";
+    amdt_document *d=parse(input,1);
+    CHECK(eq(child_text(d,need(d,AMDT_TABLE_HEADER,0)),"f|oo"));
+    CHECK(eq(child_text(d,need(d,AMDT_INLINE_CODE,0)),"a|b"));
+    CHECK(eq(child_text(d,need(d,AMDT_INLINE_CODE,1)),"b|c\\_d"));
+    CHECK(eq(child_text(d,need(d,AMDT_INLINE_CODE,2)),"é|x"));
+    CHECK(eq(child_text(d,need(d,AMDT_INLINE_CODE,3)),"a\\|b"));
+    CHECK(eq(child_text(d,need(d,AMDT_CODE_BLOCK,0)),"a\\|b\n"));
+    CHECK(eq(amdt_source(d),input));
+    amdt_free(d);
+    d=parse(input,0);
+    CHECK(!nth(d,AMDT_TABLE,0));
+    CHECK(eq(child_text(d,need(d,AMDT_INLINE_CODE,0)),"a\\|b"));
+    amdt_free(d);
+}
 static void links_and_images(void)
 {
     amdt_document *d = parse("[label](https://example.org/?a=1&amp;b=2 'A &copy;') "
@@ -355,7 +374,7 @@ int main(void)
 {
     unsigned count = 0;
     RUN(empty); RUN(headings_emphasis); RUN(setext_and_nested_lists);
-    RUN(tasks_and_bom); RUN(table_and_strike); RUN(links_and_images);
+    RUN(tasks_and_bom); RUN(table_and_strike); RUN(table_code_pipe_escape); RUN(links_and_images);
     RUN(reference_link_and_extensions); RUN(entities); RUN(code_and_breaks); RUN(fenced_code_variants); RUN(fence_eof_indent_and_quotes);
     RUN(html_inert); RUN(preserve_source); RUN(malformed_utf8); RUN(limits);
     RUN(cancellation_checks); RUN(allocation_failures); RUN(separate_documents);

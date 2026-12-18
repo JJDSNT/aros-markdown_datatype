@@ -112,8 +112,9 @@ environment as the preceding checkpoint.
 ## Next
 
 Improve full Unicode shaping/segmentation/bidi, including a real font
-fallback strategy and safe line breaks; extend coverage to the pinned
-CommonMark/GFM conformance corpus. Optimize measured/positioned glyph
+fallback strategy and safe line breaks. The [conformance checkpoint](portable-conformance.md)
+adds the pinned CommonMark/GFM examples, fixes inline-code pipe escapes in
+tables and records upstream table grammar gaps. Optimize measured/positioned glyph
 runs and memory. On native AROS, add the descriptor/BOOPSI/MultiView
 adapter and qualify the Cairo/Pixman synchronization, bitmap bridge and
 big-endian targets. No native gate is declared accepted here.

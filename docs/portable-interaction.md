@@ -109,7 +109,8 @@ Linux x86-64 host:
   comparisons still pass.
 - ASan/UBSan ran locally with leak checking disabled due to the recorded
   host restriction. CI retains leak checking.
-- `make render-demo` renders the expanded 620x1102 fixture (40 lines,
+- Historical fixture before the [conformance checkpoint](portable-conformance.md):
+  `make render-demo` rendered the expanded 620x1102 fixture (40 lines,
   264 measured spans). SHA-256:
   `03fc00d8ed126585b74cf7d9e51f8f838fa4b1ed8debb710f16215bf448ae494`.
   A selected preview can be produced via:

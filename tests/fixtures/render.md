@@ -24,7 +24,7 @@ Um documento nativo, sem navegador. **Texto em negrito**, *itálico* e ~~riscado
 
 | Etapa | Resultado | Testes |
 | :--- | :---: | ---: |
-| Modelo semântico | Host OK | 19 |
+| Modelo semântico | Host OK | 20 |
 | Layout portátil | Host OK | 18 |
 | Seleção, cópia e sintaxe | Host OK | 6 |
 | Composição de glifos | Host OK | 6 |
@@ -64,5 +64,5 @@ console.log(mensagem); // Exibir mensagem
 ~~~
 
 ~~~json
-{"status": true, "testes": 59}
+{"status": true, "testes": 60}
 ~~~

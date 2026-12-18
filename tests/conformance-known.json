@@ -1,0 +1,79 @@
+[
+  {
+    "corpus": "gfm-0.29.txt",
+    "example": 203,
+    "category": "upstream",
+    "reason": "Header/delimiter column-count mismatch accepted as table; MD4C truncates header (content loss).",
+    "actual_sha256": "7eccbfc36e0c803155883660f4a77c6a7fecb9a066c790c759ec4f1eae09a348"
+  },
+  {
+    "corpus": "gfm-0.29.txt",
+    "example": 623,
+    "category": "upstream",
+    "reason": "Trailing period included in permissive www URL path.",
+    "actual_sha256": "3b2bb4bbec5a6349db4c07225955c7217ca423b75ae61e81b78adcc7505a0d72"
+  },
+  {
+    "corpus": "gfm-0.29.txt",
+    "example": 625,
+    "category": "upstream",
+    "reason": "Permissive autolink ends at balanced close parenthesis before suffix.",
+    "actual_sha256": "e8bcf69b37a90fbb0d820df58294a54c2eda47e46053f9127672591fe554a636"
+  },
+  {
+    "corpus": "gfm-0.29.txt",
+    "example": 626,
+    "category": "upstream",
+    "reason": "Permissive autolink with entity-like suffix not recognized.",
+    "actual_sha256": "d66586659fea7004cec52bb108dfe737770cca0a12a91cb0be25b6069d9f6467"
+  },
+  {
+    "corpus": "gfm-0.29.txt",
+    "example": 627,
+    "category": "upstream",
+    "reason": "Permissive autolink ending at less-than sign not recognized.",
+    "actual_sha256": "ced87477485d27ecbf3ab7f3afdb3cf9a742fe9bf75d3e2f8c7ea935960bc498"
+  },
+  {
+    "corpus": "gfm-0.29.txt",
+    "example": 652,
+    "category": "profile",
+    "reason": "GFM HTML tagfilter is an HTML-output rule; all raw HTML is already inert in DataType.",
+    "actual_sha256": "cf9a5f1c22770e19b895f41ff42ad0299d68d877ec67009ea2ed7dd9acaa7fe9"
+  },
+  {
+    "corpus": "gfm-extensions.txt",
+    "example": 7,
+    "category": "upstream",
+    "reason": "Header/delimiter column-count mismatch accepted as table; MD4C truncates header (content loss).",
+    "actual_sha256": "9fbefe3ab7dc5087a085d6b7a4e0a0b7fbc29a23c474460a5fa8598238c5dea8"
+  },
+  {
+    "corpus": "gfm-extensions.txt",
+    "example": 16,
+    "category": "upstream",
+    "reason": "Table after a multiline paragraph without blank separator not recognized.",
+    "actual_sha256": "d94c734423016f079c5348f1f9c5cd615d06a6cf9c133acf71894d7652ecc9ab"
+  },
+  {
+    "corpus": "gfm-extensions.txt",
+    "example": 18,
+    "category": "upstream",
+    "reason": "Nested single-tilde strikethrough delimiters resolve differently.",
+    "actual_sha256": "7bdb0f5a81bfa7b4a4c8619c512c2e6648f7a37189285f2aa77e01698561e872"
+  },
+  {
+    "corpus": "gfm-extensions.txt",
+    "example": 19,
+    "category": "upstream",
+    "reason": "Combined permissive autolink cases: Unicode targets, punctuation, prefix and underscore differences.",
+    "actual_sha256": "7460c317fdec70ed50ca494382b41007f46939999360987188f69425ba8da57a"
+  },
+  {
+    "corpus": "gfm-extensions.txt",
+    "example": 22,
+    "category": "profile",
+    "reason": "Tagfilter output differs; the older suite also expects different malformed declaration grammar. All raw HTML retained inert.",
+    "actual_sha256": "54a67e8df15fa47c61062c71f5c631fb00905cb396fc1d59fe17520cb537e9ca"
+  }
+]

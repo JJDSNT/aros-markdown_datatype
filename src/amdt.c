@@ -416,12 +416,52 @@ static int enter_span(MD_SPANTYPE t, void *detail, void *userdata)
     }
     return 0;
 }
+/* GFM table cells remove the escape of an embedded pipe before inline
+ * parsing, including inside code spans. MD4C retains that escape in
+ * MD_TEXT_CODE. Normalize only the final coalesced code leaf inside a cell;
+ * ordinary code, HTML, other backslashes and the original source stay intact.
+ * No other parser grammar changes are attempted here. */
+static int normalize_table_code(builder *b)
+{
+    amdt_document *d=b->doc;
+    uint32_t id,ancestor,leaf;
+    amdt_node *span,*text;
+    size_t read,write,end;
+    if (!b->opt.gfm || !b->depth) return 0;
+    id=b->stack[b->depth-1];
+    span=&d->nodes[id];
+    if (span->kind!=AMDT_INLINE_CODE) return fail(b,AMDT_PARSER_ERROR);
+    for (ancestor=span->parent;ancestor!=AMDT_NONE;ancestor=d->nodes[ancestor].parent) {
+        amdt_kind kind=d->nodes[ancestor].kind;
+        if (kind==AMDT_TABLE_CELL || kind==AMDT_TABLE_HEADER) break;
+    }
+    if (ancestor==AMDT_NONE || span->first_child==AMDT_NONE) return 0;
+    leaf=span->first_child;
+    text=&d->nodes[leaf];
+    /* The code span emits a single coalesced text leaf at the arena tail.
+     * Check the invariant before compacting any bytes. */
+    if (span->last_child!=leaf || text->kind!=AMDT_CODE_TEXT ||
+        (size_t)text->text.offset+text->text.length!=d->text_used)
+        return fail(b,AMDT_PARSER_ERROR);
+    end=d->text_used;
+    write=text->text.offset;
+    for(read=write;read<end;++read) {
+        if (!(read&4095u) && cancelled(b)) return 1;
+        if (d->arena[read]=='\\' && read+1<end && d->arena[read+1]=='|') ++read;
+        d->arena[write++]=d->arena[read];
+    }
+    text->text.length=(uint32_t)(write-text->text.offset);
+    d->text_used=write;
+    return 0;
+}
+
 static int leave_span(MD_SPANTYPE t, void *detail, void *userdata)
 {
     builder *b = userdata;
     amdt_kind k;
     (void)detail;
     if (!span_kind(t, &k)) return fail(b, AMDT_PARSER_ERROR);
+    if (k==AMDT_INLINE_CODE && normalize_table_code(b)) return 1;
     return close_node(b, k);
 }
 

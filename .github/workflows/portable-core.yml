@@ -31,11 +31,17 @@ jobs:
         run: make deps
       - name: Build and test portable core
         run: make test
+      - name: Fetch pinned CommonMark and GFM conformance examples
+        run: make conformance-deps
+      - name: Check semantic conformance and reproduce known upstream differences
+        run: make test-conformance
       - name: Run address, undefined-behavior, and leak checks
         env:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: halt_on_error=1
-        run: make sanitize
+        run: |
+          make sanitize
+          make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-conformance
 
   host-shaping:
     runs-on: ubuntu-24.04
