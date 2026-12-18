@@ -126,9 +126,10 @@ make BUILD=build/bidi test-bidi
 
 ## Next gates
 
-1. Qualify the complementary class-based Unicode 15.1 BidiTest corpus,
-   adversarial/deep embeddings, many paragraphs, allocation failures,
-   memory/time budgets, task isolation and native compiler warning.
+1. The complementary [Unicode conformance audit](portable-unicode-conformance.md)
+   now passes all 770,241 expanded BidiTest cases including long embedding
+   sequences. Continue with adversarial/many-paragraph inputs, allocation
+   failures, memory/time budgets, task isolation and native compiler warnings.
 2. The [directed line shaping and Cairo checkpoint](portable-bidi-shape.md)
    now integrates run ordering, grapheme-safe script/style items, explicit
    shaping context, Arabic joining, bracket mirroring and a real mixed

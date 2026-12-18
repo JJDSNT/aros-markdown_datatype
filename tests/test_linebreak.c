@@ -1,0 +1,143 @@
+/* Test the raw line-break provider separately from AMDT's grapheme-safe
+ * profile. Corpus markers specify opportunities, not mandatory vs soft. */
+#include "amdt_unicode.h"
+#include "linebreak.h"
+#include "graphemebreak.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(x) do { if(!(x)) { fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while(0)
+#define CAP 4096u
+
+static size_t encode(uint32_t cp,char *out)
+{
+    CHECK(cp<=0x10ffff && !(cp>=0xd800 && cp<=0xdfff));
+    if(cp<0x80) { out[0]=(char)cp; return 1; }
+    if(cp<0x800) { out[0]=(char)(0xc0|(cp>>6)); out[1]=(char)(0x80|(cp&63)); return 2; }
+    if(cp<0x10000) {
+        out[0]=(char)(0xe0|(cp>>12)); out[1]=(char)(0x80|((cp>>6)&63)); out[2]=(char)(0x80|(cp&63)); return 3;
+    }
+    out[0]=(char)(0xf0|(cp>>18)); out[1]=(char)(0x80|((cp>>12)&63));
+    out[2]=(char)(0x80|((cp>>6)&63)); out[3]=(char)(0x80|(cp&63)); return 4;
+}
+
+static int allowed(unsigned char raw)
+{
+    return raw==LINEBREAK_MUSTBREAK || raw==LINEBREAK_ALLOWBREAK;
+}
+
+int main(int argc,char **argv)
+{
+    FILE *f,*baseline=NULL;
+    char line[65536],utf8[CAP],raw[CAP],strict[CAP],graph[CAP],record[128],saved[128];
+    unsigned char flags[CAP],expected[CAP],trailing[CAP];
+    unsigned lineno=0,cases=0,raw_cases=0,raw_diffs=0,profile_cases=0,profile_diffs=0;
+    unsigned suppressed=0,opportunities=0,internal=0,baseline_diffs=0;
+    unsigned strict_cases=0,strict_diffs=0,strict_fixed=0,strict_added=0;
+    int checking;
+    CHECK(argc==3);
+    f=fopen(argv[1],"r"); CHECK(f);
+    checking=strcmp(argv[2],"--report")!=0;
+    if(checking) { baseline=fopen(argv[2],"r"); CHECK(baseline); }
+    while(fgets(line,sizeof(line),f)) {
+        char *p,*token,*end;
+        size_t n=0,i,scalar=0;
+        int raw_bad=0,profile_bad=0,strict_bad=0;
+        lineno++;
+        CHECK(strchr(line,'\n') || feof(f));
+        p=strchr(line,'#'); if(p) *p=0;
+        token=strtok(line," \t\r\n");
+        if(!token) continue;
+        CHECK(!strcmp(token,"×"));
+        memset(expected,0,sizeof(expected));
+        memset(trailing,0,sizeof(trailing));
+        while((token=strtok(NULL," \t\r\n"))) {
+            unsigned long cp=strtoul(token,&end,16);
+            CHECK(*token && !*end && cp<=0x10ffff && n+4<=CAP);
+            n+=encode((uint32_t)cp,utf8+n);
+            token=strtok(NULL," \t\r\n");
+            CHECK(token && (!strcmp(token,"÷") || !strcmp(token,"×")));
+            expected[n-1]=(unsigned char)!strcmp(token,"÷");
+            trailing[n-1]=1;
+        }
+        CHECK(n && expected[n-1]); cases++;
+        set_linebreaks_utf8((const utf8_t *)utf8,n,NULL,raw);
+        /* Isolate the provider's strict CJ treatment from its language-neutral
+         * default: a diagnostic only, never fed into the AMDT adapter. */
+        set_linebreaks_utf8((const utf8_t *)utf8,n,"-strict",strict);
+        set_graphemebreaks_utf8((const utf8_t *)utf8,n,NULL,graph);
+        CHECK(amdt_unicode_boundaries(utf8,n,flags,sizeof(flags))==AMDT_OK);
+        for(i=0;i<n;i++) {
+            unsigned char exact=0;
+            int is_graph=graph[i]==GRAPHEMEBREAK_BREAK;
+            int is_end=i+1==n;
+            int actual=allowed((unsigned char)raw[i]);
+            int exp=expected[i];
+            int strict_actual=allowed((unsigned char)strict[i]);
+            if(!trailing[i]) {
+                CHECK(raw[i]==LINEBREAK_INSIDEACHAR && strict[i]==LINEBREAK_INSIDEACHAR && graph[i]==GRAPHEMEBREAK_INSIDEACHAR);
+                CHECK(!flags[i]);
+                continue;
+            }
+            scalar++;
+            CHECK(raw[i]==LINEBREAK_MUSTBREAK || raw[i]==LINEBREAK_ALLOWBREAK ||
+                  raw[i]==LINEBREAK_NOBREAK || (is_end && raw[i]==LINEBREAK_INDETERMINATE));
+            CHECK(strict[i]==LINEBREAK_MUSTBREAK || strict[i]==LINEBREAK_ALLOWBREAK ||
+                  strict[i]==LINEBREAK_NOBREAK || (is_end && strict[i]==LINEBREAK_INDETERMINATE));
+            CHECK(graph[i]==GRAPHEMEBREAK_BREAK || graph[i]==GRAPHEMEBREAK_NOBREAK);
+            if(is_graph) {
+                exact=AMDT_U_GRAPHEME;
+                if(raw[i]==LINEBREAK_MUSTBREAK) exact|=AMDT_U_HARD;
+                if(!is_end && raw[i]==LINEBREAK_ALLOWBREAK) exact|=AMDT_U_SOFT;
+            }
+            if(is_end) {
+                exact|=AMDT_U_END;
+                CHECK(is_graph && (raw[i]==LINEBREAK_INDETERMINATE || raw[i]==LINEBREAK_MUSTBREAK));
+            }
+            /* AMDT always exposes the end of a span; it is not a soft break. */
+            CHECK(flags[i]==exact);
+            if(is_end) continue; /* LB3 forced end, independent of provider's streaming sentinel */
+            internal++;
+            if(exp) opportunities++;
+            if(exp && !is_graph) suppressed++;
+            if(strict_actual!=exp) { strict_bad=1; strict_diffs++; }
+            if(actual!=exp && strict_actual==exp) strict_fixed++;
+            if(actual==exp && strict_actual!=exp) strict_added++;
+            if(actual!=exp) {
+                raw_bad=1; raw_diffs++;
+                /* 1-based file line and scalar position after which the break occurs. */
+                CHECK(snprintf(record,sizeof(record),"%u %zu %d %d\n",lineno,scalar,exp,actual)>0);
+                if(baseline) {
+                    if(!fgets(saved,sizeof(saved),baseline) || strcmp(record,saved)) {
+                        if(baseline_diffs<15) fprintf(stderr,"Unexpected raw difference: %s",record);
+                        baseline_diffs++;
+                    }
+                } else fputs(record,stdout);
+            }
+            if(!!(flags[i]&(AMDT_U_HARD|AMDT_U_SOFT))!=(exp && is_graph)) {
+                profile_bad=1; profile_diffs++;
+            }
+        }
+        raw_cases+=(unsigned)raw_bad; profile_cases+=(unsigned)profile_bad; strict_cases+=(unsigned)strict_bad;
+    }
+    CHECK(!ferror(f)); fclose(f);
+    if(baseline) {
+        if(fgets(saved,sizeof(saved),baseline)) { fprintf(stderr,"Missing expected difference: %s",saved); baseline_diffs++; }
+        CHECK(!ferror(baseline)); fclose(baseline);
+    }
+    fprintf(stderr,"LineBreakTest 15.1: %u cases, %u internal scalar boundaries, %u expected opportunities\n",cases,internal,opportunities);
+    fprintf(stderr,"Raw provider: %u/%u cases matched; %u differing boundaries in %u cases\n",cases-raw_cases,cases,raw_diffs,raw_cases);
+    fprintf(stderr,"Strict CJ probe: %u/%u cases matched; %u differing boundaries (%u fixed, %u added)\n",
+            cases-strict_cases,cases,strict_diffs,strict_fixed,strict_added);
+    fprintf(stderr,"Grapheme-safe profile: %u/%u cases matched; %u differing boundaries in %u cases; %u expected opportunities suppressed inside graphemes\n",
+            cases-profile_cases,cases,profile_diffs,profile_cases,suppressed);
+    CHECK(cases==10274u && internal==22476u && opportunities==6864u && !baseline_diffs);
+    if(checking) {
+        CHECK(raw_diffs==771u && raw_cases==740u);
+        CHECK(strict_diffs==652u && strict_cases==636u && strict_fixed==119u && strict_added==0u);
+        CHECK(profile_diffs==618u && profile_cases==589u && suppressed==696u);
+        fprintf(stderr,"Exact known raw differences reproduced; adapter invariants passed. Not full UAX #14 conformance.\n");
+    }
+    return 0;
+}

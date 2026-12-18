@@ -70,10 +70,15 @@ remains independent of Sapience, Bellatrix and other application projects.
   isolated same-script RTL letters, original semantic bytes, explicit
   fallback, atomic visible control/missing-grapheme labels, literal and
   keyboard tests; 5 further groups. Not full UTS #55 compliance.
-- [ ] Complete class-based BidiTest, allocation-failure, memory/time
-  and native compiler/provider qualification for bidi.
+- [x] [Complementary Unicode conformance audit](portable-unicode-conformance.md):
+  770,241/770,241 expanded class-based BidiTest cases; LineBreakTest 15.1
+  exact known-difference gate (771 raw differences, strict probe fixes 119)
+  and grapheme-safe adapter invariants. No production behavior change.
+- [ ] Complete bidi allocation-failure, memory/time and native
+  compiler/provider qualification; evaluate coherent Unicode line/grapheme
+  provider upgrade and explicit tailoring against pinned corpora.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
-  itemization/line-breaking (full line-break corpus, language/punctuation
+  itemization/line-breaking (resolve audited line-break gaps, language/punctuation
   tailoring), font discovery/style matching and emoji/color fallback.
   The experimental bidi page composes prose/lists/tables and source-order
   Unicode code/HTML inspection with syntax and copy controls. Full UTS #55

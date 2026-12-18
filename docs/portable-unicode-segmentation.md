@@ -5,6 +5,11 @@
 > and limitations below describe this original checkpoint; paragraph-wide
 > itemization, bidi and native acceptance remain open.
 
+> The subsequent [Unicode conformance audit](portable-unicode-conformance.md)
+> measures the complete Unicode 15.1 LineBreakTest corpus, distinguishes
+> provider differences from the grapheme-safe profile and adds a strict
+> known-difference regression gate. The pinned line provider remains 15.0.
+
 Date: 2026-12-18. Advances R2/R3/R5 after
 [viewport and explicit font fallback](portable-viewport-unicode.md).
 This is a portable checkpoint; native qualification stays open.

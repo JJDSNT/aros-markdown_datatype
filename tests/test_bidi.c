@@ -1,4 +1,5 @@
 #include "amdt_bidi.h"
+#include <SheenBidi.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,20 +35,48 @@ static size_t numbers(char *p,int radix,int allow_x,int *values)
     }
     return count;
 }
+static int compare_case(const int *cps,size_t count,amdt_bidi_direction dir,int base,
+                        const int *levels,const int *order,size_t norder)
+{
+    char utf8[4*MAX_SCALARS];
+    size_t n=0,i,j,visual=0;
+    amdt_bidi *a=NULL;
+    amdt_bidi_line *l=NULL;
+    const amdt_bidi_paragraph *para;
+    int ok=1;
+    for(i=0;i<count;i++) n+=encode((uint32_t)cps[i],utf8+n);
+    if(amdt_bidi_build(utf8,n,dir,&a)!=AMDT_OK) { ok=0; goto done; }
+    para=amdt_bidi_get_paragraph(a,0);
+    if(amdt_bidi_paragraph_count(a)!=1 || amdt_bidi_scalar_count(a)!=count || !para || (base>=0 && para->base_level!=base)) { ok=0; goto done; }
+    if(amdt_bidi_build_line(a,0,0,(uint32_t)n,&l)!=AMDT_OK) { ok=0; goto done; }
+    for(i=0;i<amdt_bidi_run_count(l);i++) {
+        const amdt_bidi_run *r=amdt_bidi_get_run(l,(uint32_t)i);
+        for(j=0;j<r->scalar_count;j++) {
+            uint32_t k=r->first_scalar+((r->level&1)?r->scalar_count-1-(uint32_t)j:(uint32_t)j);
+            const amdt_bidi_scalar *s=amdt_bidi_get_scalar(a,k);
+            if(s->removed!=(levels[k]<0)) ok=0;
+            if(levels[k]>=0) {
+                if(r->level!=levels[k] || visual>=norder || order[visual]!=(int)k) ok=0;
+                visual++;
+            }
+        }
+    }
+    if(visual!=norder) ok=0;
+done:
+    amdt_bidi_line_free(l); amdt_bidi_free(a);
+    return ok;
+}
 static int corpus(const char *path)
 {
     FILE *f=fopen(path,"r");
-    char line[65536],utf8[4*MAX_SCALARS];
+    char line[65536];
     unsigned line_no=0,cases=0,failed=0;
     assert(f);
     while(fgets(line,sizeof(line),f)) {
         char *fields[5],*p,*comment;
         int cps[MAX_SCALARS],levels[MAX_SCALARS],order[MAX_SCALARS],temp[MAX_SCALARS];
-        size_t count,n=0,norder,i,j,visual=0;
-        amdt_bidi *a=NULL;
-        amdt_bidi_line *l=NULL;
-        const amdt_bidi_paragraph *para;
-        int ok=1,dir,base;
+        size_t count,norder,i;
+        int dir,base;
         line_no++;
         assert(strchr(line,'\n') || feof(f));
         comment=strchr(line,'#'); if(comment) *comment=0;
@@ -61,32 +90,76 @@ static int corpus(const char *path)
         assert(numbers(fields[2],10,0,temp)==1); base=temp[0];
         assert(numbers(fields[3],10,1,levels)==count);
         norder=numbers(fields[4],10,0,order);
-        for(i=0;i<count;i++) n+=encode((uint32_t)cps[i],utf8+n);
         cases++;
-        if(amdt_bidi_build(utf8,n,dir==0?AMDT_BIDI_LTR:dir==1?AMDT_BIDI_RTL:AMDT_BIDI_AUTO_LTR,&a)!=AMDT_OK) { ok=0; goto done; }
-        para=amdt_bidi_get_paragraph(a,0);
-        if(amdt_bidi_paragraph_count(a)!=1 || amdt_bidi_scalar_count(a)!=count || !para || para->base_level!=base) { ok=0; goto done; }
-        if(amdt_bidi_build_line(a,0,0,(uint32_t)n,&l)!=AMDT_OK) { ok=0; goto done; }
-        for(i=0;i<amdt_bidi_run_count(l);i++) {
-            const amdt_bidi_run *r=amdt_bidi_get_run(l,(uint32_t)i);
-            for(j=0;j<r->scalar_count;j++) {
-                uint32_t k=r->first_scalar+((r->level&1)?r->scalar_count-1-(uint32_t)j:(uint32_t)j);
-                const amdt_bidi_scalar *s=amdt_bidi_get_scalar(a,k);
-                if(s->removed!=(levels[k]<0)) ok=0;
-                if(levels[k]>=0) {
-                    if(r->level!=levels[k] || visual>=norder || order[visual]!=(int)k) ok=0;
-                    visual++;
-                }
-            }
+        if(!compare_case(cps,count,dir==0?AMDT_BIDI_LTR:dir==1?AMDT_BIDI_RTL:AMDT_BIDI_AUTO_LTR,
+                         base,levels,order,norder)) {
+            if(failed<30) fprintf(stderr,"BidiCharacterTest mismatch at line %u\n",line_no);
+            failed++;
         }
-        if(visual!=norder) ok=0;
-done:
-        if(!ok) { if(failed<30) fprintf(stderr,"BidiCharacterTest mismatch at line %u\n",line_no); failed++; }
-        amdt_bidi_line_free(l); amdt_bidi_free(a);
     }
     assert(!ferror(f)); fclose(f);
     printf("BidiCharacterTest: %u/%u passed (%u failures)\n",cases-failed,cases,failed);
     return failed || cases!=91707u;
+}
+
+/* BidiTest assumes no paired brackets. Use one non-bracket representative
+ * per Bidi_Class; verify each property against the pinned provider. */
+#define BC(name,cp) {#name,cp,SBBidiType##name}
+static const struct { const char *name; int cp; SBBidiType type; } classes[]={
+    BC(L,0x61), BC(R,0x05d0), BC(AL,0x0627), BC(EN,0x31), BC(ES,0x2b),
+    BC(ET,0x24), BC(AN,0x0661), BC(CS,0x2c), BC(NSM,0x0300), BC(BN,0x00ad),
+    BC(B,0x2029), BC(S,0x09), BC(WS,0x20), BC(ON,0x21), BC(LRE,0x202a),
+    BC(LRO,0x202d), BC(RLE,0x202b), BC(RLO,0x202e), BC(PDF,0x202c),
+    BC(LRI,0x2066), BC(RLI,0x2067), BC(FSI,0x2068), BC(PDI,0x2069)
+};
+#undef BC
+
+static int class_corpus(const char *path)
+{
+    FILE *f=fopen(path,"r");
+    char line[65536];
+    int cps[MAX_SCALARS],levels[MAX_SCALARS],order[MAX_SCALARS],bits[MAX_SCALARS];
+    size_t nlevels=0,norder=0,j;
+    unsigned rows=0,cases=0,failed=0,line_no=0;
+    const amdt_bidi_direction dirs[]={AMDT_BIDI_AUTO_LTR,AMDT_BIDI_LTR,AMDT_BIDI_RTL};
+    const int bases[]={-1,0,1};
+    assert(f);
+    for(j=0;j<sizeof(classes)/sizeof(*classes);j++)
+        assert(SBCodepointGetBidiType((SBCodepoint)classes[j].cp)==classes[j].type);
+    while(fgets(line,sizeof(line),f)) {
+        char *p,*comment,*field,*token;
+        size_t count=0;
+        unsigned d;
+        line_no++;
+        assert(strchr(line,'\n') || feof(f));
+        comment=strchr(line,'#'); if(comment) *comment=0;
+        p=line; while(isspace((unsigned char)*p)) p++;
+        if(!*p) continue;
+        if(!strncmp(p,"@Levels:",8)) { nlevels=numbers(p+8,10,1,levels); continue; }
+        if(!strncmp(p,"@Reorder:",9)) { norder=numbers(p+9,10,0,order); continue; }
+        if(*p=='@') continue;
+        field=strchr(p,';'); assert(field); *field++=0;
+        assert(numbers(field,16,0,bits)==1 && bits[0]>=1 && bits[0]<=7);
+        token=strtok(p," \t\r\n");
+        while(token) {
+            for(j=0;j<sizeof(classes)/sizeof(*classes);j++)
+                if(!strcmp(token,classes[j].name)) break;
+            assert(j<sizeof(classes)/sizeof(*classes) && count<MAX_SCALARS);
+            cps[count++]=classes[j].cp;
+            token=strtok(NULL," \t\r\n");
+        }
+        assert(count && count==nlevels); rows++;
+        for(d=0;d<3;d++) if(bits[0]&(1u<<d)) {
+            cases++;
+            if(!compare_case(cps,count,dirs[d],bases[d],levels,order,norder)) {
+                if(failed<30) fprintf(stderr,"BidiTest mismatch at line %u direction bit %u\n",line_no,1u<<d);
+                failed++;
+            }
+        }
+    }
+    assert(!ferror(f)); fclose(f);
+    printf("BidiTest: %u/%u expanded cases passed (%u failures, %u rows)\n",cases-failed,cases,failed,rows);
+    return failed || rows!=490846u || cases!=770241u;
 }
 static void contracts(void)
 {
@@ -190,6 +263,7 @@ static void projection(void)
 }
 int main(int argc,char **argv)
 {
+    if(argc==3 && !strcmp(argv[1],"--classes")) return class_corpus(argv[2]);
     assert(argc==2);
     contracts(); projection();
     return corpus(argv[1]);

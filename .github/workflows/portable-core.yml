@@ -36,9 +36,9 @@ jobs:
       - name: Check semantic and display conformance; reproduce known upstream differences
         run: make test-conformance
       - name: Fetch pinned optional Unicode bidi provider and character corpus
-        run: make bidi-deps
+        run: make bidi-deps unicode-corpus-deps
       - name: Qualify paragraph resolution and line visual order
-        run: make BUILD=build/bidi test-bidi
+        run: make BUILD=build/bidi test-bidi test-bidi-class
       - name: Run address, undefined-behavior, and leak checks
         env:
           ASAN_OPTIONS: detect_leaks=1
@@ -46,7 +46,7 @@ jobs:
         run: |
           make sanitize
           make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-conformance
-          make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-bidi
+          make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-bidi test-bidi-class
 
   host-shaping:
     runs-on: ubuntu-24.04
@@ -63,9 +63,9 @@ jobs:
       - name: Qualify Cairo viewport and generate sample PNG
         run: make test-cairo render-demo
       - name: Fetch pinned optional Unicode segmentation sources and corpus
-        run: make unicode-deps
+        run: make unicode-deps unicode-corpus-deps
       - name: Qualify Unicode boundaries, paragraph analysis, LTR itemization and CJK wrapping
-        run: make BUILD=build/unicode UNICODE_BREAKS=1 test-unicode test-itemize test-cairo render-demo
+        run: make BUILD=build/unicode UNICODE_BREAKS=1 test-unicode test-linebreak test-itemize test-cairo render-demo
       - name: Fetch pinned bidi provider for line shaping
         run: make bidi-deps
       - name: Qualify directed shaping, exact line fitting, mixed-direction geometry and page raster
@@ -116,5 +116,5 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1
         run: |
           make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-hb test-cairo render-demo
-          make BUILD=build/sanitize-unicode UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode test-itemize test-cairo render-demo
+          make BUILD=build/sanitize-unicode UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode test-linebreak test-itemize test-cairo render-demo
           make BUILD=build/sanitize-bidi-shape CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer

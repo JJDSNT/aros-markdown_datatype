@@ -90,7 +90,7 @@ test-conformance: check-conformance-deps $(BUILD)/amdt-dump $(BUILD)/md4c-refere
 	$(PYTHON) tests/test_conformance.py $(BUILD)/amdt-dump --spec-dir "$(SPEC_DIR)" --reference $(BUILD)/md4c-reference --display $(BUILD)/test-display --report $(BUILD)/conformance.json
 
 clean:
-	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-display" "$(BUILD)/test-display-unicode" "$(BUILD)/test-bidi" "$(BUILD)/test-bidi-shape" "$(BUILD)/test-bidi-wrap" "$(BUILD)/test-bidi-geometry" "$(BUILD)/test-bidi-page" "$(BUILD)/test-bidi-literal" "$(BUILD)/test-bidi-viewer" "$(BUILD)/markdown-bidi-viewer.png" "$(BUILD)/markdown-bidi-literal.png" "$(BUILD)/markdown-bidi-unicode-literal.png" "$(BUILD)/markdown-bidi-page.png" "$(BUILD)/markdown-bidi-selection.png" "$(BUILD)/markdown-bidi-line.png" "$(BUILD)/markdown-bidi-wrap.png" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
+	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-display" "$(BUILD)/test-display-unicode" "$(BUILD)/test-bidi" "$(BUILD)/test-bidi-shape" "$(BUILD)/test-bidi-wrap" "$(BUILD)/test-bidi-geometry" "$(BUILD)/test-bidi-page" "$(BUILD)/test-bidi-literal" "$(BUILD)/test-bidi-viewer" "$(BUILD)/markdown-bidi-viewer.png" "$(BUILD)/markdown-bidi-literal.png" "$(BUILD)/markdown-bidi-unicode-literal.png" "$(BUILD)/markdown-bidi-page.png" "$(BUILD)/markdown-bidi-selection.png" "$(BUILD)/markdown-bidi-line.png" "$(BUILD)/markdown-bidi-wrap.png" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-linebreak" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
 
 # Optional host OpenType qualification; default build remains dependency-free
 # except for the pinned MD4C sources. Override flags for alternative SDKs.
@@ -211,10 +211,31 @@ $(BUILD)/amdt_bidi.o: src/amdt_bidi.c include/amdt_bidi.h include/amdt_display.h
 	$(CC) $(CPPFLAGS) -I$(SHEENBIDI_DIR)/Headers $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
 $(BUILD)/test-bidi: tests/test_bidi.c $(BIDI_OBJS) $(BUILD)/libamdt.a
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BIDI_OBJS) $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) -I$(SHEENBIDI_DIR)/Headers $(CFLAGS) $(CORE_WARN) $< $(BIDI_OBJS) $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
 
 test-bidi: $(BUILD)/test-bidi
 	$(BUILD)/test-bidi "$(SHEENBIDI_DIR)/Tools/Unicode/BidiCharacterTest.txt"
+
+# Additional hash-pinned official corpora; no new runtime dependency.
+UCD_CORPUS_DIR ?= build/deps/ucd-15.1
+UCD_SOURCE_DIR ?=
+.PHONY: unicode-corpus-deps check-unicode-corpus-deps test-unicode-conformance test-bidi-class test-linebreak
+unicode-corpus-deps:
+	$(PYTHON) tools/fetch_unicode_corpora.py --dir "$(UCD_CORPUS_DIR)" $(if $(UCD_SOURCE_DIR),--source-dir "$(UCD_SOURCE_DIR)")
+
+check-unicode-corpus-deps:
+	$(PYTHON) tools/fetch_unicode_corpora.py --dir "$(UCD_CORPUS_DIR)" --check
+
+test-bidi-class: $(BUILD)/test-bidi check-unicode-corpus-deps
+	$(BUILD)/test-bidi --classes "$(UCD_CORPUS_DIR)/BidiTest.txt"
+
+$(BUILD)/test-linebreak: tests/test_linebreak.c $(UNICODE_OBJS)
+	$(CC) $(CPPFLAGS) -I$(UNIBREAK_DIR) $(CFLAGS) $(CORE_WARN) $< $(UNICODE_OBJS) $(LDFLAGS) $(LDLIBS) -o $@
+
+test-linebreak: $(BUILD)/test-linebreak check-unicode-corpus-deps
+	$(BUILD)/test-linebreak "$(UCD_CORPUS_DIR)/LineBreakTest.txt" tests/linebreak-15.1-known.txt
+
+test-unicode-conformance: test-bidi test-bidi-class test-unicode test-linebreak
 
 # Experimental directed line shaping + Cairo raster proof (not page layout).
 BIDI_SHAPE_OBJS = $(BUILD)/amdt_bidi_geometry.o $(BUILD)/amdt_bidi_wrap.o $(BUILD)/amdt_bidi_shape.o $(BIDI_OBJS) $(UNICODE_OBJS) $(BUILD)/amdt_display_unicode.o
