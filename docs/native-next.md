@@ -39,15 +39,21 @@ remains independent of Sapience, Bellatrix and other application projects.
   boundaries, atomic cross-style graphemes, mirrored punctuation,
   fallback and actual line pixels, 7 focused host groups. Separate
   from existing page renderer; no visual selection/navigation accepted.
+- [x] [Bounded Unicode line fitting and wrapped-scope raster](portable-bidi-wrap.md):
+  exact candidate reshape/fit loop over whole-display opportunities,
+  logical consumed vs visible ranges, mandatory separation, overlong
+  unit overflow, cancellation and work budgets; 7 focused groups.
+  One scope only; page layout and visual interaction still open.
 - [ ] Complete class-based BidiTest, allocation-failure, memory/time
   and native compiler/provider qualification for bidi.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
   itemization/line-breaking (full line-break corpus, language/punctuation
-  tailoring, fit/reshape loop using the directed line shaper, bidi visual
+  tailoring, integration of the bounded scope fit loop, bidi visual
   cluster/caret and clickable-link geometry, logical copy), font
   discovery/style matching and emoji/color fallback. Restricted mixed LTR
-  spans work in the existing optional page profile; directed RTL is a
-  separate line-only proof. Complete bidi page reflow remains unsupported. Compare native charset.library and
+  spans work in the existing optional page profile; directed RTL has a
+  separate wrapped-scope proof. Complete bidi page reflow remains
+  unsupported. Compare native charset.library and
   utf8proc.library before choosing production segmentation provider;
   qualify optional libunibreak on each native architecture if retained.
 - [ ] Optimize remaining interactive costs (visible shaped-run cache

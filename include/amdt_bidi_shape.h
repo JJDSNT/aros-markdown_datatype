@@ -36,6 +36,9 @@ amdt_status amdt_bidi_shape_analyze(const amdt_display *display,amdt_bidi_direct
                                     amdt_bidi_shape_analysis **out);
 void amdt_bidi_shape_analysis_free(amdt_bidi_shape_analysis *analysis);
 const amdt_bidi *amdt_bidi_shape_resolved(const amdt_bidi_shape_analysis *analysis);
+/* Borrowed same-scope inputs for line fitting; lifetime = analysis. */
+const amdt_display *amdt_bidi_shape_display(const amdt_bidi_shape_analysis *analysis);
+const unsigned char *amdt_bidi_shape_boundaries(const amdt_bidi_shape_analysis *analysis,size_t *length);
 /* Caller supplies a nonempty physical line range within one resolved
  * paragraph, excluding the paragraph/mandatory line separator. Both
  * endpoints and all bidi-run boundaries must be EGC boundaries.

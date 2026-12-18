@@ -6,6 +6,7 @@ struct amdt_bidi_shape_analysis {
     const amdt_display *display;
     amdt_display_unicode *unicode;
     amdt_bidi *bidi;
+    unsigned char *format_paragraphs;
 };
 struct amdt_bidi_shaped_line {
     amdt_bidi_shaped_item *items;
@@ -14,8 +15,10 @@ struct amdt_bidi_shaped_line {
 
 void amdt_bidi_shape_analysis_free(amdt_bidi_shape_analysis *a)
 {
-    if(a) { amdt_display_unicode_free(a->unicode); amdt_bidi_free(a->bidi); free(a); }
+    if(a) { amdt_display_unicode_free(a->unicode); amdt_bidi_free(a->bidi); free(a->format_paragraphs); free(a); }
 }
+static uint32_t scalar(const char *s,uint32_t *i);
+
 amdt_status amdt_bidi_shape_analyze(const amdt_display *d,amdt_bidi_direction dir,
                                     amdt_bidi_shape_analysis **out)
 {
@@ -30,9 +33,32 @@ amdt_status amdt_bidi_shape_analyze(const amdt_display *d,amdt_bidi_direction di
     status=amdt_display_unicode_build(d,&a->unicode);
     if(status==AMDT_OK) status=amdt_bidi_build_display(d,dir,&a->bidi);
     if(status!=AMDT_OK) { amdt_bidi_shape_analysis_free(a); return status; }
+    {
+        uint32_t count=amdt_bidi_paragraph_count(a->bidi),i;
+        if(count) {
+            amdt_view text=amdt_display_text(d);
+            hb_unicode_funcs_t *u=hb_unicode_funcs_get_default();
+            a->format_paragraphs=calloc(count,1);
+            if(!a->format_paragraphs) { amdt_bidi_shape_analysis_free(a); return AMDT_OUT_OF_MEMORY; }
+            /* Detect format controls once; their effects can cross line
+             * boundaries. Keep the resolved provider usable independently. */
+            for(i=0;i<count;i++) {
+                const amdt_bidi_paragraph *p=amdt_bidi_get_paragraph(a->bidi,i);
+                uint32_t pos=p->offset,end=pos+p->length-p->separator_bytes;
+                while(pos<end) {
+                    uint32_t cp=scalar(text.data,&pos);
+                    if(hb_unicode_general_category(u,cp)==HB_UNICODE_GENERAL_CATEGORY_FORMAT)
+                        a->format_paragraphs[i]=1;
+                }
+            }
+        }
+    }
     *out=a; return AMDT_OK;
 }
 const amdt_bidi *amdt_bidi_shape_resolved(const amdt_bidi_shape_analysis *a) { return a?a->bidi:NULL; }
+const amdt_display *amdt_bidi_shape_display(const amdt_bidi_shape_analysis *a) { return a?a->display:NULL; }
+const unsigned char *amdt_bidi_shape_boundaries(const amdt_bidi_shape_analysis *a,size_t *length)
+{ return amdt_display_unicode_flags(a?a->unicode:NULL,length); }
 
 void amdt_bidi_shaped_line_free(amdt_bidi_shaped_line *l)
 {
@@ -185,17 +211,7 @@ amdt_status amdt_bidi_shape_line(const amdt_bidi_shape_analysis *a,uint32_t para
     flags=amdt_display_unicode_flags(a->unicode,&n);
     if(offset+length>n || !boundary(flags,offset) || !boundary(flags,offset+length))
         return AMDT_INVALID_ARGUMENT;
-    /* A format control outside this physical line can still alter its
-     * embeddings. Do not render a partially supported paragraph. */
-    {
-        uint32_t pos=p->offset,end=p->offset+p->length-p->separator_bytes;
-        hb_unicode_funcs_t *u=hb_unicode_funcs_get_default();
-        while(pos<end) {
-            uint32_t cp=scalar(text.data,&pos);
-            if(hb_unicode_general_category(u,cp)==HB_UNICODE_GENERAL_CATEGORY_FORMAT)
-                return AMDT_RENDER_ERROR;
-        }
-    }
+    if(a->format_paragraphs[paragraph]) return AMDT_RENDER_ERROR;
     status=amdt_bidi_build_line(a->bidi,paragraph,offset,length,&line);
     if(status!=AMDT_OK) return status;
     status=AMDT_OUT_OF_MEMORY;

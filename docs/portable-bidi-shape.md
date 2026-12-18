@@ -130,9 +130,11 @@ warning and all native qualification are still open.
 
 ## Next steps to integrate into page/viewer
 
-1. Whole-display line break opportunities, fit/reshape loop and measured
-   resource/cancellation budget. Include overlong clusters, hard breaks,
-   real word boundaries and contextual reshaping where legal.
+1. The [bounded Unicode line fitting checkpoint](portable-bidi-wrap.md)
+   now adds exact whole-display fit/reshape, logical consumed gaps and
+   mandatory separators, overflow, bounded/cancellable probes and a
+   wrapped-scope Cairo proof. Native memory/latency and full line-break
+   conformance remain open.
 2. Visual cluster geometry with logical ranges, two caret affinities at
    direction changes, visual traversal, discontiguous highlight for a
    contiguous logical selection, correct click targets and logical copy.

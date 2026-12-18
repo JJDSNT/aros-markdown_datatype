@@ -89,6 +89,12 @@ void amdt_hb_font_free(amdt_hb_font *font)
     free(font);
 }
 
+amdt_status amdt_hb_font_metrics(const amdt_hb_font *font,uint32_t *ascent,uint32_t *descent)
+{
+    if(!font || !ascent || !descent) return AMDT_INVALID_ARGUMENT;
+    *ascent=font->ascent; *descent=font->descent; return AMDT_OK;
+}
+
 void amdt_hb_run_free(amdt_hb_run *run)
 {
     if (!run) return;

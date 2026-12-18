@@ -54,9 +54,11 @@ libunibreak binary.
 representing boundaries AFTER each input byte. Interior bytes of a scalar
 never acquire flags. Soft line opportunities require both the line and
 grapheme algorithms. End of text is marked separately rather than as a
-synthetic soft break. Actual mandatory breaks are represented in the
-boundary analyzer; interpreting them as document layout breaks is a
-separate policy. No output on validation, capacity or initial allocation
+synthetic soft break. The provider may also set HARD on the final
+byte as a synthetic end-of-text marker; consumers must distinguish
+that sentinel from an actual mandatory separator. The [bounded Unicode
+line fitting checkpoint](portable-bidi-wrap.md) does so while preserving
+logical separator ranges and bidi paragraph direction. No output on validation, capacity or initial allocation
 failure. Input and output must not overlap.
 
 One temporary grapheme buffer (up to 64 KiB) is owned by each call. The

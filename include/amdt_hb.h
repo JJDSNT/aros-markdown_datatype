@@ -33,6 +33,8 @@ typedef struct {
 amdt_status amdt_hb_font_create(const void *bytes, size_t length, uint32_t face_index,
                                 uint32_t pixel_size, amdt_hb_font **out);
 void amdt_hb_font_free(amdt_hb_font *font);
+/* Horizontal font metrics, in 26.6 units. Both outputs required. */
+amdt_status amdt_hb_font_metrics(const amdt_hb_font *font,uint32_t *ascent,uint32_t *descent);
 
 /* Shape a single script/direction span (not a bidi paragraph). AUTO guesses
  * properties with HarfBuzz. Explicit direction may be useful for neutrals.

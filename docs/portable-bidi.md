@@ -132,9 +132,11 @@ make BUILD=build/bidi test-bidi
 2. The [directed line shaping and Cairo checkpoint](portable-bidi-shape.md)
    now integrates run ordering, grapheme-safe script/style items, explicit
    shaping context, Arabic joining, bracket mirroring and a real mixed
-   line raster proof. Complete whole-display line breaking/fit/reshape,
-   visual carets, selection and link hit testing, width changes, isolates,
-   controls and actual page integration remain open. Keep the previous
+   line raster proof. The [bounded fitting checkpoint](portable-bidi-wrap.md)
+   then adds whole-display candidate fit/reshape and mandatory separation
+   with real wrapped-scope rasters. Complete line-break conformance,
+   visual carets, selection and link hit testing, isolates, controls and
+   actual page integration remain open. Keep the previous
    renderer as fallback/reference.
 3. Once SDK/runtime available, qualify source/build/license/allocator
    choices on AROS hosted x86-64 and big-endian m68k. Compare native

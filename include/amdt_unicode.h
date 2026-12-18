@@ -8,8 +8,9 @@ extern "C" {
 /* Optional libunibreak-backed boundary analysis. No AROS or graphics
  * dependency. One flag byte for each input byte, describing the boundary
  * AFTER it; interior UTF-8 bytes never have flags. The final scalar has
- * GRAPHEME and END, never a synthetic soft break. HARD only denotes an
- * actual mandatory Unicode break, not Markdown structural semantics. */
+ * GRAPHEME and END, never a synthetic soft break. The provider may also
+ * set HARD at END (synthetic end-of-text); consumers distinguish an
+ * actual mandatory separator from that sentinel. */
 enum {
     AMDT_U_GRAPHEME=1u, AMDT_U_SOFT=2u, AMDT_U_HARD=4u, AMDT_U_END=8u
 };
