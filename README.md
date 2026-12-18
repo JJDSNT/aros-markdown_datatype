@@ -8,10 +8,14 @@ This is an independent contribution to the native AROS document infrastructure.
 
 Research phase — **no AROS binary or installed DataType exists in this repository yet.**
 
-The first source audit identified the existing AROS HTML and AmigaGuide DataTypes, fixed-font restrictions in the text superclass, and UTF-8 detection and rendering constraints. A native-host smoke probe of MD4C v0.6.0 has validated the event-oriented parser approach, but AROS runtime qualification is still pending.
+The first source audit identified the existing AROS HTML and AmigaGuide DataTypes, fixed-font restrictions in the text superclass, and UTF-8 detection and rendering constraints. A Linux host smoke probe of MD4C v0.6.0 has validated the event-oriented parser approach, but AROS runtime qualification is still pending.
 
 - [Research report and initial roadmap](docs/research/0001-native-markdown-datatype.md)
 - [Reproducible MD4C callback probe](research/probes/md4c_callbacks.c)
+- [Cairo, charset.library and Unicode rendering research](docs/research/0002-cairo-charset-unicode.md)
+- [Reproducible Cairo pixel/shaping probe](research/probes/cairo_unicode.py)
+
+The second audit confirms an existing static Cairo port in AROS contrib, native charset/Unicode tables, FreeType/Fontconfig and a HarfBuzz port. It identifies a native Cairo-to-RastPort bridge and the Cairo port's disabled mutexes as a critical qualification constraint. A Linux host exercise demonstrates the difference between simple UTF-8-to-glyph conversion and true shaping. Cairo is the leading candidate for the rich renderer, pending native linkage, lifecycle, memory, concurrency and endian tests.
 
 ## Proposed direction
 
@@ -21,6 +25,7 @@ The first source audit identified the existing AROS HTML and AmigaGuide DataType
 - Target CommonMark 0.31.2, then explicitly selected GFM extensions; distinguish parsing correctness from visual support.
 - Preserve UTF-8 source, with a defined rendering fallback where the native graphics stack cannot display a glyph.
 - Support little- and big-endian targets, initially AROS hosted x86-64 and m68k.
-- Prefer reuse of AROS infrastructure and avoid new external dependencies where possible.
+- Reuse native AROS Unicode facilities (`charset.library` for character tables/codepages and `utf8proc.library` for UTF-8/grapheme operations where appropriate); preserve source UTF-8.
+- Evaluate Cairo for rich rendering, HarfBuzz for glyph shaping and a bounded native fallback; retain a portable semantic/layout model. Do not introduce a core-to-contrib dependency or new shared library without qualification and upstream agreement.
 
 Architecture and license choices remain provisional until the first native qualification gates. No other AROS project is a prerequisite.
