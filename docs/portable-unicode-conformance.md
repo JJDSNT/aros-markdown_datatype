@@ -2,7 +2,9 @@
 
 > Follow-up: [libunibreak 8.0.1 candidate audit](portable-unibreak-candidate.md)
 > compares both versions with the same 15.1 corpus and the candidate with
-> Unicode 17. The 6.1 baseline and default profile below remain unchanged.
+> Unicode 17. The 6.1 baseline below remains an exact historical gate;
+> the later [combined qualification](portable-sheenbidi-candidate.md)
+> is the default optional Unicode profile.
 
 Date: 2026-12-18. Host-only checkpoint. No production dependency, adapter
 behavior or upstream port changed. This closes the class-corpus test task,
@@ -44,7 +46,7 @@ are differences against a specific version/profile, not automatically
 
 | LineBreakTest 15.1 path | Exact case matches | Differing internal scalar boundaries |
 | --- | ---: | ---: |
-| Raw libunibreak (`lang=NULL`, current default) | 9,534 / 10,274 | 771 (740 cases) |
+| Raw libunibreak (`lang=NULL`, historical pin) | 9,534 / 10,274 | 771 (740 cases) |
 | Diagnostic raw libunibreak (`lang="-strict"`) | 9,638 / 10,274 | 652 (636 cases) |
 | AMDT grapheme-safe profile vs corpus intersected with provider graphemes | 9,685 / 10,274 | 618 (589 cases) |
 
@@ -105,7 +107,7 @@ Official sources (Unicode data terms apply; corpora stay out of Git):
 
 ```sh
 make deps bidi-deps unicode-deps unicode-corpus-deps
-make BUILD=build/ucd test-unicode-conformance
+make BUILD=build/ucd SHEENBIDI_VERSION=2.7 UNIBREAK_VERSION=6.1 test-unicode-conformance
 # Or import from a matching offline Unicode Character Database directory:
 make unicode-corpus-deps UCD_SOURCE_DIR=/usr/share/unicode
 # Inspect observed raw mismatches without changing the baseline:

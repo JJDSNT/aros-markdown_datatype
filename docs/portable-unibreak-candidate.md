@@ -2,10 +2,12 @@
 
 > Follow-up: [combined Unicode 17 candidate](portable-sheenbidi-candidate.md)
 > now independently qualifies the SheenBidi 3.0.0 provider and integrates
-> it with this version, retaining both historical defaults.
+> it with this version. After the combined CI passed, both Unicode 17
+> pins became the optional build defaults.
 
 Date: 2026-12-18. Host qualification and optional build only.
-The existing 6.1 pin and language-neutral runtime policy remain defaults.
+The historical 6.1 pin was the default at this checkpoint; the language-neutral
+runtime policy remains the default after promotion to 8.0.1.
 No modification to upstream libunibreak, Cairo, Pixman or AROS ports.
 
 ## Why 8.0.1, rather than 7.0 or 8.0
@@ -135,8 +137,7 @@ replacement of the historical gate.
 
 ```sh
 make deps bidi-deps unicode-deps unicode-corpus-deps
-make UNIBREAK_VERSION=8.0.1 unicode-deps
-make BUILD=build/unicode8 UNIBREAK_VERSION=8.0.1 UNICODE_BREAKS=1 \
+make BUILD=build/unicode8 SHEENBIDI_VERSION=2.7 UNIBREAK_VERSION=8.0.1 UNICODE_BREAKS=1 \
   test-unicode-conformance test-itemize test-cairo render-demo \
   test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page \
   test-bidi-literal test-bidi-viewer
@@ -151,9 +152,9 @@ the relevant corpus argument plus `--report --candidate-15.1` or
 
 ## Recommendation and remaining gates
 
-8.0.1 is now the preferred **candidate** for the optional rich
-renderer, not the default provider or a native qualification claim.
-Before promoting it:
+8.0.1 is now the default optional segmentation pin, after the
+combined Unicode 17 host qualification. This is not native qualification.
+Before native acceptance:
 
 1. Choose a coherent Unicode version/profile for line segmentation,
    graphemes, bidi, script properties and font fallback (evaluate the

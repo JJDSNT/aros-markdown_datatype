@@ -37,8 +37,10 @@ jobs:
         run: make test-conformance
       - name: Fetch pinned optional Unicode bidi provider and character corpus
         run: make bidi-deps unicode-corpus-deps
-      - name: Qualify paragraph resolution and line visual order
-        run: make BUILD=build/bidi test-bidi test-bidi-class test-bidi-properties
+      - name: Qualify default Unicode 17 paragraph resolution, properties and allocation recovery
+        run: |
+          make BUILD=build/bidi test-bidi test-bidi-class test-bidi-properties test-bidi-alloc
+          make BUILD=build/bidi-legacy SHEENBIDI_VERSION=2.7 test-bidi test-bidi-class test-bidi-properties
       - name: Run address, undefined-behavior, and leak checks
         env:
           ASAN_OPTIONS: detect_leaks=1
@@ -46,7 +48,8 @@ jobs:
         run: |
           make sanitize
           make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-conformance
-          make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-bidi test-bidi-class test-bidi-properties
+          make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-bidi test-bidi-class test-bidi-properties test-bidi-alloc
+          make BUILD=build/sanitize-bidi-legacy SHEENBIDI_VERSION=2.7 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-bidi test-bidi-class test-bidi-properties
 
   host-shaping:
     runs-on: ubuntu-24.04
@@ -64,26 +67,22 @@ jobs:
         run: make test-cairo render-demo
       - name: Fetch pinned optional Unicode segmentation sources and corpus
         run: make unicode-deps unicode-corpus-deps
-      - name: Qualify Unicode boundaries, paragraph analysis, LTR itemization and CJK wrapping
-        run: make BUILD=build/unicode UNICODE_BREAKS=1 test-unicode test-linebreak test-itemize test-cairo render-demo
+      - name: Qualify historical Unicode boundaries, paragraph analysis, LTR itemization and CJK wrapping
+        run: make BUILD=build/unicode UNIBREAK_VERSION=6.1 UNICODE_BREAKS=1 test-unicode test-linebreak test-itemize test-cairo render-demo
       - name: Fetch pinned bidi provider for line shaping
         run: make bidi-deps
-      - name: Qualify directed shaping, exact line fitting, mixed-direction geometry and page raster
-        run: make BUILD=build/bidi-shape test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
-      - name: Fetch independent libunibreak 8.0.1 candidate
-        run: make UNIBREAK_VERSION=8.0.1 unicode-deps
-      - name: Qualify candidate Unicode 17 and compare historical Unicode 15.1 and renderer
+      - name: Qualify historical directed shaping, exact line fitting, mixed-direction geometry and page raster
+        run: make BUILD=build/bidi-shape SHEENBIDI_VERSION=2.7 UNIBREAK_VERSION=6.1 test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
+      - name: Qualify intermediate segmentation upgrade and compare historical renderer
         run: |
-          make BUILD=build/unicode8 UNIBREAK_VERSION=8.0.1 UNICODE_BREAKS=1 test-unicode-conformance test-itemize test-cairo render-demo test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
+          make BUILD=build/unicode8 SHEENBIDI_VERSION=2.7 UNIBREAK_VERSION=8.0.1 UNICODE_BREAKS=1 test-unicode-conformance test-itemize test-cairo render-demo test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
           for image in build/bidi-shape/markdown-bidi-*.png; do
             cmp "$image" "build/unicode8/${image##*/}"
           done
           cmp build/unicode/markdown-preview.png build/unicode8/markdown-preview.png
-      - name: Fetch pinned SheenBidi 3.0.0 Unicode 17 candidate
-        run: make SHEENBIDI_VERSION=3.0.0 bidi-deps
-      - name: Qualify combined Unicode 17 candidate including allocation failures
+      - name: Qualify default Unicode 17 providers including allocation failures
         run: |
-          make BUILD=build/unicode17 SHEENBIDI_VERSION=3.0.0 UNIBREAK_VERSION=8.0.1 UNICODE_BREAKS=1 test-unicode-conformance test-itemize test-cairo render-demo test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
+          make BUILD=build/unicode17 UNICODE_BREAKS=1 test-unicode-conformance test-itemize test-cairo render-demo test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
           for image in build/unicode8/markdown-*.png; do
             cmp "$image" "build/unicode17/${image##*/}"
           done
@@ -91,49 +90,49 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: markdown-bidi-line-preview
-          path: build/bidi-shape/markdown-bidi-line.png
+          path: build/unicode17/markdown-bidi-line.png
       - name: Upload experimental bidi wrapped-scope sample
         uses: actions/upload-artifact@v4
         with:
           name: markdown-bidi-wrap-preview
-          path: build/bidi-shape/markdown-bidi-wrap.png
+          path: build/unicode17/markdown-bidi-wrap.png
       - name: Upload experimental bidi selection sample
         uses: actions/upload-artifact@v4
         with:
           name: markdown-bidi-selection-preview
-          path: build/bidi-shape/markdown-bidi-selection.png
+          path: build/unicode17/markdown-bidi-selection.png
       - name: Upload experimental bidi document sample
         uses: actions/upload-artifact@v4
         with:
           name: markdown-bidi-page-preview
-          path: build/bidi-shape/markdown-bidi-page.png
+          path: build/unicode17/markdown-bidi-page.png
       - name: Upload experimental bidi literal-block sample
         uses: actions/upload-artifact@v4
         with:
           name: markdown-bidi-literal-preview
-          path: build/bidi-shape/markdown-bidi-literal.png
+          path: build/unicode17/markdown-bidi-literal.png
       - name: Upload Unicode source-order literal sample
         uses: actions/upload-artifact@v4
         with:
           name: markdown-bidi-unicode-literal-preview
-          path: build/bidi-shape/markdown-bidi-unicode-literal.png
+          path: build/unicode17/markdown-bidi-unicode-literal.png
       - name: Upload experimental bidi viewer sample
         uses: actions/upload-artifact@v4
         with:
           name: markdown-bidi-viewer-preview
-          path: build/bidi-shape/markdown-bidi-viewer.png
+          path: build/unicode17/markdown-bidi-viewer.png
       - name: Upload rendered Markdown sample
         uses: actions/upload-artifact@v4
         with:
           name: markdown-render-preview
-          path: build/markdown-preview.png
+          path: build/unicode17/markdown-preview.png
       - name: Sanitize optional adapters
         env:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: halt_on_error=1
         run: |
           make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-hb test-cairo render-demo
-          make BUILD=build/sanitize-unicode UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode test-linebreak test-itemize test-cairo render-demo
-          make BUILD=build/sanitize-bidi-shape CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
-          make BUILD=build/sanitize-unicode8 UNIBREAK_VERSION=8.0.1 UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode-conformance test-itemize test-cairo render-demo test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
-          make BUILD=build/sanitize-unicode17 SHEENBIDI_VERSION=3.0.0 UNIBREAK_VERSION=8.0.1 UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode-conformance test-itemize test-cairo render-demo test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
+          make BUILD=build/sanitize-unicode UNIBREAK_VERSION=6.1 UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode test-linebreak test-itemize test-cairo render-demo
+          make BUILD=build/sanitize-bidi-shape SHEENBIDI_VERSION=2.7 UNIBREAK_VERSION=6.1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
+          make BUILD=build/sanitize-unicode8 SHEENBIDI_VERSION=2.7 UNIBREAK_VERSION=8.0.1 UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode-conformance test-itemize test-cairo render-demo test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
+          make BUILD=build/sanitize-unicode17 UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode-conformance test-itemize test-cairo render-demo test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer

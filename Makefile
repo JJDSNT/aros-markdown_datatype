@@ -113,7 +113,8 @@ test-hb: $(BUILD)/test-hb
 	$(BUILD)/test-hb "$(HB_FONT_LATIN)" "$(HB_FONT_BOLD)" "$(HB_FONT_CJK)" "$(HB_FONT_INDIC)" "$(HB_FONT_EMOJI)"
 
 # Optional pinned Unicode segmentation adapter (no default core dependency).
-UNIBREAK_VERSION ?= 6.1
+# The Unicode 17 pin is the default; older pins remain explicit regression options.
+UNIBREAK_VERSION ?= 8.0.1
 UNIBREAK_BASELINE_DIR ?= build/deps/unibreak
 ifeq ($(UNIBREAK_VERSION),6.1)
 UNIBREAK_DIR ?= $(UNIBREAK_BASELINE_DIR)
@@ -131,6 +132,10 @@ UNICODE_OBJS = $(BUILD)/amdt_unicode.o $(UNIBREAK_OBJS)
 .PHONY: unicode-deps check-unicode-deps test-unicode
 unicode-deps:
 	$(PYTHON) tools/fetch_unibreak.py --version "$(UNIBREAK_VERSION)" --dir "$(UNIBREAK_DIR)"
+ifeq ($(UNIBREAK_VERSION),8.0.1)
+	# Historical corpus for cross-version tests (not linked into the renderer).
+	$(PYTHON) tools/fetch_unibreak.py --version 6.1 --dir "$(UNIBREAK_BASELINE_DIR)"
+endif
 
 check-unicode-deps: | $(BUILD)
 	$(PYTHON) tools/fetch_unibreak.py --version "$(UNIBREAK_VERSION)" --check --dir "$(UNIBREAK_DIR)"
@@ -138,7 +143,7 @@ check-unicode-deps: | $(BUILD)
 	  test "$$(cat "$(BUILD)/.unibreak-version")" = "$(UNIBREAK_VERSION)" || { echo "Use a separate BUILD directory for each libunibreak revision" >&2; exit 1; }; \
 	else \
 	  if test "$(UNIBREAK_VERSION)" != 6.1 && { test -e "$(BUILD)/amdt_unicode.o" || test -e "$(BUILD)/ub-linebreak.o"; }; then \
-	    echo "Use a fresh BUILD directory for the libunibreak candidate" >&2; exit 1; fi; \
+	    echo "Use a fresh BUILD directory for libunibreak 8.0.1" >&2; exit 1; fi; \
 	  printf '%s\n' "$(UNIBREAK_VERSION)" > "$(BUILD)/.unibreak-version"; \
 	fi
 
@@ -214,7 +219,7 @@ test-cairo: $(CAIRO_TEST)
 	$(CAIRO_TEST) "$(CAIRO_FONT_DIR)" "$(HB_FONT_CJK)" "$(HB_FONT_INDIC)"
 
 # Optional pinned Unicode bidi provider. No dependency in the default core.
-SHEENBIDI_VERSION ?= 2.7
+SHEENBIDI_VERSION ?= 3.0.0
 SHEENBIDI_BASELINE_DIR ?= build/deps/sheenbidi
 ifeq ($(SHEENBIDI_VERSION),2.7)
 SHEENBIDI_DIR ?= $(SHEENBIDI_BASELINE_DIR)
@@ -233,6 +238,10 @@ BIDI_OBJS = $(BUILD)/amdt_bidi.o $(BUILD)/sheenbidi.o
 .PHONY: bidi-deps check-bidi-deps test-bidi test-bidi-properties test-bidi-alloc
 bidi-deps:
 	$(PYTHON) tools/fetch_sheenbidi.py --version "$(SHEENBIDI_VERSION)" --dir "$(SHEENBIDI_DIR)"
+ifeq ($(SHEENBIDI_VERSION),3.0.0)
+	# Historical corpora for cross-version tests (not linked into the renderer).
+	$(PYTHON) tools/fetch_sheenbidi.py --version 2.7 --dir "$(SHEENBIDI_BASELINE_DIR)"
+endif
 
 check-bidi-deps: | $(BUILD)
 	$(PYTHON) tools/fetch_sheenbidi.py --version "$(SHEENBIDI_VERSION)" --check --dir "$(SHEENBIDI_DIR)"
@@ -240,7 +249,7 @@ check-bidi-deps: | $(BUILD)
 	  test "$$(cat "$(BUILD)/.sheenbidi-version")" = "$(SHEENBIDI_VERSION)" || { echo "Use a separate BUILD directory for each SheenBidi revision" >&2; exit 1; }; \
 	else \
 	  if test "$(SHEENBIDI_VERSION)" != 2.7 && { test -e "$(BUILD)/amdt_bidi.o" || test -e "$(BUILD)/sheenbidi.o"; }; then \
-	    echo "Use a fresh BUILD directory for the SheenBidi candidate" >&2; exit 1; fi; \
+	    echo "Use a fresh BUILD directory for SheenBidi 3.0.0" >&2; exit 1; fi; \
 	  printf '%s\n' "$(SHEENBIDI_VERSION)" > "$(BUILD)/.sheenbidi-version"; \
 	fi
 ifeq ($(SHEENBIDI_VERSION),3.0.0)

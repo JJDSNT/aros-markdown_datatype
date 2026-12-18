@@ -8,7 +8,9 @@
 > The subsequent [Unicode conformance audit](portable-unicode-conformance.md)
 > measures the complete Unicode 15.1 LineBreakTest corpus, distinguishes
 > provider differences from the grapheme-safe profile and adds a strict
-> known-difference regression gate. The pinned line provider remains 15.0.
+> known-difference regression gate. This historical pin uses 15.0 line
+> data; see the [8.0.1 audit](portable-unibreak-candidate.md) for the
+> current optional segmentation default.
 
 Date: 2026-12-18. Advances R2/R3/R5 after
 [viewport and explicit font fallback](portable-viewport-unicode.md).
@@ -40,8 +42,8 @@ zlib/libpng license, source notices and Unicode data terms must be
 retained/reviewed for distribution.
 
 ```sh
-make deps unicode-deps
-make BUILD=build/unicode UNICODE_BREAKS=1 test-unicode test-cairo render-demo
+make deps unicode-deps UNIBREAK_VERSION=6.1
+make BUILD=build/unicode UNIBREAK_VERSION=6.1 UNICODE_BREAKS=1 test-unicode test-cairo render-demo
 ```
 
 The default build (`UNICODE_BREAKS=0`) retains the previous Cairo

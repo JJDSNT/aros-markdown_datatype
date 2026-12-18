@@ -1,7 +1,10 @@
 # Unicode 17 combined candidate: SheenBidi 3.0.0
 
 Date: 2026-12-18. Host qualification only, independent of other projects.
-The existing SheenBidi 2.7 and libunibreak 6.1 defaults are unchanged.
+At this checkpoint the historical defaults were unchanged. After
+[CI 50395043843](https://github.com/JJDSNT/aros-markdown_datatype/actions/runs/50395043843)
+passed both jobs, the project promoted this exact combination to the
+default optional Unicode pins. Native acceptance remains separate.
 
 ## Version selection
 
@@ -121,27 +124,39 @@ workflow 50386584322 completed successfully.
 
 ```sh
 make deps bidi-deps unicode-deps unicode-corpus-deps
-make SHEENBIDI_VERSION=3.0.0 bidi-deps
-make UNIBREAK_VERSION=8.0.1 unicode-deps
-make BUILD=build/unicode17 SHEENBIDI_VERSION=3.0.0 \
-  UNIBREAK_VERSION=8.0.1 UNICODE_BREAKS=1 \
+make BUILD=build/unicode17 UNICODE_BREAKS=1 \
   test-unicode-conformance test-itemize test-cairo render-demo \
   test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page \
   test-bidi-literal test-bidi-viewer
 ```
 
 Both provider selections are guarded by build-directory markers;
-mixed or unmarked existing candidate objects are rejected. The
-combined candidate does not change the default build or require TLS.
+mixed or unmarked pre-upgrade objects are rejected. Use a fresh build
+directory or clean before switching pins. The optional Unicode default
+does not change the core-only build or require the scratch/TLS pool.
 GitHub Actions qualifies both historical pins, the prior libunibreak
 candidate and this combined candidate (including properties and OOM).
-The normal images are compared exactly; only existing baseline images
-are published as the established artifacts.
+The normal images are compared exactly; after default promotion the
+Unicode 17 images are published as the established artifacts.
+
+## Default promotion verification
+
+A fresh local build without either version override verified markers
+`3.0.0` and `8.0.1`, passed core/Markdown, Unicode conformance, itemization,
+OpenType and all renderer/viewer tests. A separate fresh explicit
+2.7/6.1 build passed the historical gates and renderer tests. All eight
+PNG fixtures were byte-identical across the default, historical and
+intermediate 2.7/8.0.1 builds. The default optional suite also passed in
+a fresh ASan/UBSan build (local leak detection disabled; CI retains it).
+Both standalone dependency fetchers accepted the default pinned caches
+without version arguments. Negative checks rejected old unmarked bidi
+objects and an attempt to use 6.1 with an 8.0.1 build marker. No corpus
+baseline or language tailoring was changed.
 
 ## Next gates
 
-Prefer this combined candidate for native evaluation, not automatic
-promotion. Align remaining script/general category/mirroring and
+Use this combined default for native evaluation, without claiming
+native acceptance. Align remaining script/general category/mirroring and
 font/shaping properties; explicit language policy and actual new-rule
 fixtures; native x86-64/m68k atomic, allocation, memory, task and
 endian qualifications; native DataTypes/BOOPSI integration. Cairo

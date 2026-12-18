@@ -1,5 +1,7 @@
 # Portable bidirectional analysis checkpoint
 
+> Historical SheenBidi 2.7 checkpoint. See the [Unicode 17 qualification](portable-sheenbidi-candidate.md) for the current optional default.
+
 Date: 2026-12-18. Host qualification only; not native RTL rendering.
 
 ## Provider decision
@@ -88,8 +90,8 @@ Run from the repository root:
 
 ```sh
 make deps
-make bidi-deps
-make BUILD=build/bidi test-bidi
+make SHEENBIDI_VERSION=2.7 bidi-deps
+make BUILD=build/bidi SHEENBIDI_VERSION=2.7 test-bidi
 ```
 
 - **91,707/91,707** official Unicode 15.1

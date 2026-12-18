@@ -186,7 +186,7 @@ FILES = {"2.7": FILES_2, "3.0.0": FILES_3}
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--version", choices=REVISIONS, default="2.7")
+    p.add_argument("--version", choices=REVISIONS, default="3.0.0")
     p.add_argument("--dir", type=Path)
     p.add_argument("--check", action="store_true")
     args = p.parse_args()

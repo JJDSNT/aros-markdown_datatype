@@ -78,16 +78,20 @@ remains independent of Sapience, Bellatrix and other application projects.
   155 vs 771 raw differences against the same historical line corpus;
   19,338/19,338 strict-CJ and 766/766 grapheme Unicode 17 cases,
   full optional renderer regression and eight identical fixture PNGs.
-  Both pins remain independently selectable; default unchanged.
+  Both pins remain independently selectable; see the default promotion below.
 - [x] [Combined Unicode 17 bidi/segmentation candidate](portable-sheenbidi-candidate.md):
   SheenBidi 3.0.0 plus exact upstream #61 backport, no scratch/TLS pool;
   both bidi corpora, exhaustive 1,112,064 scalar property audit, nine
   recovered injected OOMs, combined host renderer and byte-identical fixtures.
-  Default pins unchanged; native atomics and lifecycle remain open.
+  Native atomics and lifecycle remain open.
+- [x] Promote the host-qualified Unicode 17 pins to the optional build
+  default after successful normal/sanitized CI (50395043843). Historical
+  pins remain explicit regression options with separate build directories;
+  the core-only and original LTR Cairo profiles remain unchanged.
 - [ ] Extend bidi allocation-failure coverage, memory/time and native
   compiler/provider qualification; qualify script/font property alignment with
-  the combined Unicode 17 candidate and scope-level tailoring
-  before promoting the qualified 8.0.1 candidate.
+  the default Unicode 17 providers and scope-level tailoring
+  before accepting the native rich-renderer profile.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
   itemization/line-breaking (resolve audited line-break gaps, language/punctuation
   tailoring), font discovery/style matching and emoji/color fallback.
