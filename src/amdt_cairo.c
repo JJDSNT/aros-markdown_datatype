@@ -1,6 +1,9 @@
 #include "amdt_cairo.h"
 #include "amdt_syntax.h"
 #include "amdt_hb.h"
+#ifdef AMDT_WITH_UNIBREAK
+#include "amdt_unicode.h"
+#endif
 
 #include <cairo.h>
 #include <cairo-ft.h>
@@ -164,6 +167,92 @@ static int measure_span(void *context,const char *s,size_t n,amdt_style style,am
     amdt_hb_run_free(run); return 1;
 }
 
+int amdt_cairo_unicode_breaks_available(void)
+{
+#ifdef AMDT_WITH_UNIBREAK
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+#ifdef AMDT_WITH_UNIBREAK
+/* The whole input must still satisfy the existing one-script LTR and
+ * fallback coverage policy. Intersect Unicode soft/grapheme boundaries
+ * with safe HarfBuzz cluster starts in its full shaped run. Never split
+ * an unsafe contextual cluster, even at a Unicode opportunity. */
+static int same_glyph(const amdt_hb_glyph *whole,const amdt_hb_glyph *part,size_t start)
+{
+    return whole->glyph==part->glyph && whole->cluster==part->cluster+start &&
+           whole->x_advance==part->x_advance && whole->y_advance==part->y_advance &&
+           whole->x_offset==part->x_offset && whole->y_offset==part->y_offset;
+}
+
+static amdt_status cjk_breaks(void *context,const char *s,size_t n,amdt_style style,
+                              unsigned char *out)
+{
+    const amdt_cairo_font *font=NULL;
+    amdt_hb_run *run=NULL;
+    amdt_status status;
+    size_t i,start=0;
+    uint32_t j=0,matched=0;
+    int any=0,compatible=1;
+    memset(out,0,n);
+    if(!amdt_hb_cjk_span(s,n)) return AMDT_OK;
+    status=amdt_unicode_boundaries(s,n,out,n);
+    if(status!=AMDT_OK) return status;
+    for(i=0;i<n;++i) if(out[i]&AMDT_U_SOFT) { any=1; break; }
+    if(!any) { memset(out,0,n); return AMDT_OK; }
+    status=shape_span(context,style,s,n,&font,&run);
+    if(status!=AMDT_OK) return status;
+    any=0;
+    for(i=0;i<n;++i) {
+        int allowed=0;
+        if(out[i]&AMDT_U_SOFT) {
+            while(j<run->count && run->glyphs[j].cluster<i+1) ++j;
+            if(j<run->count && run->glyphs[j].cluster==i+1) {
+                uint32_t k=j;
+                allowed=1;
+                while(k<run->count && run->glyphs[k].cluster==i+1) {
+                    if(run->glyphs[k].flags&AMDT_HB_UNSAFE_BREAK) allowed=0;
+                    ++k;
+                }
+            }
+        }
+        out[i]=(unsigned char)allowed; any|=allowed;
+    }
+    /* Even a safe logical boundary is insufficient if the independent
+     * span selector chooses a different face or the script guess changes
+     * shaping. Validate exact concatenated glyph/cluster/position data.
+     * If any segment differs, keep the original indivisible span. */
+    if(any) for(i=0;i<n;++i) {
+        if(out[i] || i+1==n) {
+            const amdt_cairo_font *part_font=NULL;
+            amdt_hb_run *part=NULL;
+            uint32_t k;
+            status=shape_span(context,style,s+start,i+1-start,&part_font,&part);
+            if(status!=AMDT_OK) {
+                if(status!=AMDT_OUT_OF_MEMORY) status=AMDT_OK;
+                compatible=0; break;
+            }
+            if(part_font!=font || part->ascent!=run->ascent || part->descent!=run->descent ||
+               part->count>run->count-matched) compatible=0;
+            else for(k=0;k<part->count;++k) {
+                if(!same_glyph(&run->glyphs[matched+k],&part->glyphs[k],start)) {
+                    compatible=0; break;
+                }
+            }
+            if(compatible) matched+=part->count;
+            amdt_hb_run_free(part);
+            if(!compatible) break;
+            start=i+1;
+        }
+    }
+    if(!compatible || (any && matched!=run->count)) memset(out,0,n);
+    amdt_hb_run_free(run); return status;
+}
+#endif
+
 /* One linear lexical pass per recognized code leaf. MD4C/model coalesces
  * contiguous code text, including literal newlines. Bound extra storage. */
 static amdt_status build_syntax(amdt_cairo_page *page)
@@ -221,6 +310,9 @@ amdt_status amdt_cairo_page_build(const amdt_document *doc,const amdt_cairo_font
     options.table_padding=6u*64u;
     options.code_header_height=28u*64u; options.code_action_width=34u*64u;
     options.measure=measure_span; options.measure_context=&page->fonts;
+#ifdef AMDT_WITH_UNIBREAK
+    options.breaks=cjk_breaks; options.break_context=&page->fonts;
+#endif
     amdt_hb_run_free(base);
     status=amdt_layout_build(doc,&options,&page->layout);
     if (status!=AMDT_OK) { amdt_cairo_page_free(page); return status; }

@@ -83,7 +83,7 @@ test-conformance: check-conformance-deps $(BUILD)/amdt-dump $(BUILD)/md4c-refere
 	$(PYTHON) tests/test_conformance.py $(BUILD)/amdt-dump --spec-dir "$(SPEC_DIR)" --reference $(BUILD)/md4c-reference --report $(BUILD)/conformance.json
 
 clean:
-	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
+	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
 
 # Optional host OpenType qualification; default build remains dependency-free
 # except for the pinned MD4C sources. Override flags for alternative SDKs.
@@ -105,26 +105,65 @@ $(BUILD)/test-hb: tests/test_hb.c $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
 test-hb: $(BUILD)/test-hb
 	$(BUILD)/test-hb "$(HB_FONT_LATIN)" "$(HB_FONT_BOLD)" "$(HB_FONT_CJK)" "$(HB_FONT_INDIC)" "$(HB_FONT_EMOJI)"
 
+# Optional pinned Unicode segmentation adapter (no default core dependency).
+UNIBREAK_DIR ?= build/deps/unibreak
+UNICODE_BREAKS ?= 0
+UNIBREAK_NAMES = unibreakbase unibreakdef linebreak linebreakdata linebreakdef eastasianwidthdef emojidef graphemebreak
+UNIBREAK_OBJS = $(addprefix $(BUILD)/ub-,$(addsuffix .o,$(UNIBREAK_NAMES)))
+UNIBREAK_INPUTS = $(wildcard $(UNIBREAK_DIR)/*.h $(UNIBREAK_DIR)/*.c)
+UNICODE_OBJS = $(BUILD)/amdt_unicode.o $(UNIBREAK_OBJS)
+
+.PHONY: unicode-deps check-unicode-deps test-unicode
+unicode-deps:
+	$(PYTHON) tools/fetch_unibreak.py --dir "$(UNIBREAK_DIR)"
+
+check-unicode-deps:
+	$(PYTHON) tools/fetch_unibreak.py --check --dir "$(UNIBREAK_DIR)"
+
+$(BUILD)/ub-%.o: $(UNIBREAK_DIR)/%.c $(UNIBREAK_INPUTS) | $(BUILD) check-unicode-deps
+	$(CC) $(CPPFLAGS) -I$(UNIBREAK_DIR) $(CFLAGS) $(DEP_WARN) -c $< -o $@
+
+$(BUILD)/amdt_unicode.o: src/amdt_unicode.c include/amdt_unicode.h include/amdt.h $(UNIBREAK_INPUTS) | $(BUILD) check-unicode-deps
+	$(CC) $(CPPFLAGS) -I$(UNIBREAK_DIR) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+
+$(BUILD)/test-unicode: tests/test_unicode.c $(UNICODE_OBJS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(UNICODE_OBJS) $(LDFLAGS) $(LDLIBS) -o $@
+
+test-unicode: $(BUILD)/test-unicode
+	$(BUILD)/test-unicode "$(UNIBREAK_DIR)/GraphemeBreakTest.txt"
+
+ifeq ($(UNICODE_BREAKS),1)
+CAIRO_UNICODE_FLAGS = -DAMDT_WITH_UNIBREAK=1
+CAIRO_UNICODE_OBJS = $(UNICODE_OBJS)
+CAIRO_OBJ = $(BUILD)/amdt_cairo_unicode.o
+CAIRO_TEST = $(BUILD)/test-cairo-unicode
+CAIRO_RENDER = $(BUILD)/amdt-render-unicode
+else
+CAIRO_OBJ = $(BUILD)/amdt_cairo.o
+CAIRO_TEST = $(BUILD)/test-cairo
+CAIRO_RENDER = $(BUILD)/amdt-render
+endif
+
 # Optional serialized image renderer. Core and HarfBuzz-only targets unchanged.
 CAIRO_CFLAGS ?= $(shell pkg-config --cflags cairo freetype2)
 CAIRO_LIBS ?= $(shell pkg-config --libs cairo freetype2)
 CAIRO_FONT_DIR ?= /usr/share/fonts/truetype/dejavu
 
 .PHONY: test-cairo render-demo
-$(BUILD)/amdt_cairo.o: src/amdt_cairo.c include/amdt_cairo.h include/amdt_action.h include/amdt_selection.h include/amdt_syntax.h include/amdt_hb.h include/amdt_layout.h include/amdt.h | $(BUILD)
-	$(CC) $(CPPFLAGS) $(HB_CFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+$(CAIRO_OBJ): src/amdt_cairo.c include/amdt_cairo.h include/amdt_unicode.h include/amdt_action.h include/amdt_selection.h include/amdt_syntax.h include/amdt_hb.h include/amdt_layout.h include/amdt.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(HB_CFLAGS) $(CAIRO_CFLAGS) $(CAIRO_UNICODE_FLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
-$(BUILD)/amdt-render: tools/amdt-render.c tools/host_fonts.h $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
-	$(CC) $(CPPFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
+$(CAIRO_RENDER): tools/amdt-render.c tools/host_fonts.h $(CAIRO_OBJ) $(CAIRO_UNICODE_OBJS) $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(CAIRO_OBJ) $(CAIRO_UNICODE_OBJS) $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
 
-render-demo: $(BUILD)/amdt-render
-	$(BUILD)/amdt-render tests/fixtures/render.md $(BUILD)/markdown-preview.png 620 "$(CAIRO_FONT_DIR)"
+render-demo: $(CAIRO_RENDER)
+	$(CAIRO_RENDER) tests/fixtures/render.md $(BUILD)/markdown-preview.png 620 "$(CAIRO_FONT_DIR)"
 
 $(BUILD)/amdt_viewer.o: src/amdt_viewer.c include/amdt_viewer.h include/amdt_cairo.h include/amdt_action.h include/amdt_selection.h include/amdt_layout.h include/amdt.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
-$(BUILD)/test-cairo: tests/test_cairo.c include/amdt_viewer.h $(BUILD)/amdt_viewer.o tools/host_fonts.h $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
-	$(CC) $(CPPFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_viewer.o $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
+$(CAIRO_TEST): tests/test_cairo.c include/amdt_viewer.h $(BUILD)/amdt_viewer.o tools/host_fonts.h $(CAIRO_OBJ) $(CAIRO_UNICODE_OBJS) $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_viewer.o $(CAIRO_OBJ) $(CAIRO_UNICODE_OBJS) $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
 
-test-cairo: $(BUILD)/test-cairo
-	$(BUILD)/test-cairo "$(CAIRO_FONT_DIR)" "$(HB_FONT_CJK)" "$(HB_FONT_INDIC)"
+test-cairo: $(CAIRO_TEST)
+	$(CAIRO_TEST) "$(CAIRO_FONT_DIR)" "$(HB_FONT_CJK)" "$(HB_FONT_INDIC)"

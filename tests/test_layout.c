@@ -359,6 +359,76 @@ static void allocation_failures(void)
     printf("  %zu allocation failure points\n",total);
     amdt_free(d);
 }
+
+/* Artificial provider: break after |, and count calls per ordinary span.
+ * Whole-chunk measurement proves that legal positions affect wrap without
+ * relying on emergency scalar splitting. */
+typedef struct { unsigned calls,mode; } break_probe;
+static amdt_status fake_breaks(void *ctx,const char *s,size_t n,amdt_style style,unsigned char *out)
+{
+    break_probe *b=ctx;
+    size_t i;
+    (void)style;
+    ++b->calls;
+    memset(out,0,n);
+    if(b->mode==1) { out[0]=1; return AMDT_OK; } /* split scalar */
+    if(b->mode==2) { out[n-1]=1; return AMDT_OK; }
+    if(b->mode==3) return AMDT_CANCELLED;
+    if(b->mode==4) { out[0]=2; return AMDT_OK; }
+    for(i=0;i+1<n;++i) if(s[i]=='|') out[i]=1;
+    return AMDT_OK;
+}
+static int whole_metrics(void *ctx,const char *s,size_t n,amdt_style style,amdt_metrics *m)
+{
+    (void)ctx; (void)s; (void)style;
+    m->bytes=n; m->advance=(uint32_t)n*3u; m->ascent=5; m->descent=2;
+    return 1;
+}
+static void soft_break_provider(void)
+{
+    amdt_document *d=parse("ab cd|ef|gh\n\n`x|y|z`\n\n~~~\nz|a|b\n~~~"),
+                  *invalid=parse("éz"),*table=parse("| head |\n| --- |\n| ab|\n");
+    amdt_layout_options o=options(18);
+    amdt_layout *l,*old,*bad=NULL;
+    break_probe p={0,0};
+    alloc_state a={0,0,0};
+    unsigned i;
+    size_t total;
+    o.measure=whole_metrics;
+    old=build(d,o);
+    CHECK(amdt_layout_width(old)>o.width); /* indivisible 8-byte word */
+    o.breaks=fake_breaks; o.break_context=&p;
+    l=build(d,o);
+    CHECK(p.calls==2); /* no callbacks on inline/fenced code */
+    expect_line(d,l,0,"ab cd|");
+    expect_line(d,l,1,"ef|gh");
+    expect_line(d,l,2,"x|y|z");
+    expect_line(d,l,3,"z|a|b");
+    CHECK(amdt_layout_width(l)<=o.width);
+    amdt_layout_free(l);
+    for(i=1;i<=4;++i) {
+        p.mode=i;
+        CHECK(amdt_layout_build(invalid,&o,&bad)==(i==3?AMDT_CANCELLED:AMDT_INVALID_ARGUMENT) && !bad);
+    }
+    p.mode=0;
+    o.allocator.context=&a; o.allocator.allocate=alloc; o.allocator.resize=resize; o.allocator.release=release;
+    l=build(d,o); total=a.calls; amdt_layout_free(l);
+    CHECK(!a.live && total>0);
+    for(i=1;i<=total;++i) {
+        a.calls=0; a.fail_at=i;
+        CHECK(amdt_layout_build(d,&o,&bad)==AMDT_OUT_OF_MEMORY && !bad && !a.live);
+    }
+    a.fail_at=0; a.calls=0;
+    l=build(table,o); total=a.calls; amdt_layout_free(l);
+    CHECK(!a.live && total>0);
+    for(i=1;i<=total;++i) {
+        a.calls=0; a.fail_at=i;
+        CHECK(amdt_layout_build(table,&o,&bad)==AMDT_OUT_OF_MEMORY && !bad && !a.live);
+    }
+    CHECK(amdt_layout_width(old)>o.width);
+    amdt_layout_free(old); amdt_free(d); amdt_free(invalid); amdt_free(table);
+}
+
 static void table_allocation_and_cancel(void)
 {
     amdt_document *d=parse("> | header | right |\n> | --- | ---: |\n> | several words | [link](url) |\n\n| a | b |\n| - | - |\n| x | y |");
@@ -491,7 +561,7 @@ int main(void)
     RUN(words_and_reflow); RUN(styles_and_word_boundaries); RUN(utf8_clusters_and_tiny_window);
     RUN(breaks_and_literals); RUN(code_tabs_and_horizontal_overflow); RUN(inline_code_tabs); RUN(code_header_geometry); RUN(list_quote_rule); RUN(table_columns_align); RUN(table_wrap_overflow_empty); RUN(table_limits);
     RUN(empty_document); RUN(invalid_provider_and_zero_width);
-    RUN(limits_cancel_and_existing_layout); RUN(allocation_failures); RUN(table_allocation_and_cancel); RUN(table_stress); RUN(stress_reflow); RUN(long_word_and_deep_nesting);
+    RUN(limits_cancel_and_existing_layout); RUN(allocation_failures); RUN(soft_break_provider); RUN(table_allocation_and_cancel); RUN(table_stress); RUN(stress_reflow); RUN(long_word_and_deep_nesting);
     printf("%u layout groups passed\n",count);
     return 0;
 }

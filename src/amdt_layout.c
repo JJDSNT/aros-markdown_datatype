@@ -35,6 +35,8 @@ typedef struct {
     amdt_fragment *word;
     size_t word_count, word_cap;
     uint64_t word_width;
+    unsigned char *breaks;
+    size_t break_cap;
     amdt_fragment gap;
     int has_gap, active, literal, literal_code;
     amdt_line line;
@@ -353,6 +355,25 @@ static int literal_tab(builder *b,uint32_t id,uint32_t offset,context ctx)
     return emit(b,f);
 }
 
+static int prepare_breaks(builder *b,const char *s,size_t n,amdt_style style)
+{
+    void *p=b->breaks;
+    size_t i;
+    amdt_status status;
+    if(!reserve(b,&p,&b->break_cap,n,AMDT_LAYOUT_BREAK_LIMIT,1)) return 0;
+    b->breaks=p;
+    memset(b->breaks,0,n);
+    status=b->opt.breaks(b->opt.break_context,s,n,style,b->breaks);
+    if(status!=AMDT_OK) return fail(b,status);
+    for(i=0;i<n;++i) {
+        if(!(i&4095u) && !poll(b)) return 0;
+        if(b->breaks[i]>1 || (b->breaks[i] &&
+           (i+1==n || ((unsigned char)s[i+1]&0xc0u)==0x80u)))
+            return fail(b,AMDT_INVALID_ARGUMENT);
+    }
+    return 1;
+}
+
 static int text_node(builder *b, uint32_t id, const amdt_node *n, context ctx)
 {
     amdt_view v = amdt_string(b->doc, n->text);
@@ -379,14 +400,30 @@ static int text_node(builder *b, uint32_t id, const amdt_node *n, context ctx)
                 if (!(end & 4095u) && !poll(b)) return 0;
                 ++end;
             }
-            for (; pos < end; pos += used) {
-                if (!measure(b, id, (uint32_t)pos, v.data+pos, end-pos, ctx, 0, &f, &used))
-                    return 0;
-                if (b->literal) {
-                    if (!b->literal_code && b->line_started && (uint64_t)b->right + f.advance > b->opt.width &&
-                        !finish_line(b)) return 0;
-                    if (!emit(b, f)) return 0;
-                } else if (!append_word(b, f)) return 0;
+            {
+                const size_t start=pos;
+                const int segmented=!pre && b->opt.breaks;
+                if(segmented && !prepare_breaks(b,v.data+start,end-start,ctx.style)) return 0;
+                while(pos<end) {
+                    size_t unit_end=end,i;
+                    if(segmented) {
+                        for(i=pos;i+1<end;++i) {
+                            if(b->breaks[i-start]) { unit_end=i+1; break; }
+                        }
+                    }
+                    for(;pos<unit_end;pos+=used) {
+                        if(!measure(b,id,(uint32_t)pos,v.data+pos,unit_end-pos,ctx,0,&f,&used))
+                            return 0;
+                        if(b->literal) {
+                            if(!b->literal_code && b->line_started && (uint64_t)b->right+f.advance>b->opt.width &&
+                               !finish_line(b)) return 0;
+                            if(!emit(b,f)) return 0;
+                        } else if(!append_word(b,f)) return 0;
+                    }
+                    /* No generated gap or byte: a legal break is only
+                     * an opportunity to commit the preceding word. */
+                    if(unit_end<end && !flush_word(b)) return 0;
+                }
             }
         }
     }
@@ -434,6 +471,7 @@ static int cell_layout(builder *b,uint32_t id,uint32_t width,context ctx,
         fail(b,c.error==AMDT_OK?AMDT_INVALID_ARGUMENT:c.error);
     } else *out=c.layout;
     if (c.word) a.release(a.context,c.word);
+    if (c.breaks) a.release(a.context,c.breaks);
     return *out!=NULL;
 }
 
@@ -732,5 +770,6 @@ amdt_status amdt_layout_build(const amdt_document *doc, const amdt_layout_option
         *out = b.layout;
     }
     if (b.word) a.release(a.context, b.word);
+    if (b.breaks) a.release(a.context, b.breaks);
     return b.error;
 }

@@ -44,6 +44,10 @@ amdt_status amdt_hb_shape(const amdt_hb_font *font, const char *utf8, size_t len
                           amdt_hb_direction direction, amdt_hb_run **out);
 void amdt_hb_run_free(amdt_hb_run *run);
 
+/* Recognize one Han, Hiragana or Katakana script with Common/Inherited
+ * characters under the conservative LTR validation. Mixed scripts fail. */
+int amdt_hb_cjk_span(const char *utf8,size_t length);
+
 /* Shape the conservative measured LTR profile: one script, no directional
  * controls, tabs or line breaks. Missing glyphs are reported, not hidden,
  * so a font-portfolio caller can retry the entire span on another face.

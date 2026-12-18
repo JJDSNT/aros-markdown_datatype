@@ -57,6 +57,10 @@ jobs:
         run: make test-hb
       - name: Qualify Cairo viewport and generate sample PNG
         run: make test-cairo render-demo
+      - name: Fetch pinned optional Unicode segmentation sources and corpus
+        run: make unicode-deps
+      - name: Qualify Unicode boundary adapter and CJK wrapping
+        run: make BUILD=build/unicode UNICODE_BREAKS=1 test-unicode test-cairo render-demo
       - name: Upload rendered Markdown sample
         uses: actions/upload-artifact@v4
         with:
@@ -68,3 +72,4 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1
         run: |
           make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-hb test-cairo render-demo
+          make BUILD=build/sanitize-unicode UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode test-cairo render-demo

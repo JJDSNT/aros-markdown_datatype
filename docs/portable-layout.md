@@ -131,3 +131,7 @@ remain explicitly open. No AROS binary was produced.
 
 The [navigation checkpoint](portable-navigation.md) adds optional code
 header geometry and strict action hit regions, distinct from caret snapping.
+
+The [Unicode segmentation checkpoint](portable-unicode-segmentation.md)
+adds an optional, bounded soft-break provider within text-leaf prose
+spans; the default headless layout stays dependency-free.

@@ -43,6 +43,10 @@ const amdt_layout *amdt_cairo_page_layout(const amdt_cairo_page *page);
 uint32_t amdt_cairo_page_width(const amdt_cairo_page *page); /* outer extent including horizontal overflow */
 uint32_t amdt_cairo_page_height(const amdt_cairo_page *page); /* natural outer height in pixels */
 
+/* True when built with the optional pinned Unicode boundary adapter.
+ * The current profile uses it only within single-script CJK prose spans. */
+int amdt_cairo_unicode_breaks_available(void);
+
 /* Optional, best-effort per-page vertical ink index for repeated viewports.
  * Uses actual recorded draw extents, not merely layout advance boxes.
  * Returns 1 when available, 0 for small/unsupported/unsuitable pages or

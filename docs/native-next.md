@@ -18,9 +18,17 @@ remains independent of Sapience, Bellatrix and other application projects.
   per-page vertical ink index (reference/fallback retained) and ordered
   explicit font fallback for whole single-script LTR spans; exact host
   pixel comparisons, byte selection and traversal evidence.
-- [ ] Improve source/display mapping, Unicode grapheme and line-breaking
-  policy, paragraph itemization, bidi, font discovery/style matching and
-  emoji/color fallback; mixed/RTL spans remain explicitly unsupported.
+- [x] [Optional Unicode segmentation](portable-unicode-segmentation.md):
+  pinned libunibreak boundary adapter, 1,187 Unicode 15.1 grapheme cases,
+  validated single-script Han/Hiragana/Katakana prose wrapping with
+  exact HarfBuzz shaping guard, no mandatory core dependency.
+- [ ] Improve source/display mapping and paragraph-level Unicode
+  itemization/line-breaking (full line-break corpus, language/punctuation
+  tailoring, bidi/UAX #9, cross-style grapheme/caret policy), font
+  discovery/style matching and emoji/color fallback. Mixed/RTL spans
+  remain explicitly unsupported. Compare native charset.library and
+  utf8proc.library before choosing production segmentation provider;
+  qualify optional libunibreak on each native architecture if retained.
 - [ ] Optimize remaining interactive costs (visible shaped-run cache
   with measured per-instance budget, table-box and hit-test traversal,
   layout cancellation/latency), retain selection/history. Extend native

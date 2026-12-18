@@ -128,3 +128,7 @@ fonts, and measure initial layout/cancellation and memory costs.
 Continue Unicode script itemization, wrapping and bidi as separate
 correctness gates. The native acceptance checklist, Cairo mutex and
 Pixman TLS/globals gates remain open.
+
+The [Unicode segmentation checkpoint](portable-unicode-segmentation.md)
+adds optional libunibreak grapheme/line-boundary analysis and conservative
+CJK wrapping. Prior demo counts/hashes are historical.

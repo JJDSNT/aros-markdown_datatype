@@ -26,10 +26,11 @@ Um documento nativo, sem navegador. **Texto em negrito**, *itálico* e ~~riscado
 | Etapa | Resultado | Testes |
 | :--- | :---: | ---: |
 | Modelo semântico | Host OK | 20 |
-| Layout portátil | Host OK | 19 |
+| Layout portátil | Host OK | 20 |
 | Seleção, cópia e navegação | Host OK | 8 |
 | Composição de glifos | Host OK | 6 |
-| Renderização Cairo e controlador | Host OK | 16 |
+| Renderização Cairo e controlador | Host OK | 17 |
+| Segmentação Unicode opcional | Host OK | 5 |
 | Integração AROS | **Pendente** | — |
 
 | Recurso | Descrição |
@@ -65,7 +66,7 @@ console.log(mensagem); // Exibir mensagem
 ~~~
 
 ~~~json
-{"status": true, "testes": 69}
+{"status": true, "testes": 76}
 ~~~
 
 [Voltar ao início](#)

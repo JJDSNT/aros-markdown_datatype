@@ -36,6 +36,15 @@ typedef int (*amdt_measure_fn)(void *context, const char *utf8,
                                 size_t available, amdt_style style,
                                 amdt_metrics *metrics);
 
+/* Optional soft-break provider, called once per ASCII-whitespace-delimited
+ * ordinary prose span within a semantic leaf. Zero/one output per byte:
+ * 1 marks a permitted break AFTER that byte; final byte must be zero.
+ * The provider must preserve graphemes and shaping safety. No callback
+ * for literal/code spans. No full paragraph bidi or hard break semantics. */
+typedef amdt_status (*amdt_break_fn)(void *context,const char *utf8,
+                                    size_t length,amdt_style style,
+                                    unsigned char *break_after);
+#define AMDT_LAYOUT_BREAK_LIMIT (64u*1024u)
 #define AMDT_DEFAULT_TAB_COLUMNS 4u
 
 typedef struct {
@@ -46,6 +55,8 @@ typedef struct {
     uint32_t tab_columns; /* 1..64 measured spaces, default 4 */
     amdt_measure_fn measure;
     void *measure_context;
+    amdt_break_fn breaks;
+    void *break_context;
     int (*cancel)(void *context);
     void *cancel_context;
     amdt_allocator allocator;

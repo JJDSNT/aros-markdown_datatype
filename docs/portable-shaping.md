@@ -144,3 +144,8 @@ The [viewport and Unicode checkpoint](portable-viewport-unicode.md) adds
 explicit ordered fallback faces for whole single-script LTR spans.
 Full itemization, automatic font discovery, Unicode line breaks and bidi
 remain open.
+
+The [Unicode segmentation checkpoint](portable-unicode-segmentation.md)
+qualifies optional CJK boundary-driven wrap with safe HarfBuzz cluster
+starts and exact independent-shaping verification. Full mixed-script
+itemization/bidi remain open.

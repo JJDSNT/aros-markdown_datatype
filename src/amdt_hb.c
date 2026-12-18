@@ -163,7 +163,7 @@ done:
 
 /* Conservative single-script LTR layout profile. This is not bidi
  * itemization: ambiguous directional controls and mixed scripts fail. */
-static int ltr_span(const char *s, size_t n)
+static int ltr_span(const char *s, size_t n,hb_script_t *detected)
 {
     hb_unicode_funcs_t *unicode=hb_unicode_funcs_get_default();
     hb_script_t script=HB_SCRIPT_INVALID;
@@ -189,7 +189,17 @@ static int ltr_span(const char *s, size_t n)
         if (script!=HB_SCRIPT_INVALID && script!=current) return 0;
         script=current;
     }
+    if(detected) *detected=script;
     return 1;
+}
+
+int amdt_hb_cjk_span(const char *s,size_t n)
+{
+    hb_script_t script=HB_SCRIPT_INVALID;
+    if(!s || !n || n>RUN_LIMIT || !valid_utf8((const unsigned char *)s,n) ||
+       !ltr_span(s,n,&script)) return 0;
+    return script==HB_SCRIPT_HAN || script==HB_SCRIPT_HIRAGANA ||
+           script==HB_SCRIPT_KATAKANA;
 }
 
 amdt_status amdt_hb_shape_ltr_span(const amdt_hb_font *font,const char *s,size_t n,amdt_hb_run **out)
@@ -201,7 +211,7 @@ amdt_status amdt_hb_shape_ltr_span(const amdt_hb_font *font,const char *s,size_t
     if(!font || !s || !n) return AMDT_INVALID_ARGUMENT;
     if(n>RUN_LIMIT) return AMDT_LIMIT;
     if(!valid_utf8((const unsigned char *)s,n)) return AMDT_INVALID_UTF8;
-    if(!ltr_span(s,n)) return AMDT_RENDER_ERROR;
+    if(!ltr_span(s,n,NULL)) return AMDT_RENDER_ERROR;
     for(i=0;i<n;++i) if(s[i]=='\t' || s[i]=='\r' || s[i]=='\n') return AMDT_RENDER_ERROR;
     status=amdt_hb_shape(font,s,n,AMDT_HB_AUTO,out);
     if(status!=AMDT_OK) return status;
