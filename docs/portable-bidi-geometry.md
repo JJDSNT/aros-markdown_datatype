@@ -113,11 +113,12 @@ local hashes.
 
 ## Remaining gates
 
-- Integrate retained scope geometry into whole-document layout, including
-  headings, list groups and table cells, code overflow and scrolling.
-  Preserve existing viewer behavior and exact reference pixels for its
-  unchanged profile. Selection spanning scopes requires document-level
-  range mapping and tests.
+- The [experimental bidi document compositor](portable-bidi-page.md)
+  now combines headings, paragraphs, list groups, quotes, table cells and
+  rules with scrolling, cross-scope selection/copy and anchor/link geometry.
+  The existing viewer remains unchanged. Integrate its literal-block
+  layout, syntax and copy controls; the new profile explicitly rejects
+  code and HTML blocks until then.
 - Wire real pointer-down/move/up/cancel and click-vs-drag classification,
   keyboard focus/traversal, scroll-on-drag, link activation policy and
   history. A logical copy range is not yet native clipboard I/O; a link

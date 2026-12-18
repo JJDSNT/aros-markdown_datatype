@@ -19,6 +19,7 @@ typedef enum {
 typedef struct {
     uint32_t width,line_gap; /* desired advance width, gap between lines */
     uint32_t max_lines,max_probes,max_probe_bytes,max_items,max_glyphs;
+    amdt_alignment alignment; /* DEFAULT = natural paragraph direction */
     int (*cancel)(void *context);
     void *cancel_context;
 } amdt_bidi_wrap_options;

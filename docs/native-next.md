@@ -48,17 +48,21 @@ remains independent of Sapience, Bellatrix and other application projects.
   visual cluster/caret geometry, dual affinity, visual traversal, disjoint
   logical selection rectangles, logical copy and exact link hits, optional
   selection/caret raster, 6 focused groups. Scope-only, not a viewer.
+- [x] [Experimental bidi document composition](portable-bidi-page.md):
+  retained prose/heading/list-group and table-cell layouts, quotes/rules,
+  column expansion/alignment, scrolled viewport/link intents, anchor Y,
+  cross-scope logical copy/selection and reflow restoration; 5 groups.
+  Separate profile rejects code/HTML blocks atomically until integrated.
 - [ ] Complete class-based BidiTest, allocation-failure, memory/time
   and native compiler/provider qualification for bidi.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
   itemization/line-breaking (full line-break corpus, language/punctuation
-  tailoring, integration of the bounded scope fit loop and retained bidi
-  geometry into the page renderer, cross-scope logical copy and actual
-  click/drag/keyboard gestures), font
-  discovery/style matching and emoji/color fallback. Restricted mixed LTR
-  spans work in the existing optional page profile; directed RTL has a
-  separate retained interactive scope proof. Complete bidi page reflow remains
-  unsupported. Compare native charset.library and
+  tailoring, integration of existing literal-block layout/rendering into
+  the new retained bidi document compositor, and actual click/drag/keyboard
+  gestures/history), font discovery/style matching and emoji/color fallback.
+  Restricted mixed LTR spans and code controls work in the existing page
+  profile; the experimental bidi page composes prose/lists/tables but rejects
+  code/HTML blocks. Complete bidi page support remains open. Compare native charset.library and
   utf8proc.library before choosing production segmentation provider;
   qualify optional libunibreak on each native architecture if retained.
 - [ ] Optimize remaining interactive costs (visible shaped-run cache

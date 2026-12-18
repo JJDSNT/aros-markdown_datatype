@@ -6,6 +6,7 @@ struct amdt_bidi_wrapped {
     amdt_bidi_wrapped_line *lines;
     uint32_t count,capacity,width,height,fit_width;
     const amdt_display *display;
+    amdt_alignment alignment;
     amdt_bidi_wrap_stats stats;
 };
 typedef struct {
@@ -43,8 +44,12 @@ const amdt_display *amdt_bidi_wrap_display(const amdt_bidi_wrapped *w) { return 
 uint32_t amdt_bidi_wrap_origin(const amdt_bidi_wrapped *w,uint32_t i)
 {
     if(!w || i>=w->count) return 0;
-    return (w->lines[i].base_level&1) && w->lines[i].width<w->fit_width?
-           w->fit_width-w->lines[i].width:0;
+    if(w->lines[i].width>=w->fit_width) return 0;
+    if(w->alignment==AMDT_ALIGN_CENTER) return (w->fit_width-w->lines[i].width)/2u;
+    if(w->alignment==AMDT_ALIGN_RIGHT ||
+       (w->alignment==AMDT_ALIGN_DEFAULT && (w->lines[i].base_level&1)))
+        return w->fit_width-w->lines[i].width;
+    return 0;
 }
 const amdt_bidi_wrapped_line *amdt_bidi_wrap_get(const amdt_bidi_wrapped *w,uint32_t i)
 { return w && i<w->count?&w->lines[i]:NULL; }
@@ -247,7 +252,8 @@ amdt_status amdt_bidi_wrap_build(const amdt_bidi_shape_analysis *a,const amdt_bi
     if(!a || !fonts || !fonts->select) return AMDT_INVALID_ARGUMENT;
     amdt_bidi_wrap_options_init(&b.opt);
     if(opt) b.opt=*opt;
-    if(!b.opt.width || !b.opt.max_lines || !b.opt.max_probes || !b.opt.max_probe_bytes ||
+    if(b.opt.alignment<AMDT_ALIGN_DEFAULT || b.opt.alignment>AMDT_ALIGN_RIGHT ||
+       !b.opt.width || !b.opt.max_lines || !b.opt.max_probes || !b.opt.max_probe_bytes ||
        !b.opt.max_items || !b.opt.max_glyphs) return AMDT_INVALID_ARGUMENT;
     if(b.opt.max_lines>AMDT_BIDI_WRAP_LINE_LIMIT || b.opt.max_probes>AMDT_BIDI_WRAP_PROBE_LIMIT ||
        b.opt.max_probe_bytes>AMDT_BIDI_WRAP_BYTE_BUDGET || b.opt.max_items>AMDT_BIDI_WRAP_ITEM_LIMIT ||
@@ -259,7 +265,7 @@ amdt_status amdt_bidi_wrap_build(const amdt_bidi_shape_analysis *a,const amdt_bi
     if(n!=b.text.length) return AMDT_RENDER_ERROR;
     b.w=calloc(1,sizeof(*b.w));
     if(!b.w) return AMDT_OUT_OF_MEMORY;
-    b.w->fit_width=b.opt.width; b.w->display=d;
+    b.w->fit_width=b.opt.width; b.w->display=d; b.w->alignment=b.opt.alignment;
     status=policy_build(&b,d);
     if(status!=AMDT_OK) goto fail;
     for(i=0;i<amdt_bidi_paragraph_count(resolved);i++) {
