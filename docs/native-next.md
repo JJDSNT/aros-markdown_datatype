@@ -43,16 +43,21 @@ remains independent of Sapience, Bellatrix and other application projects.
   exact candidate reshape/fit loop over whole-display opportunities,
   logical consumed vs visible ranges, mandatory separation, overlong
   unit overflow, cancellation and work budgets; 7 focused groups.
-  One scope only; page layout and visual interaction still open.
+  One scope only; whole-document layout remains open.
+- [x] [Bidirectional geometry and retained scope renderer](portable-bidi-geometry.md):
+  visual cluster/caret geometry, dual affinity, visual traversal, disjoint
+  logical selection rectangles, logical copy and exact link hits, optional
+  selection/caret raster, 6 focused groups. Scope-only, not a viewer.
 - [ ] Complete class-based BidiTest, allocation-failure, memory/time
   and native compiler/provider qualification for bidi.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
   itemization/line-breaking (full line-break corpus, language/punctuation
-  tailoring, integration of the bounded scope fit loop, bidi visual
-  cluster/caret and clickable-link geometry, logical copy), font
+  tailoring, integration of the bounded scope fit loop and retained bidi
+  geometry into the page renderer, cross-scope logical copy and actual
+  click/drag/keyboard gestures), font
   discovery/style matching and emoji/color fallback. Restricted mixed LTR
   spans work in the existing optional page profile; directed RTL has a
-  separate wrapped-scope proof. Complete bidi page reflow remains
+  separate retained interactive scope proof. Complete bidi page reflow remains
   unsupported. Compare native charset.library and
   utf8proc.library before choosing production segmentation provider;
   qualify optional libunibreak on each native architecture if retained.

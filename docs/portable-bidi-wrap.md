@@ -159,14 +159,14 @@ remain byte-identical (SHA-256 respectively
 
 ## Next gates
 
-1. Visual cluster geometry over the committed line plans (logical
-   cluster ranges, RTL/LTR edge affinity, multiple visual positions
-   for same logical boundary, indivisible grapheme/ligature handling,
-   invisible consumed gap/mandatory separators).
-2. Visual selection/hit testing and discontiguous highlight rectangles
-   for contiguous logical selections, link target mapping, keyboard
-   navigation and logical copy across lines/reflow. Explicitly verify
-   click versus drag and direction-transition behavior.
+1. The [bidirectional geometry checkpoint](portable-bidi-geometry.md)
+   implements visual cluster geometry over committed line plans, dual
+   caret affinity, grapheme/ligature handling, logical consumed gaps,
+   discontiguous selection, exact link hits, visual traversal and
+   logical copy within one scope. Six focused host groups pass.
+2. Wire real viewer gestures/keyboard, click-versus-drag cancellation,
+   navigation, scrolling and cross-scope selection; retain the committed
+   logical range/affinity across reflow.
 3. Integrate scope layout into whole Markdown document pages, tables,
    lists, code, independent overflow and scrolling while preserving
    previous reference renderer/pixels. Complete provider class-based

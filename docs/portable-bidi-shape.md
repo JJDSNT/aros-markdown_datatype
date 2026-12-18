@@ -135,10 +135,11 @@ warning and all native qualification are still open.
    mandatory separators, overflow, bounded/cancellable probes and a
    wrapped-scope Cairo proof. Native memory/latency and full line-break
    conformance remain open.
-2. Visual cluster geometry with logical ranges, two caret affinities at
-   direction changes, visual traversal, discontiguous highlight for a
-   contiguous logical selection, correct click targets and logical copy.
-   Compare exact pixels, semantic positions and widths in both profiles.
+2. The [bidirectional geometry checkpoint](portable-bidi-geometry.md)
+   adds visual cluster geometry, dual affinity, visual traversal,
+   discontiguous logical selection, exact link hits and logical copy with
+   retained Cairo rendering (six focused groups). Whole-document and
+   actual viewer gestures remain open.
 3. Integrate paragraph lines while preserving tables/cells, nested lists,
    fenced code horizontal scroll, history and scroll behavior. Review
    paragraph alignment, explicit controls and security policy, full

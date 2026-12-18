@@ -50,6 +50,12 @@ void amdt_bidi_wrap_free(amdt_bidi_wrapped *wrapped);
 uint32_t amdt_bidi_wrap_count(const amdt_bidi_wrapped *wrapped);
 uint32_t amdt_bidi_wrap_width(const amdt_bidi_wrapped *wrapped);
 uint32_t amdt_bidi_wrap_height(const amdt_bidi_wrapped *wrapped);
+uint32_t amdt_bidi_wrap_fit_width(const amdt_bidi_wrapped *wrapped);
+/* Weak projection identity; only use while the original display is live.
+ * Shape plans alone can still outlive the display. */
+const amdt_display *amdt_bidi_wrap_display(const amdt_bidi_wrapped *wrapped);
+/* Content-relative line origin, shared by hit geometry and raster. */
+uint32_t amdt_bidi_wrap_origin(const amdt_bidi_wrapped *wrapped,uint32_t line);
 const amdt_bidi_wrapped_line *amdt_bidi_wrap_get(const amdt_bidi_wrapped *wrapped,uint32_t index);
 amdt_bidi_wrap_stats amdt_bidi_wrap_statistics(const amdt_bidi_wrapped *wrapped);
 #ifdef __cplusplus

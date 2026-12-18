@@ -4,7 +4,8 @@
 
 struct amdt_bidi_wrapped {
     amdt_bidi_wrapped_line *lines;
-    uint32_t count,capacity,width,height;
+    uint32_t count,capacity,width,height,fit_width;
+    const amdt_display *display;
     amdt_bidi_wrap_stats stats;
 };
 typedef struct {
@@ -37,6 +38,14 @@ void amdt_bidi_wrap_free(amdt_bidi_wrapped *w)
 uint32_t amdt_bidi_wrap_count(const amdt_bidi_wrapped *w) { return w?w->count:0; }
 uint32_t amdt_bidi_wrap_width(const amdt_bidi_wrapped *w) { return w?w->width:0; }
 uint32_t amdt_bidi_wrap_height(const amdt_bidi_wrapped *w) { return w?w->height:0; }
+uint32_t amdt_bidi_wrap_fit_width(const amdt_bidi_wrapped *w) { return w?w->fit_width:0; }
+const amdt_display *amdt_bidi_wrap_display(const amdt_bidi_wrapped *w) { return w?w->display:NULL; }
+uint32_t amdt_bidi_wrap_origin(const amdt_bidi_wrapped *w,uint32_t i)
+{
+    if(!w || i>=w->count) return 0;
+    return (w->lines[i].base_level&1) && w->lines[i].width<w->fit_width?
+           w->fit_width-w->lines[i].width:0;
+}
 const amdt_bidi_wrapped_line *amdt_bidi_wrap_get(const amdt_bidi_wrapped *w,uint32_t i)
 { return w && i<w->count?&w->lines[i]:NULL; }
 amdt_bidi_wrap_stats amdt_bidi_wrap_statistics(const amdt_bidi_wrapped *w)
@@ -250,6 +259,7 @@ amdt_status amdt_bidi_wrap_build(const amdt_bidi_shape_analysis *a,const amdt_bi
     if(n!=b.text.length) return AMDT_RENDER_ERROR;
     b.w=calloc(1,sizeof(*b.w));
     if(!b.w) return AMDT_OUT_OF_MEMORY;
+    b.w->fit_width=b.opt.width; b.w->display=d;
     status=policy_build(&b,d);
     if(status!=AMDT_OK) goto fail;
     for(i=0;i<amdt_bidi_paragraph_count(resolved);i++) {
