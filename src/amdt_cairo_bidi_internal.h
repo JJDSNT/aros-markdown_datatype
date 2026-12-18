@@ -23,6 +23,8 @@ void amdt_bidi_literal_free(amdt_bidi_literal *);
 const amdt_layout *amdt_bidi_literal_layout(const amdt_bidi_literal *);
 amdt_bidi_literal_stats amdt_bidi_literal_work(const amdt_bidi_literal *);
 uint32_t amdt_bidi_literal_stop_count(const amdt_bidi_literal *);
+amdt_status amdt_bidi_literal_stop_at(const amdt_bidi_literal *,uint32_t,
+                                      amdt_bidi_visual_stop *,uint32_t *y,uint32_t *height);
 amdt_status amdt_bidi_literal_semantic(const amdt_bidi_literal *,amdt_bidi_visual_position,amdt_caret *);
 uint32_t amdt_bidi_literal_find(const amdt_bidi_literal *,amdt_caret,amdt_display_affinity);
 amdt_status amdt_bidi_literal_hit(const amdt_bidi_literal *,int64_t,int64_t,amdt_bidi_visual_position *);

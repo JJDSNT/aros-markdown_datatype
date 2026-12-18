@@ -85,6 +85,19 @@ amdt_status amdt_cairo_bidi_page_find_semantic(const amdt_cairo_bidi_page *,amdt
  * matching stop; enumerate alternatives via the scope geometry). */
 amdt_status amdt_cairo_bidi_page_find(const amdt_cairo_bidi_page *,uint32_t block,uint32_t group,
                                       uint32_t offset,amdt_display_affinity,amdt_bidi_page_position *);
+/* Visual traversal in scope order, left-to-right across each physical
+ * line and then next line, retaining ambiguous stops. Literal blocks
+ * participate. Empty scopes are skipped. No wrap at either document edge. */
+amdt_status amdt_cairo_bidi_page_edge(const amdt_cairo_bidi_page *,int end,amdt_bidi_page_position *);
+amdt_status amdt_cairo_bidi_page_step(const amdt_cairo_bidi_page *,amdt_bidi_page_position from,
+                                     int step,amdt_bidi_page_position *);
+typedef struct { uint32_t x,y,width,height; } amdt_bidi_page_caret_rect;
+/* Document pixel box enclosing the painted caret, independent of scroll. */
+amdt_status amdt_cairo_bidi_page_caret_rect(const amdt_cairo_bidi_page *,amdt_bidi_page_position,
+                                           amdt_bidi_page_caret_rect *);
+/* Select all logical displayed content, not visual first/last stops;
+ * decorations, code controls and Markdown markup are not selected. */
+amdt_status amdt_cairo_bidi_page_select_all(const amdt_cairo_bidi_page *,amdt_selection *);
 int amdt_cairo_bidi_page_anchor_scroll(const amdt_cairo_bidi_page *,const amdt_navigation *,uint32_t *);
 #ifdef __cplusplus
 }

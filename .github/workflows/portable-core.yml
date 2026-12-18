@@ -69,7 +69,7 @@ jobs:
       - name: Fetch pinned bidi provider for line shaping
         run: make bidi-deps
       - name: Qualify directed shaping, exact line fitting, mixed-direction geometry and page raster
-        run: make BUILD=build/bidi-shape test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal
+        run: make BUILD=build/bidi-shape test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
       - name: Upload experimental bidi line sample
         uses: actions/upload-artifact@v4
         with:
@@ -95,6 +95,11 @@ jobs:
         with:
           name: markdown-bidi-literal-preview
           path: build/bidi-shape/markdown-bidi-literal.png
+      - name: Upload experimental bidi viewer sample
+        uses: actions/upload-artifact@v4
+        with:
+          name: markdown-bidi-viewer-preview
+          path: build/bidi-shape/markdown-bidi-viewer.png
       - name: Upload rendered Markdown sample
         uses: actions/upload-artifact@v4
         with:
@@ -107,4 +112,4 @@ jobs:
         run: |
           make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-hb test-cairo render-demo
           make BUILD=build/sanitize-unicode UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode test-itemize test-cairo render-demo
-          make BUILD=build/sanitize-bidi-shape CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal
+          make BUILD=build/sanitize-bidi-shape CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer

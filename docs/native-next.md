@@ -58,12 +58,16 @@ remains independent of Sapience, Bellatrix and other application projects.
   syntax switch, code copy button/action including empty blocks, exact
   semantic literal caret restoration and cross-entry copy; 5 groups.
   Restricted LTR literal shaping only; full Unicode literal policy open.
+- [x] [Bidirectional portable viewer](portable-bidi-viewer.md): shared
+  controller, click/drag/cancel, copy and link intents, dual-affinity
+  caret reflow, scroll/history, visual horizontal keyboard selection
+  and logical Select All; 5 groups. Native event binding remains open.
 - [ ] Complete class-based BidiTest, allocation-failure, memory/time
   and native compiler/provider qualification for bidi.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
   itemization/line-breaking (full line-break corpus, language/punctuation
-  tailoring, full Unicode literal policy, and actual click/drag/keyboard
-  gestures/history), font discovery/style matching and emoji/color fallback.
+  tailoring and full Unicode literal policy), font discovery/style matching
+  and emoji/color fallback.
   The experimental bidi page composes prose/lists/tables and reuses the
   restricted LTR literal code/HTML profile with syntax and copy controls.
   Complete bidi page support remains open. Compare native charset.library and
@@ -73,8 +77,8 @@ remains independent of Sapience, Bellatrix and other application projects.
   with measured per-instance budget, table-box and hit-test traversal,
   layout cancellation/latency), retain selection/history. Extend native
   differential pixel tests and memory benchmarks before enabling the ink
-  index on each target. Add scroll-on-drag and keyboard
-  selection/Select All, focus order, navigation/search refinements based
+  index on each target. Add scroll-on-drag, vertical/preferred-X keyboard
+  movement, focus order, navigation/search refinements based
   on the consumer contract. Distinguish raw Markdown export from plain
   displayed text and expose only methods supported by the native class.
 - [ ] Address documented upstream GFM differences (tables, permissive

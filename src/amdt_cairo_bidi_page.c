@@ -418,6 +418,113 @@ amdt_status amdt_cairo_bidi_page_find_semantic(const amdt_cairo_bidi_page *p,amd
     }
     return AMDT_INVALID_ARGUMENT;
 }
+static uint32_t entry_stops(const entry *e)
+{
+    return e->literal?amdt_bidi_literal_stop_count(e->literal):
+                      amdt_bidi_geometry_stop_count(e->box.geometry);
+}
+static amdt_status entry_stop(const entry *e,uint32_t i,amdt_bidi_visual_stop *out,
+                               uint32_t *y,uint32_t *height)
+{
+    const amdt_bidi_visual_stop *stop;
+    const amdt_bidi_visual_line *line;
+    if(e->literal) return amdt_bidi_literal_stop_at(e->literal,i,out,y,height);
+    stop=amdt_bidi_geometry_stop(e->box.geometry,i);
+    if(!stop) return AMDT_INVALID_ARGUMENT;
+    line=amdt_bidi_geometry_line(e->box.geometry,stop->line);
+    if(!line) return AMDT_INVALID_ARGUMENT;
+    *out=*stop; *y=line->y; *height=line->height; return AMDT_OK;
+}
+static amdt_status position_at(const amdt_cairo_bidi_page *p,uint32_t scope,uint32_t index,
+                                 int step,amdt_bidi_page_position *out)
+{
+    amdt_bidi_visual_stop stop;
+    uint32_t y,h;
+    uint8_t preferred=step>0?AMDT_VISUAL_AFTER:AMDT_VISUAL_BEFORE;
+    amdt_status s=entry_stop(&p->entries[scope],index,&stop,&y,&h);
+    if(s!=AMDT_OK) return s;
+    if(!(stop.affinities&preferred))
+        preferred=stop.affinities&AMDT_VISUAL_AFTER?AMDT_VISUAL_AFTER:AMDT_VISUAL_BEFORE;
+    *out=(amdt_bidi_page_position){scope,{index,preferred==AMDT_VISUAL_AFTER?
+                                               AMDT_DISPLAY_AFTER:AMDT_DISPLAY_BEFORE}};
+    return AMDT_OK;
+}
+amdt_status amdt_cairo_bidi_page_edge(const amdt_cairo_bidi_page *p,int end,amdt_bidi_page_position *out)
+{
+    uint32_t i;
+    if(!p || !out) return AMDT_INVALID_ARGUMENT;
+    for(i=0;i<p->count;i++) {
+        uint32_t scope=end?p->count-1-i:i,n=entry_stops(&p->entries[scope]);
+        if(n) return position_at(p,scope,end?n-1:0,end?-1:1,out);
+    }
+    return AMDT_INVALID_ARGUMENT;
+}
+amdt_status amdt_cairo_bidi_page_step(const amdt_cairo_bidi_page *p,amdt_bidi_page_position from,
+                                     int step,amdt_bidi_page_position *out)
+{
+    uint32_t i,n;
+    amdt_caret dummy;
+    if(!out || (step!=1 && step!=-1) ||
+       amdt_cairo_bidi_page_semantic(p,from,&dummy)!=AMDT_OK) return AMDT_INVALID_ARGUMENT;
+    n=entry_stops(&p->entries[from.scope]);
+    if(step>0 && from.position.stop+1<n)
+        return position_at(p,from.scope,from.position.stop+1,step,out);
+    if(step<0 && from.position.stop)
+        return position_at(p,from.scope,from.position.stop-1,step,out);
+    if(step>0) {
+        for(i=from.scope+1;i<p->count;i++)
+            if(entry_stops(&p->entries[i])) return position_at(p,i,0,step,out);
+    } else {
+        for(i=from.scope;i>0;i--) {
+            n=entry_stops(&p->entries[i-1]);
+            if(n) return position_at(p,i-1,n-1,step,out);
+        }
+    }
+    return AMDT_INVALID_ARGUMENT;
+}
+amdt_status amdt_cairo_bidi_page_caret_rect(const amdt_cairo_bidi_page *p,amdt_bidi_page_position pos,
+                                           amdt_bidi_page_caret_rect *out)
+{
+    const entry *e;
+    amdt_bidi_visual_stop stop;
+    amdt_caret dummy;
+    uint32_t y,h;
+    amdt_status s;
+    if(!out || amdt_cairo_bidi_page_semantic(p,pos,&dummy)!=AMDT_OK) return AMDT_INVALID_ARGUMENT;
+    e=&p->entries[pos.scope];
+    s=entry_stop(e,pos.position.stop,&stop,&y,&h); if(s!=AMDT_OK) return s;
+    *out=(amdt_bidi_page_caret_rect){e->box.x+stop.x/64,e->box.y+y/64,
+        1+(stop.x%64!=0),ceil_px(y+h)-y/64};
+    return AMDT_OK;
+}
+amdt_status amdt_cairo_bidi_page_select_all(const amdt_cairo_bidi_page *p,amdt_selection *out)
+{
+    uint32_t i;
+    amdt_caret first={AMDT_NONE,0},last={AMDT_NONE,0};
+    if(!p || !out) return AMDT_INVALID_ARGUMENT;
+    for(i=0;i<p->count;i++) {
+        const entry *e=&p->entries[i];
+        amdt_caret a,b;
+        amdt_status s;
+        if(e->literal) {
+            uint32_t leaf=amdt_get_node(p->doc,e->box.block)->first_child;
+            const amdt_node *n=amdt_get_node(p->doc,leaf);
+            if(!n || !n->text.length) continue;
+            a=(amdt_caret){leaf,0}; b=(amdt_caret){leaf,n->text.length};
+        } else {
+            uint32_t len=(uint32_t)amdt_display_text(e->display).length;
+            if(!len) continue;
+            s=amdt_display_to_semantic(e->display,0,AMDT_DISPLAY_AFTER,&a);
+            if(s!=AMDT_OK) return s;
+            s=amdt_display_to_semantic(e->display,len,AMDT_DISPLAY_BEFORE,&b);
+            if(s!=AMDT_OK) return s;
+        }
+        if(first.node==AMDT_NONE) first=a;
+        last=b;
+    }
+    if(first.node==AMDT_NONE) return AMDT_INVALID_ARGUMENT;
+    return amdt_selection_init(p->doc,first,last,out);
+}
 static int contains(int64_t x,int64_t y,uint32_t left,uint32_t top,uint32_t width,uint32_t height)
 {
     return x>=left && y>=top && x<(int64_t)left+width && y<(int64_t)top+height;
@@ -442,8 +549,7 @@ amdt_status amdt_cairo_bidi_page_caret_at(const amdt_cairo_bidi_page *p,int32_t 
     for(i=0;i<p->count;i++) {
         const amdt_bidi_page_box *b=&p->entries[i].box;
         uint64_t d;
-        if(p->entries[i].literal?!amdt_bidi_literal_stop_count(p->entries[i].literal):
-           !amdt_bidi_geometry_stop_count(b->geometry)) continue;
+        if(!entry_stops(&p->entries[i])) continue;
         if(b->cell_width)
             d=distance(px,b->cell_x,b->cell_width)+distance(py,b->cell_y,b->cell_height);
         else d=distance(px,b->x,b->width)+distance(py,b->y,b->height);

@@ -1460,6 +1460,17 @@ const amdt_layout *amdt_bidi_literal_layout(const amdt_bidi_literal *l)
 amdt_bidi_literal_stats amdt_bidi_literal_work(const amdt_bidi_literal *l)
 { amdt_bidi_literal_stats z={0}; return l?l->stats:z; }
 uint32_t amdt_bidi_literal_stop_count(const amdt_bidi_literal *l) { return l?l->count:0; }
+amdt_status amdt_bidi_literal_stop_at(const amdt_bidi_literal *l,uint32_t i,
+                                      amdt_bidi_visual_stop *out,uint32_t *y,uint32_t *height)
+{
+    const literal_stop *stop;
+    const amdt_line *line;
+    if(!l || i>=l->count || !out || !y || !height) return AMDT_INVALID_ARGUMENT;
+    stop=&l->stops[i]; line=amdt_layout_line(l->page->layout,stop->line);
+    *out=(amdt_bidi_visual_stop){stop->line,stop->x,stop->offset,stop->affinities};
+    *y=line->y; *height=line->ascent+line->descent;
+    return AMDT_OK;
+}
 static uint8_t literal_mask(amdt_display_affinity a)
 { return a==AMDT_DISPLAY_BEFORE?AMDT_VISUAL_BEFORE:a==AMDT_DISPLAY_AFTER?AMDT_VISUAL_AFTER:0; }
 static amdt_status literal_add(amdt_bidi_literal *l,uint32_t line,uint32_t x,uint32_t offset,amdt_display_affinity a)

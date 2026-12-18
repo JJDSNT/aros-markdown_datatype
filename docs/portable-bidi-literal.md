@@ -118,10 +118,11 @@ Previous document compositor checkpoint CI passed.
 
 ## Remaining gates
 
-- Wire the now-composed page into a real per-instance portable
-  controller: pointer down/move/up/cancel, action vs drag, selection
-  and focus/keyboard, scroll/clamp/reflow, internal anchor Back/Forward
-  and syntax toggle. No OS side effects until native bindings qualify.
+- The subsequent [bidirectional portable viewer checkpoint](portable-bidi-viewer.md)
+  wires the composed page into the shared per-instance controller:
+  pointer gestures, selection, visual horizontal traversal, Select All,
+  scroll/reflow, internal anchor Back/Forward and syntax switch. Actual
+  focus, vertical navigation, auto-scroll and OS bindings remain open.
 - Literal blocks still use the restricted LTR shaping policy;
   e.g. Arabic/Hebrew source strings in a code block may reject the
   new page. Decide code-specific bidi policy, control/security

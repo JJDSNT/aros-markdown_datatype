@@ -1,0 +1,32 @@
+#ifndef AMDT_VIEWER_BIDI_H
+#define AMDT_VIEWER_BIDI_H
+#include "amdt_viewer.h"
+#include "amdt_cairo_bidi_page.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* Optional bidi backend for the same serialized per-document controller.
+ * The document/fonts (and optional cancellation context) must outlive the
+ * viewer. Link/copy events are intents only, never OS operations. All
+ * existing viewer APIs except the legacy page accessor work on this mode. */
+amdt_status amdt_viewer_create_bidi(const amdt_document *,const amdt_cairo_fonts *,
+                                    uint32_t width,uint32_t height,const amdt_bidi_page_options *,
+                                    amdt_viewer **);
+const amdt_cairo_bidi_page *amdt_viewer_bidi_page(const amdt_viewer *);
+/* A plain click shows a caret; a drag retains anchor and visual affinity.
+ * Width reflow restores exact semantic boundary + affinity or hides the
+ * visual caret when that edge is no longer represented. Logical selection
+ * remains independent. The returned position belongs to the current page. */
+amdt_status amdt_viewer_bidi_caret_get(const amdt_viewer *,amdt_bidi_page_position *);
+amdt_status amdt_viewer_bidi_caret_set(amdt_viewer *,amdt_caret,amdt_display_affinity);
+/* Visual left/right by one retained stop, crossing scopes/literal blocks.
+ * extend!=0 selects from the saved anchor; nonextend clears selection.
+ * Initial move chooses visual document edge; at an edge the move is a no-op.
+ * A keyboard move reveals the caret by clamped scroll, without history push.
+ * No native keyboard mapping, focus, vertical movement or auto-scroll timer. */
+amdt_status amdt_viewer_bidi_step(amdt_viewer *,int direction,int extend);
+amdt_status amdt_viewer_bidi_select_all(amdt_viewer *);
+#ifdef __cplusplus
+}
+#endif
+#endif
