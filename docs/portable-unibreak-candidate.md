@@ -1,5 +1,9 @@
 # libunibreak 8.0.1: measured upgrade candidate
 
+> Follow-up: [combined Unicode 17 candidate](portable-sheenbidi-candidate.md)
+> now independently qualifies the SheenBidi 3.0.0 provider and integrates
+> it with this version, retaining both historical defaults.
+
 Date: 2026-12-18. Host qualification and optional build only.
 The existing 6.1 pin and language-neutral runtime policy remain defaults.
 No modification to upstream libunibreak, Cairo, Pixman or AROS ports.

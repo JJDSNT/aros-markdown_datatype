@@ -79,9 +79,14 @@ remains independent of Sapience, Bellatrix and other application projects.
   19,338/19,338 strict-CJ and 766/766 grapheme Unicode 17 cases,
   full optional renderer regression and eight identical fixture PNGs.
   Both pins remain independently selectable; default unchanged.
-- [ ] Complete bidi allocation-failure, memory/time and native
-  compiler/provider qualification; decide coherent Unicode version across
-  segmentation, bidi and script/font properties, and scope-level tailoring
+- [x] [Combined Unicode 17 bidi/segmentation candidate](portable-sheenbidi-candidate.md):
+  SheenBidi 3.0.0 plus exact upstream #61 backport, no scratch/TLS pool;
+  both bidi corpora, exhaustive 1,112,064 scalar property audit, nine
+  recovered injected OOMs, combined host renderer and byte-identical fixtures.
+  Default pins unchanged; native atomics and lifecycle remain open.
+- [ ] Extend bidi allocation-failure coverage, memory/time and native
+  compiler/provider qualification; qualify script/font property alignment with
+  the combined Unicode 17 candidate and scope-level tailoring
   before promoting the qualified 8.0.1 candidate.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
   itemization/line-breaking (resolve audited line-break gaps, language/punctuation

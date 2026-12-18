@@ -34,6 +34,8 @@ The [complementary Unicode conformance checkpoint](docs/portable-unicode-conform
 
 The [libunibreak 8.0.1 upgrade candidate](docs/portable-unibreak-candidate.md) is independently selectable via `UNIBREAK_VERSION=8.0.1` and a fresh `BUILD` directory. On the same Unicode 15.1 line corpus, raw differences fall from 771 to 155; the candidate also passes 19,338/19,338 Unicode 17 line cases in the diagnostic strict-CJ profile and 766/766 Unicode 17 grapheme cases. Normal and sanitized optional renderer tests pass, and eight reference images match the 6.1 build. The current 6.1/default language-neutral runtime configuration remains unchanged pending version/tailoring and native qualification.
 
+The [combined Unicode 17 candidate](docs/portable-sheenbidi-candidate.md) adds SheenBidi 3.0.0 with the exact upstream #61 OOM backport and its optional scratch/TLS pool disabled. It passes 91,707 character cases, 770,241 expanded class cases and all 1,112,064 Unicode scalar Bidi_Class lookups; the 2.7 property audit records 2,469 default-only differences. Nine injected allocation failures recover cleanly. Select both `SHEENBIDI_VERSION=3.0.0 UNIBREAK_VERSION=8.0.1` in a fresh build directory; previous defaults and native gates remain unchanged.
+
 ## Planned graphics-port hardening
 
 - Enable Cairo mutex support on AROS (native Exec backend is the leading candidate).

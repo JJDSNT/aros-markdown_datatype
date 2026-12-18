@@ -90,7 +90,7 @@ test-conformance: check-conformance-deps $(BUILD)/amdt-dump $(BUILD)/md4c-refere
 	$(PYTHON) tests/test_conformance.py $(BUILD)/amdt-dump --spec-dir "$(SPEC_DIR)" --reference $(BUILD)/md4c-reference --display $(BUILD)/test-display --report $(BUILD)/conformance.json
 
 clean:
-	rm -f "$(BUILD)/.unibreak-version" "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-display" "$(BUILD)/test-display-unicode" "$(BUILD)/test-bidi" "$(BUILD)/test-bidi-shape" "$(BUILD)/test-bidi-wrap" "$(BUILD)/test-bidi-geometry" "$(BUILD)/test-bidi-page" "$(BUILD)/test-bidi-literal" "$(BUILD)/test-bidi-viewer" "$(BUILD)/markdown-bidi-viewer.png" "$(BUILD)/markdown-bidi-literal.png" "$(BUILD)/markdown-bidi-unicode-literal.png" "$(BUILD)/markdown-bidi-page.png" "$(BUILD)/markdown-bidi-selection.png" "$(BUILD)/markdown-bidi-line.png" "$(BUILD)/markdown-bidi-wrap.png" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-linebreak" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
+	rm -f "$(BUILD)/.unibreak-version" "$(BUILD)/.sheenbidi-version" "$(BUILD)/sheenbidi-override/API/SBParagraph.c" "$(BUILD)/test-bidi-properties" "$(BUILD)/test-bidi-alloc" "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-display" "$(BUILD)/test-display-unicode" "$(BUILD)/test-bidi" "$(BUILD)/test-bidi-shape" "$(BUILD)/test-bidi-wrap" "$(BUILD)/test-bidi-geometry" "$(BUILD)/test-bidi-page" "$(BUILD)/test-bidi-literal" "$(BUILD)/test-bidi-viewer" "$(BUILD)/markdown-bidi-viewer.png" "$(BUILD)/markdown-bidi-literal.png" "$(BUILD)/markdown-bidi-unicode-literal.png" "$(BUILD)/markdown-bidi-page.png" "$(BUILD)/markdown-bidi-selection.png" "$(BUILD)/markdown-bidi-line.png" "$(BUILD)/markdown-bidi-wrap.png" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-linebreak" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
 
 # Optional host OpenType qualification; default build remains dependency-free
 # except for the pinned MD4C sources. Override flags for alternative SDKs.
@@ -214,28 +214,81 @@ test-cairo: $(CAIRO_TEST)
 	$(CAIRO_TEST) "$(CAIRO_FONT_DIR)" "$(HB_FONT_CJK)" "$(HB_FONT_INDIC)"
 
 # Optional pinned Unicode bidi provider. No dependency in the default core.
-SHEENBIDI_DIR ?= build/deps/sheenbidi
-BIDI_INPUTS = $(wildcard $(SHEENBIDI_DIR)/Headers/*.h $(SHEENBIDI_DIR)/Source/*.h $(SHEENBIDI_DIR)/Source/*.c)
+SHEENBIDI_VERSION ?= 2.7
+SHEENBIDI_BASELINE_DIR ?= build/deps/sheenbidi
+ifeq ($(SHEENBIDI_VERSION),2.7)
+SHEENBIDI_DIR ?= $(SHEENBIDI_BASELINE_DIR)
+BIDI_INCLUDES = -I$(SHEENBIDI_DIR)/Headers
+else ifeq ($(SHEENBIDI_VERSION),3.0.0)
+SHEENBIDI_DIR ?= build/deps/sheenbidi-3.0.0
+BIDI_INCLUDES = -I$(SHEENBIDI_DIR)/Headers/SheenBidi -I$(SHEENBIDI_DIR)/Headers
+BIDI_OVERRIDE = $(BUILD)/sheenbidi-override/API/SBParagraph.c
+BIDI_PROVIDER_FLAGS = -I$(BUILD)/sheenbidi-override -I$(SHEENBIDI_DIR)/Source -I$(SHEENBIDI_DIR)/Source/API -DSB_CONFIG_DISABLE_SCRATCH_MEMORY
+else
+$(error Unsupported SHEENBIDI_VERSION $(SHEENBIDI_VERSION))
+endif
+BIDI_INPUTS = $(wildcard $(SHEENBIDI_DIR)/Headers/*.h $(SHEENBIDI_DIR)/Headers/SheenBidi/*.h $(SHEENBIDI_DIR)/Source/*.h $(SHEENBIDI_DIR)/Source/*.c $(SHEENBIDI_DIR)/Source/*/*.h $(SHEENBIDI_DIR)/Source/*/*.c)
 BIDI_OBJS = $(BUILD)/amdt_bidi.o $(BUILD)/sheenbidi.o
 
-.PHONY: bidi-deps check-bidi-deps test-bidi
+.PHONY: bidi-deps check-bidi-deps test-bidi test-bidi-properties test-bidi-alloc
 bidi-deps:
-	$(PYTHON) tools/fetch_sheenbidi.py --dir "$(SHEENBIDI_DIR)"
+	$(PYTHON) tools/fetch_sheenbidi.py --version "$(SHEENBIDI_VERSION)" --dir "$(SHEENBIDI_DIR)"
 
-check-bidi-deps:
-	$(PYTHON) tools/fetch_sheenbidi.py --check --dir "$(SHEENBIDI_DIR)"
+check-bidi-deps: | $(BUILD)
+	$(PYTHON) tools/fetch_sheenbidi.py --version "$(SHEENBIDI_VERSION)" --check --dir "$(SHEENBIDI_DIR)"
+	@if test -f "$(BUILD)/.sheenbidi-version"; then \
+	  test "$$(cat "$(BUILD)/.sheenbidi-version")" = "$(SHEENBIDI_VERSION)" || { echo "Use a separate BUILD directory for each SheenBidi revision" >&2; exit 1; }; \
+	else \
+	  if test "$(SHEENBIDI_VERSION)" != 2.7 && { test -e "$(BUILD)/amdt_bidi.o" || test -e "$(BUILD)/sheenbidi.o"; }; then \
+	    echo "Use a fresh BUILD directory for the SheenBidi candidate" >&2; exit 1; fi; \
+	  printf '%s\n' "$(SHEENBIDI_VERSION)" > "$(BUILD)/.sheenbidi-version"; \
+	fi
+ifeq ($(SHEENBIDI_VERSION),3.0.0)
+	@if test -f "$(BIDI_OVERRIDE)"; then $(PYTHON) tools/prepare_sheenbidi3.py --check "$(SHEENBIDI_DIR)/Source/API/SBParagraph.c" "$(BIDI_OVERRIDE)"; fi
+endif
 
-$(BUILD)/sheenbidi.o: $(SHEENBIDI_DIR)/Source/SheenBidi.c $(BIDI_INPUTS) | $(BUILD) check-bidi-deps
-	$(CC) $(CPPFLAGS) -I$(SHEENBIDI_DIR)/Headers -DSB_CONFIG_UNITY $(CFLAGS) $(DEP_WARN) -c $< -o $@
+ifeq ($(SHEENBIDI_VERSION),3.0.0)
+$(BIDI_OVERRIDE): $(SHEENBIDI_DIR)/Source/API/SBParagraph.c tools/prepare_sheenbidi3.py | check-bidi-deps
+	$(PYTHON) tools/prepare_sheenbidi3.py "$<" "$@"
+endif
+
+$(BUILD)/sheenbidi.o: $(SHEENBIDI_DIR)/Source/SheenBidi.c $(BIDI_INPUTS) $(BIDI_OVERRIDE) | $(BUILD) check-bidi-deps
+	$(CC) $(CPPFLAGS) $(BIDI_INCLUDES) $(BIDI_PROVIDER_FLAGS) -DSB_CONFIG_UNITY $(CFLAGS) $(DEP_WARN) -c $< -o $@
 
 $(BUILD)/amdt_bidi.o: src/amdt_bidi.c include/amdt_bidi.h include/amdt_display.h $(BIDI_INPUTS) | $(BUILD) check-bidi-deps
-	$(CC) $(CPPFLAGS) -I$(SHEENBIDI_DIR)/Headers $(CFLAGS) $(CORE_WARN) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(BIDI_INCLUDES) $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
 $(BUILD)/test-bidi: tests/test_bidi.c $(BIDI_OBJS) $(BUILD)/libamdt.a
-	$(CC) $(CPPFLAGS) -I$(SHEENBIDI_DIR)/Headers $(CFLAGS) $(CORE_WARN) $< $(BIDI_OBJS) $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) $(BIDI_INCLUDES) $(CFLAGS) $(CORE_WARN) $< $(BIDI_OBJS) $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
 
 test-bidi: $(BUILD)/test-bidi
 	$(BUILD)/test-bidi "$(SHEENBIDI_DIR)/Tools/Unicode/BidiCharacterTest.txt"
+ifeq ($(SHEENBIDI_VERSION),3.0.0)
+	$(PYTHON) tools/fetch_sheenbidi.py --version 2.7 --dir "$(SHEENBIDI_BASELINE_DIR)" --check
+	$(BUILD)/test-bidi "$(SHEENBIDI_BASELINE_DIR)/Tools/Unicode/BidiCharacterTest.txt"
+endif
+
+$(BUILD)/test-bidi-properties: tests/test_bidi_properties.c $(BUILD)/sheenbidi.o
+	$(CC) $(CPPFLAGS) $(BIDI_INCLUDES) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/sheenbidi.o $(LDFLAGS) $(LDLIBS) -o $@
+
+test-bidi-properties: $(BUILD)/test-bidi-properties
+ifeq ($(SHEENBIDI_VERSION),3.0.0)
+	$(PYTHON) tools/fetch_sheenbidi.py --version 2.7 --dir "$(SHEENBIDI_BASELINE_DIR)" --check
+	$(BUILD)/test-bidi-properties "$(SHEENBIDI_DIR)/Tools/Unicode/DerivedBidiClass.txt" "$(SHEENBIDI_BASELINE_DIR)/Tools/Unicode/DerivedBidiClass.txt"
+else
+	$(BUILD)/test-bidi-properties "$(SHEENBIDI_DIR)/Tools/Unicode/DerivedBidiClass.txt" --known tests/bidi-properties-2.7-known.txt
+endif
+
+ifeq ($(SHEENBIDI_VERSION),3.0.0)
+$(BUILD)/test-bidi-alloc: tests/test_bidi_alloc.c $(BIDI_OBJS) $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(BIDI_INCLUDES) $(CFLAGS) $(CORE_WARN) $< $(BIDI_OBJS) $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
+
+test-bidi-alloc: $(BUILD)/test-bidi-alloc
+	$(BUILD)/test-bidi-alloc
+else
+test-bidi-alloc:
+	@echo "Allocator injection requires SHEENBIDI_VERSION=3.0.0"; exit 1
+endif
 
 # Additional hash-pinned official corpora; no new runtime dependency.
 UCD_CORPUS_DIR ?= build/deps/ucd-15.1
@@ -249,6 +302,9 @@ check-unicode-corpus-deps:
 
 test-bidi-class: $(BUILD)/test-bidi check-unicode-corpus-deps
 	$(BUILD)/test-bidi --classes "$(UCD_CORPUS_DIR)/BidiTest.txt"
+ifeq ($(SHEENBIDI_VERSION),3.0.0)
+	$(BUILD)/test-bidi --classes "$(SHEENBIDI_DIR)/Tools/Unicode/BidiTest.txt"
+endif
 
 $(BUILD)/test-linebreak: tests/test_linebreak.c $(UNICODE_OBJS)
 	$(CC) $(CPPFLAGS) -I$(UNIBREAK_DIR) $(CFLAGS) $(CORE_WARN) $< $(UNICODE_OBJS) $(LDFLAGS) $(LDLIBS) -o $@
@@ -261,7 +317,10 @@ else
 	$(BUILD)/test-linebreak "$(UCD_CORPUS_DIR)/LineBreakTest.txt" tests/linebreak-15.1-known.txt
 endif
 
-test-unicode-conformance: test-bidi test-bidi-class test-unicode test-linebreak
+test-unicode-conformance: test-bidi test-bidi-class test-bidi-properties test-unicode test-linebreak
+ifeq ($(SHEENBIDI_VERSION),3.0.0)
+test-unicode-conformance: test-bidi-alloc
+endif
 
 # Experimental directed line shaping + Cairo raster proof (not page layout).
 BIDI_SHAPE_OBJS = $(BUILD)/amdt_bidi_geometry.o $(BUILD)/amdt_bidi_wrap.o $(BUILD)/amdt_bidi_shape.o $(BIDI_OBJS) $(UNICODE_OBJS) $(BUILD)/amdt_display_unicode.o
