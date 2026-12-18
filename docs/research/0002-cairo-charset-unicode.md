@@ -114,6 +114,7 @@ Add these qualification tasks to R3/R5 of research 0001:
 | Gate | Proof required |
 |---|---|
 | C1: linkage/lifecycle | Build a test module against existing contrib Cairo pkg-config/link libraries, verify Open/Close/expunge/reopen and two instances. Audit mutex-free Cairo and dependent libraries; enforce serialization. x86-64 and m68k build results. |
+| C1a–C1c: graphics-port concurrency | Enable Cairo mutexes and Pixman task-local storage and qualify the integrated stack as specified in section 8; required before concurrent rich rendering is advertised. |
 | C2: native rendering | DataType GM_RENDER blits an opaque Cairo surface/tile to its clipped RastPort; correct RGB swatches, UTF-8 accented words, fonts of different sizes, line/ruler/box. No app-level MUI dependency. Validate endian/stride and HIDD vs low-depth failure/fallback. |
 | C3: Unicode | Explicit UTF-8 validation; missing charset data fallback; charset legacy mapping (optional); utf8proc grapheme boundaries; same-font HarfBuzz/Cairo glyph positioning. Mixed scripts, NFC/NFD, clipping and selection/copy logical order. No incorrect claims of full bidi/fallback. |
 | C4: scalability and interaction | Reflow without reparsing, font fallback, link hit-test, table width, local images via native DataTypes, dirty tile scrolling, memory cap, resize/cancel/close. Mixed-direction/break opportunities using measured ICU or equivalent if full profile demands it. |
@@ -122,13 +123,24 @@ Add these qualification tasks to R3/R5 of research 0001:
 All C gates are pending native qualification. No new dependencies have been imported or AROS core files changed in this research round.
 
 
-## 8. Follow-up: enable native mutexes in the Cairo port
+## 8. Graphics-port hardening roadmap
 
-2026-12-18 — proposed separate upstream/contrib hardening task; no Cairo or AROS core changes made.
+2026-12-18 — accepted into the project roadmap: enable Cairo mutexes and Pixman task-local storage on AROS, subject to native feasibility and qualification. Separate upstream/contrib hardening tasks; no Cairo or AROS core changes made.
 
 The port currently disables Cairo mutexes unconditionally for __AROS__ and deliberately skips pthread dependency probes in Meson ([patch](https://github.com/aros-development-team/contrib/blob/918b13c7488849e71a8d9a8abd5e0e46bb9d521d/development/libs/cairo/cairo-1.18.4-aros.diff)). That explains the situation but does not establish that AROS lacks synchronization primitives.
 
 Cairo 1.18.4 provides a portability boundary in [cairo-mutex-impl-private.h](https://codegraph.jelmer.uk/cairo/1.18.4-3/src/cairo-mutex-impl-private.h) and [cairo-mutex.c](https://codegraph.jelmer.uk/cairo/1.18.4-3/src/cairo-mutex.c), including ordinary and recursive locks, try-lock, initialization, static mutex declarations and finalization.
+
+### Historical baseline
+
+Both constraints are inherited, not recent regressions:
+
+- Cairo 1.10.2 was already built with `-DCAIRO_NO_MUTEX` in [Matthias Rustler's 2011-03-14 AROS makefile](https://github.com/aros-development-team/AROS/blob/6012e5d526cc6ad6a7ae777d5085313551c99982/workbench/libs/cairo/src/mmakefile.src). The same policy appears in the [1.12.0 patch (2012)](https://github.com/aros-development-team/contrib/blob/1d3008365ad2ca18726a19e55e8b00b6e7f688bd/development/libs/cairo/cairo-1.12.0-aros.diff), [1.12.14 patch (2014)](https://github.com/aros-development-team/contrib/blob/b1f179a5c05a0ba092aef4daf2de5259fe2525b7/development/libs/cairo/cairo-1.12.14-aros.diff), [1.16.0 patch (2026)](https://github.com/aros-development-team/contrib/blob/91eba800dd8e346a62bfe68b448dd130c08cf00f/development/libs/cairo/cairo-1.16.0-aros.diff) and [1.18.4 update by Bo Ståle Kopperud (bsek)](https://github.com/aros-development-team/contrib/commit/469dafffecad5c2fed93101dbe658586b79b53fb).
+- Pixman's [2011-03-13 AROS makefile](https://github.com/aros-development-team/AROS/blob/a80cc05f6569aea82414b222d176bdae514d3d9c/workbench/libs/pixman/mmakefile.src) already passed `PIXMAN_NO_TLS`. Nick Andrews (Kalamatee) preserved it in the [0.46.4 update](https://github.com/aros-development-team/contrib/commit/f7b03f54380307c6f4417db1e0ed786b21a82a2a).
+
+No earlier working support has been identified in the examined history. Treat both as enhancements, not regressions. Consult the recent port contributors before proposing upstream changes.
+
+### C1a — Enable Cairo mutexes (open)
 
 Two implementation candidates:
 
@@ -137,11 +149,20 @@ Two implementation candidates:
 
 **Dependency caveat discovered:** [Pixman 0.46.4 AROS build](https://github.com/aros-development-team/contrib/blob/918b13c7488849e71a8d9a8abd5e0e46bb9d521d/gfx/libs/pixman/mmakefile.src) passes PIXMAN_NO_TLS, and its [config](https://github.com/aros-development-team/contrib/blob/918b13c7488849e71a8d9a8abd5e0e46bb9d521d/gfx/libs/pixman/aros/pixman-config.h) does not select compiler TLS or pthread_setspecific. Pixman's upstream code uses per-thread fast-path cache state; the NO_TLS fallback is not a thread-safety guarantee. Audit the exact 0.46.4 fallback and restore genuinely task-local state or safely serialize the shared cache/library access; do not claim thread-safe rendering merely because Cairo's local mutex macros are enabled. FreeType, Fontconfig, HarfBuzz/ICU and the resident CRT lifecycle must also be checked. A lock in one statically linked Cairo copy cannot defend unrelated consumers of shared Pixman state.
 
-Suggested independent qualification gate C1a (before relying on concurrent Cairo rendering):
-1. Build both existing and candidate ports with target SDK on hosted x86-64 and m68k; inspect effective macros/ABI, unresolved symbols, atomic primitives and dependencies. Do not update version and mutex policy simultaneously unless separately justified.
-2. Two tasks racing first use, recursive lock and try-lock behavior, contention and balanced ownership; ensure no double initialization or lost wakeups. Exercise same module load/unload/reopen and failed initialization.
-3. Concurrent rendering on separate contexts/surfaces with font/cache pressure, compare pixel hashes to serialized reference, test multiple class instances, scheduled resize/cancel/dispose and no use-after-free. Include common shared dependencies; no sharing mutable Cairo objects without explicit synchronization.
-4. Audit and qualify Pixman's TLS/cache path and any transitive lock/allocator constraints before declaring the render stack thread-safe. Preserve the DataType's serialized-render fallback until end-to-end qualification passes.
-5. Propose a separate Cairo contrib hardening PR (and separate Pixman/CRT PRs only if required). No changes to the Markdown DataType ABI implied.
+### C1b — Enable Pixman task-local storage (open)
 
-No native backend has been implemented or tested in this follow-up; the choice remains a recommendation. 
+Independently audit the upstream Pixman 0.46.4 TLS selection, storage lifetimes and fast-path cache. Compare compiler-provided TLS, AROS-compatible pthread key APIs (including first use and task-exit cleanup), and native per-task storage if available to the relevant static/resident consumers. Verify the chosen mechanism on each ABI rather than assuming that host TLS works in an AROS library; do not merely remove `PIXMAN_NO_TLS`. An alternative cache design with explicit synchronization may be evaluated if true task-local storage is not feasible, but is a separate documented scope decision, not acceptance of the TLS gate. Preserve existing pixel and endian behavior, avoid cross-task cache contamination and avoid leaks or stale task-identity reuse.
+
+### Native acceptance gates
+
+| Gate | Required implementation and exit evidence | Status |
+|---|---|---|
+| C1a — Cairo mutexes | Prove a working native Exec or qualified POSIX mutex backend; remove the unconditional no-mutex configuration on qualified targets. Test global/static and dynamic initialization, two tasks racing first use, recursion, try-lock, contention, balanced ownership, error recovery, and quiescent teardown/reopen. Verify ABI/dependencies, atomics and publication semantics. | Open |
+| C1b — Pixman TLS | Qualify real task-local fast-path cache storage; remove the unconditional no-TLS flag on qualified targets. Stress concurrent first use, task isolation, reuse and termination, cleanup under allocation failure and repeated task/module lifetimes. Compare rendered results to serialized reference. | Open |
+| C1c — Integrated concurrency | Build and exercise both candidate ports and transitive FreeType, Fontconfig, HarfBuzz/ICU/CRT paths with independent Cairo contexts/surfaces, competing DataType instances, font/cache pressure and resize/cancel/dispose; compare deterministic pixels, check deadlocks, leaks, use-after-free and resident open/expunge/reopen. Verify distinct mutable objects or explicit synchronization. | Open |
+
+For C1a/C1b/C1c, qualify AROS hosted x86-64 and big-endian m68k separately; record build, runtime, relocation/dependency and test results, including a multicore execution where available. Keep changes focused on the pinned port versions initially. Submit separate upstream-quality patches (Cairo and Pixman in contrib; a native CRT/Exec prerequisite only if evidence warrants a separate core change). No Markdown DataType ABI change is implied.
+
+C1 (baseline linkage/lifecycle) and the initial serialized-render proof may proceed in parallel with these port enhancements. R3/R5 use C1a/C1b/C1c for the concurrent rich-renderer qualification. Until all three gates pass, retain the serialized-renderer fallback and do not advertise thread-safe rendering; serialization inside a DataType copy alone cannot protect unrelated shared-library consumers. If native support is infeasible for a target, document the blocker, fallback boundaries and explicit release-scope decision. R6 must report the gate outcome rather than silently waive it.
+
+Both enabling tasks are planned deliverables; **no native implementation or test has been completed**.

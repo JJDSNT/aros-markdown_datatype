@@ -122,6 +122,12 @@ Recommendation: prove A early, but keep the portable model and layout interface 
 
 R0 is not fully accepted (no native test yet and license/version selection provisional). No implementation gate is marked done.
 
+### Graphics-port hardening workstream (accepted 2026-12-18)
+
+The roadmap includes enabling actual synchronization in Cairo and actual task-local storage in Pixman on AROS, not merely documenting the legacy limitations. The detailed implementation and qualification gates are [C1a (Cairo mutexes), C1b (Pixman TLS), and C1c (integration)](0002-cairo-charset-unicode.md#8-graphics-port-hardening-roadmap). These are independent upstream-quality port changes, with separate candidate patches and native evidence. They feed R3 (rich renderer selection) and R5 (concurrency/robustness), and R6 must explicitly report their outcome.
+
+The initial descriptor, parser and serialized renderer proofs are not blocked on these changes. A concurrent rich-renderer release must pass both port gates and the integration gate; if a gate proves infeasible on a target, keep the documented serialized/restricted profile and record a scope decision instead of declaring concurrency support. These tasks remain open; no AROS port change or native qualification has yet been performed.
+
 ## 7. Nonfunctional and safety requirements
 
 - Read-only presentation; Save As/raw export must preserve original bytes if advertised; formatted plain-text clipboard copies must be based on logical document order, not wrapped line artifacts. Confirm clipboard encoding and distinguish raw export from displayed text. Advertise only supported methods, including DTM_WRITE, DTM_COPY, DTM_SELECT, printing as applicable.

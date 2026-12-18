@@ -17,6 +17,14 @@ The first source audit identified the existing AROS HTML and AmigaGuide DataType
 
 The second audit confirms an existing static Cairo port in AROS contrib, native charset/Unicode tables, FreeType/Fontconfig and a HarfBuzz port. It identifies a native Cairo-to-RastPort bridge and the Cairo port's disabled mutexes as a critical qualification constraint. A Linux host exercise demonstrates the difference between simple UTF-8-to-glyph conversion and true shaping. Cairo is the leading candidate for the rich renderer, pending native linkage, lifecycle, memory, concurrency and endian tests.
 
+## Planned graphics-port hardening
+
+- Enable Cairo mutex support on AROS (native Exec backend is the leading candidate).
+- Enable actual task-local storage (TLS) in Pixman.
+- Qualify both independently and together on hosted x86-64 and big-endian m68k. Preserve the serialized-rendering proof/fallback until the integrated stack passes native concurrency and lifecycle tests.
+
+See the [port hardening roadmap and acceptance gates](docs/research/0002-cairo-charset-unicode.md#8-graphics-port-hardening-roadmap). These are planned enhancements to historically disabled features, not completed ports; the initial datatype proof can proceed without them.
+
 ## Proposed direction
 
 - Native BOOPSI DataType and installable file descriptor.
