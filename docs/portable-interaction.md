@@ -73,8 +73,9 @@ The default core remains independent of Cairo, HarfBuzz and extra libraries.
 ## Native integration and acceptance (open)
 
 When the AROS SDK/hosted targets are available:
-1. Connect pointer drag, keyboard selection, Select All and scrolling to
-   the DataTypes/MultiView object's semantic range. Qualify empty documents,
+1. Connect pointer drag and scrolling to the [portable viewer controller](portable-viewer.md),
+   then bind native keyboard selection and Select All to the DataTypes/MultiView
+   object's semantic range. Qualify empty documents,
    blank lines, long code blocks, links and nested tables. Define caret and
    visual selection policy for bidi, fallback fonts and full Unicode.
 2. Bind the normal Copy command to the selected UTF-8 text exporter, and

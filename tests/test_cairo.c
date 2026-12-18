@@ -1,4 +1,5 @@
 #include "../tools/host_fonts.h"
+#include "amdt_viewer.h"
 #include <cairo.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while (0)
@@ -366,6 +367,194 @@ static void link_hit_and_navigation(void)
     printf("  %u link fragments clickable, anchor scroll %u -> %u after reflow\n",links,anchor_y,narrow_y);
     amdt_cairo_bitmap_free(full); amdt_cairo_bitmap_free(view); amdt_cairo_page_free(p); amdt_cairo_page_free(n); amdt_free(d);
 }
+
+static uint32_t viewer_node(const amdt_document *d,amdt_kind kind,const char *target)
+{
+    uint32_t i;
+    for(i=0;i<amdt_node_count(d);++i) {
+        const amdt_node *n=amdt_get_node(d,i);
+        amdt_view v;
+        if(n->kind!=kind) continue;
+        if(!target) return i;
+        v=amdt_string(d,n->target);
+        if(v.length==strlen(target)&&!memcmp(v.data,target,v.length)) return i;
+    }
+    CHECK(0); return AMDT_NONE;
+}
+static amdt_viewer_state viewer_state(amdt_viewer *v)
+{
+    amdt_viewer_state s;
+    CHECK(amdt_viewer_state_get(v,&s)==AMDT_OK);
+    return s;
+}
+static void viewer_hit_point(amdt_viewer *v,uint32_t node,int32_t *x,int32_t *y)
+{
+    const amdt_layout *l=amdt_cairo_page_layout(amdt_viewer_page(v));
+    amdt_viewer_state state=viewer_state(v);
+    uint32_t padding=state.width/4<12?state.width/4:12,i,j;
+    for(i=0;i<amdt_layout_line_count(l);++i) {
+        const amdt_line *line=amdt_layout_line(l,i);
+        if(line->block==node && (line->flags&AMDT_LINE_CODE_HEADER)) {
+            *x=(int32_t)(padding+(line->x+line->width-line->action_width/2)/64)-(int32_t)state.scroll_x;
+            *y=(int32_t)(padding+(line->y+line->ascent/2)/64)-(int32_t)state.scroll_y;
+            return;
+        }
+        for(j=0;j<line->fragment_count;++j) {
+            const amdt_fragment *f=amdt_layout_fragment(l,line->first_fragment+j);
+            if(f->link!=node || f->advance<128) continue;
+            *x=(int32_t)(padding+(f->x+f->advance/2)/64)-(int32_t)state.scroll_x;
+            *y=(int32_t)(padding+(line->y+(line->ascent+line->descent)/2)/64)-(int32_t)state.scroll_y;
+            return;
+        }
+    }
+    CHECK(0);
+}
+static void viewer_pointer_history(void)
+{
+    const char *md="[Destination](#destino) [web](https://example.org) [bad](javascript:foo) [other](other.md) [missing](#missing)\n\n"
+                   "A paragraph with many words and a long line that will wrap at narrow widths. Another long line.\n\n"
+                   "## Destino\n\n[Top](#)\n\n"
+                   "~~~c\nint\tx = 42;\n~~~\n\n"
+                   "A long last paragraph with words for scrolling. More words.\n\n"
+                   "## End\n\nOne more paragraph.\n";
+    amdt_document *d=parse(md),*empty=parse("");
+    amdt_viewer *v=NULL,*other=NULL;
+    amdt_viewer_state s;
+    amdt_viewer_event e;
+    amdt_cairo_bitmap *im=NULL;
+    amdt_navigation nav;
+    uint32_t dest=viewer_node(d,AMDT_LINK,"#destino"),top=viewer_node(d,AMDT_LINK,"#"),
+             code=viewer_node(d,AMDT_CODE_BLOCK,NULL),wide_y,narrow_y;
+    int32_t x,y;
+    char buffer[256],saved[256]; size_t len;
+    const amdt_cairo_page *old;
+    CHECK(amdt_viewer_create(d,&fonts.fonts,420,80,&v)==AMDT_OK);
+    CHECK(amdt_viewer_create(empty,&fonts.fonts,420,80,&other)==AMDT_OK);
+    CHECK(amdt_viewer_down(other,1,1)==AMDT_OK);
+    CHECK(amdt_viewer_up(other,1,1,&e)==AMDT_OK && e.action.kind==AMDT_ACTION_NONE);
+    CHECK(!amdt_viewer_selection(other) && !viewer_state(other).max_y);
+    CHECK(!amdt_viewer_back(v) && !amdt_viewer_forward(v));
+    viewer_hit_point(v,dest,&x,&y);
+    CHECK(amdt_viewer_down(v,x,y)==AMDT_OK);
+    CHECK(amdt_viewer_move(v,x+4,y)==AMDT_OK); /* exactly threshold */
+    CHECK(amdt_viewer_move(v,x,y)==AMDT_OK);
+    CHECK(amdt_viewer_up(v,x,y,&e)==AMDT_OK && e.action.kind==AMDT_ACTION_NONE);
+    CHECK(!viewer_state(v).can_back && !viewer_state(v).scroll_y);
+    /* Missed motion event is still a drag on release. */
+    CHECK(amdt_viewer_down(v,x,y)==AMDT_OK);
+    CHECK(amdt_viewer_up(v,x+20,y,&e)==AMDT_OK && e.action.kind==AMDT_ACTION_NONE);
+    CHECK(amdt_viewer_selection(v) && amdt_viewer_copy_selection(v,NULL,0,&len)==AMDT_OK && len);
+    CHECK(amdt_viewer_copy_selection(v,buffer,sizeof(buffer),&len)==AMDT_OK && len);
+    memcpy(saved,buffer,len+1);
+    CHECK(amdt_viewer_render(v,1,&im)==AMDT_OK && im);
+    amdt_cairo_bitmap_free(im);
+    /* Cancellation/release and geometry changes cannot activate a stale press. */
+    CHECK(amdt_viewer_down(v,x,y)==AMDT_OK); amdt_viewer_cancel(v);
+    CHECK(amdt_viewer_up(v,x,y,&e)==AMDT_OK && e.action.kind==AMDT_ACTION_NONE);
+    CHECK(amdt_viewer_down(v,x,y)==AMDT_OK);
+    old=amdt_viewer_page(v);
+    CHECK(amdt_viewer_resize(v,420,90)==AMDT_OK && amdt_viewer_page(v)==old);
+    CHECK(amdt_viewer_up(v,x,y,&e)==AMDT_OK && e.action.kind==AMDT_ACTION_NONE);
+    CHECK(amdt_viewer_selection(v));
+    /* Invalid resize leaves state and outstanding press intact. */
+    CHECK(amdt_viewer_down(v,x,y)==AMDT_OK);
+    CHECK(amdt_viewer_resize(v,4097,90)==AMDT_LIMIT && amdt_viewer_page(v)==old);
+    CHECK(amdt_viewer_up(v,x,y,&e)==AMDT_OK && e.action.node==dest && e.navigation.kind==AMDT_NAV_ANCHOR);
+    nav=e.navigation;
+    s=viewer_state(v); wide_y=s.scroll_y;
+    CHECK(wide_y>0 && s.can_back && !s.can_forward && amdt_viewer_selection(v));
+    CHECK(amdt_viewer_resize(v,140,80)==AMDT_OK);
+    CHECK(amdt_cairo_anchor_scroll(amdt_viewer_page(v),&nav,&narrow_y));
+    s=viewer_state(v); CHECK(s.scroll_y==narrow_y && narrow_y>wide_y);
+    CHECK(amdt_viewer_copy_selection(v,buffer,sizeof(buffer),&len)==AMDT_OK && len && !strcmp(buffer,saved));
+    {
+        amdt_cairo_bitmap *reference=NULL;
+        amdt_cairo_render_options opt={amdt_viewer_selection(v),1};
+        const unsigned char *a,*b; size_t sa,sb;
+        CHECK(amdt_viewer_render(v,1,&im)==AMDT_OK);
+        CHECK(amdt_cairo_render_ex(amdt_viewer_page(v),s.width,s.height,s.scroll_x,s.scroll_y,&opt,&reference)==AMDT_OK);
+        a=amdt_cairo_bitmap_data(im,&sa); b=amdt_cairo_bitmap_data(reference,&sb);
+        CHECK(sa==sb && !memcmp(a,b,sa*s.height));
+        amdt_cairo_bitmap_free(im); amdt_cairo_bitmap_free(reference);
+    }
+    CHECK(amdt_viewer_back(v) && !viewer_state(v).scroll_y && viewer_state(v).can_forward);
+    CHECK(amdt_viewer_forward(v) && viewer_state(v).scroll_y==narrow_y);
+    CHECK(amdt_viewer_activate(v,top,&e)==AMDT_OK && !viewer_state(v).scroll_y);
+    CHECK(amdt_viewer_back(v) && viewer_state(v).scroll_y==narrow_y);
+    /* Distinct new navigation drops the forward entry, no OS opening. */
+    CHECK(amdt_viewer_activate(v,viewer_node(d,AMDT_LINK,"https://example.org"),&e)==AMDT_OK &&
+          e.navigation.kind==AMDT_NAV_EXTERNAL && viewer_state(v).can_forward);
+    CHECK(amdt_viewer_activate(v,viewer_node(d,AMDT_LINK,"other.md"),&e)==AMDT_OK &&
+          e.navigation.kind==AMDT_NAV_RELATIVE && viewer_state(v).scroll_y==narrow_y);
+    CHECK(amdt_viewer_activate(v,viewer_node(d,AMDT_LINK,"javascript:foo"),&e)==AMDT_OK &&
+          e.navigation.kind==AMDT_NAV_BLOCKED && viewer_state(v).can_forward);
+    CHECK(amdt_viewer_activate(v,viewer_node(d,AMDT_LINK,"#missing"),&e)==AMDT_OK &&
+          e.navigation.kind==AMDT_NAV_MISSING_ANCHOR && viewer_state(v).can_forward);
+    CHECK(amdt_viewer_scroll(v,UINT32_MAX,UINT32_MAX)==AMDT_OK);
+    s=viewer_state(v); CHECK(s.scroll_x==s.max_x && s.scroll_y==s.max_y);
+    CHECK(amdt_viewer_activate(v,dest,&e)==AMDT_OK && !viewer_state(v).can_forward &&
+          viewer_state(v).scroll_y==narrow_y);
+    /* Locate the copy control and scroll it into the viewport. */
+    CHECK(amdt_viewer_scroll(v,0,0)==AMDT_OK);
+    viewer_hit_point(v,code,&x,&y);
+    CHECK(y>15 && amdt_viewer_scroll(v,0,(uint32_t)y-15)==AMDT_OK);
+    viewer_hit_point(v,code,&x,&y);
+    CHECK(y>=0 && y<80 && x>=0 && x<140);
+    CHECK(amdt_viewer_down(v,x,y)==AMDT_OK);
+    CHECK(amdt_viewer_up(v,x,y,&e)==AMDT_OK && e.action.kind==AMDT_ACTION_COPY_CODE);
+    CHECK(amdt_action_copy_code(d,e.action,buffer,sizeof(buffer),&len)==AMDT_OK && !strcmp(buffer,"int\tx = 42;\n"));
+    CHECK(amdt_viewer_down(v,x,y)==AMDT_OK);
+    CHECK(amdt_viewer_move(v,x-5,y)==AMDT_OK);
+    CHECK(amdt_viewer_up(v,x,y,&e)==AMDT_OK && e.action.kind==AMDT_ACTION_NONE);
+    CHECK(amdt_viewer_selection(v)); /* code button doesn't modify selection */
+    CHECK(amdt_viewer_down(v,x,y)==AMDT_OK);
+    CHECK(amdt_viewer_scroll(v,0,0)==AMDT_OK);
+    CHECK(amdt_viewer_up(v,x,y,&e)==AMDT_OK && e.action.kind==AMDT_ACTION_NONE);
+    CHECK(!viewer_state(other).scroll_y && !viewer_state(other).can_back);
+    CHECK(amdt_viewer_selection_set(other,amdt_viewer_selection(v))==AMDT_INVALID_ARGUMENT);
+    CHECK(amdt_viewer_down(v,13,15)==AMDT_OK);
+    CHECK(amdt_viewer_move(v,INT32_MIN,INT32_MAX)==AMDT_OK);
+    CHECK(amdt_viewer_up(v,INT32_MIN,INT32_MAX,&e)==AMDT_OK && e.action.kind==AMDT_ACTION_NONE);
+    CHECK(amdt_viewer_selection_set(v,NULL)==AMDT_OK && !amdt_viewer_selection(v));
+    CHECK(amdt_viewer_copy_selection(v,buffer,sizeof(buffer),&len)==AMDT_INVALID_ARGUMENT && !len);
+    printf("  viewer anchor: %u -> %u px; gestures, copy and history isolated\n",wide_y,narrow_y);
+    amdt_viewer_free(v); amdt_viewer_free(other); amdt_free(d); amdt_free(empty);
+}
+static void viewer_history_bounds_and_overflow(void)
+{
+    amdt_document *d=parse("[one](#one) [two](#two) [top](#)\n\n## One\n\n"
+                           "~~~c\n0123456789012345678901234567890123456789012345678901234567890123456789\n~~~\n\n"
+                           "## Two\n\nSome text\n");
+    amdt_viewer *v=NULL;
+    amdt_viewer_event e;
+    uint32_t one=viewer_node(d,AMDT_LINK,"#one"),two=viewer_node(d,AMDT_LINK,"#two"),i;
+    unsigned steps=0;
+    amdt_viewer_state s;
+    CHECK(amdt_viewer_create(d,&fonts.fonts,100,40,&v)==AMDT_OK);
+    s=viewer_state(v);
+    CHECK(s.max_x>100 && s.max_y>0);
+    CHECK(amdt_cairo_page_width(amdt_viewer_page(v))==s.max_x+s.width);
+    CHECK(amdt_viewer_scroll(v,UINT32_MAX,UINT32_MAX)==AMDT_OK);
+    CHECK(viewer_state(v).scroll_x==s.max_x && viewer_state(v).scroll_y==s.max_y);
+    for(i=0;i<AMDT_VIEWER_HISTORY_LIMIT+10;++i)
+        CHECK(amdt_viewer_activate(v,i%2?one:two,&e)==AMDT_OK && e.navigation.kind==AMDT_NAV_ANCHOR);
+    CHECK(amdt_viewer_activate(v,one,&e)==AMDT_OK); /* duplicate current */
+    while(amdt_viewer_back(v)) ++steps;
+    CHECK(steps==AMDT_VIEWER_HISTORY_LIMIT-1);
+    steps=0; while(amdt_viewer_forward(v)) ++steps;
+    CHECK(steps==AMDT_VIEWER_HISTORY_LIMIT-1);
+    CHECK(amdt_viewer_back(v) && viewer_state(v).can_forward);
+    CHECK(amdt_viewer_activate(v,viewer_node(d,AMDT_LINK,"#"),&e)==AMDT_OK &&
+          !viewer_state(v).can_forward && !viewer_state(v).scroll_y);
+    CHECK(amdt_viewer_resize(v,4096,4096)==AMDT_OK);
+    s=viewer_state(v); CHECK(!s.scroll_x && !s.scroll_y && !s.max_x && !s.max_y);
+    CHECK(amdt_viewer_back(v) && amdt_viewer_forward(v));
+    CHECK(!viewer_state(v).scroll_y);
+    CHECK(amdt_viewer_activate(v,AMDT_NONE,&e)==AMDT_INVALID_ARGUMENT && e.action.kind==AMDT_ACTION_NONE);
+    printf("  bounded history: %u forward/back entries; horizontal overflow clamped\n",steps);
+    amdt_viewer_free(v); amdt_free(d);
+}
+
 static void font_and_profile_failures(void)
 {
     amdt_cairo_font *f=NULL;
@@ -403,7 +592,7 @@ int main(int argc,char **argv)
     font_dir=argv[1]; CHECK(host_fonts_load(font_dir,&fonts)==AMDT_OK);
     RUN(empty_and_bounds); RUN(actual_pixels); RUN(deterministic_crop_and_scroll);
     RUN(width_reflow_and_lifetime); RUN(table_pixels_and_horizontal_scroll); RUN(fenced_code_pixels_and_tabs); RUN(font_and_profile_failures);
-    RUN(isolated_font_lifetime); RUN(syntax_colors_and_toggle); RUN(caret_selection_and_reflow); RUN(code_buttons_and_clicks); RUN(link_hit_and_navigation);
+    RUN(isolated_font_lifetime); RUN(syntax_colors_and_toggle); RUN(caret_selection_and_reflow); RUN(code_buttons_and_clicks); RUN(link_hit_and_navigation); RUN(viewer_pointer_history); RUN(viewer_history_bounds_and_overflow);
     host_fonts_free(&fonts);
     cairo_debug_reset_static_data(); /* process-local test cleanup only */
     printf("%u Cairo renderer test groups passed\n",groups);

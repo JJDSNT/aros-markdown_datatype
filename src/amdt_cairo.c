@@ -214,6 +214,13 @@ void amdt_cairo_page_free(amdt_cairo_page *page)
 
 const amdt_layout *amdt_cairo_page_layout(const amdt_cairo_page *page)
 { return page?page->layout:NULL; }
+uint32_t amdt_cairo_page_width(const amdt_cairo_page *page)
+{
+    uint32_t width;
+    if(!page) return 0;
+    width=(uint32_t)(((uint64_t)amdt_layout_width(page->layout)+63u)/64u);
+    return (width>page->width?width:page->width)+2u*page->padding;
+}
 uint32_t amdt_cairo_page_height(const amdt_cairo_page *page)
 { return page?(uint32_t)(((uint64_t)amdt_layout_height(page->layout)+63u)/64u)+2u*page->padding:0; }
 

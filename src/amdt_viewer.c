@@ -1,0 +1,294 @@
+#include "amdt_viewer.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define VIEW_LIMIT 4096u
+#define SCROLL_LIMIT (0x3fffffffu/64u)
+
+typedef struct {
+    uint32_t x,y,anchor; /* AMDT_NONE = pixel location; 0 = document start */
+} location;
+
+struct amdt_viewer {
+    const amdt_document *doc;
+    amdt_cairo_fonts fonts;
+    amdt_cairo_page *page;
+    uint32_t width,height,max_x,max_y;
+    location history[AMDT_VIEWER_HISTORY_LIMIT];
+    unsigned count,index;
+    amdt_selection selection;
+    int has_selection;
+    struct {
+        int active,dragged,has_caret;
+        int32_t x,y;
+        amdt_action action;
+        amdt_caret caret;
+    } press;
+};
+
+static uint32_t min_u(uint32_t a,uint32_t b) { return a<b?a:b; }
+static uint32_t scroll_max(uint32_t natural,uint32_t visible)
+{ return natural>visible?min_u(natural-visible,SCROLL_LIMIT):0; }
+
+static location *current(amdt_viewer *v) { return &v->history[v->index]; }
+static const location *current_const(const amdt_viewer *v) { return &v->history[v->index]; }
+
+static void limits(amdt_viewer *v)
+{
+    v->max_x=scroll_max(amdt_cairo_page_width(v->page),v->width);
+    v->max_y=scroll_max(amdt_cairo_page_height(v->page),v->height);
+}
+
+static void restore(amdt_viewer *v)
+{
+    location *p=current(v);
+    if(p->anchor!=AMDT_NONE) {
+        amdt_navigation nav={AMDT_NAV_ANCHOR,v->doc,{NULL,0},p->anchor};
+        uint32_t y;
+        if(amdt_cairo_anchor_scroll(v->page,&nav,&y)) p->y=y;
+        else p->anchor=AMDT_NONE;
+    }
+    p->x=min_u(p->x,v->max_x); p->y=min_u(p->y,v->max_y);
+}
+
+static amdt_status size_status(uint32_t w,uint32_t h)
+{
+    if(!w || !h) return AMDT_INVALID_ARGUMENT;
+    return w>VIEW_LIMIT || h>VIEW_LIMIT?AMDT_LIMIT:AMDT_OK;
+}
+
+amdt_status amdt_viewer_create(const amdt_document *doc,const amdt_cairo_fonts *fonts,
+                               uint32_t width,uint32_t height,amdt_viewer **out)
+{
+    amdt_viewer *v;
+    amdt_status status;
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    *out=NULL;
+    if(!doc || !fonts) return AMDT_INVALID_ARGUMENT;
+    status=size_status(width,height);
+    if(status!=AMDT_OK) return status;
+    v=calloc(1,sizeof(*v));
+    if(!v) return AMDT_OUT_OF_MEMORY;
+    status=amdt_cairo_page_build(doc,fonts,width,&v->page);
+    if(status!=AMDT_OK) { free(v); return status; }
+    v->doc=doc; v->fonts=*fonts; v->width=width; v->height=height; v->count=1;
+    v->history[0].anchor=0;
+    limits(v); *out=v; return AMDT_OK;
+}
+
+void amdt_viewer_free(amdt_viewer *v)
+{
+    if(v) { amdt_cairo_page_free(v->page); free(v); }
+}
+
+amdt_status amdt_viewer_state_get(const amdt_viewer *v,amdt_viewer_state *out)
+{
+    const location *p;
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    memset(out,0,sizeof(*out));
+    if(!v) return AMDT_INVALID_ARGUMENT;
+    p=current_const(v);
+    out->width=v->width; out->height=v->height;
+    out->scroll_x=p->x; out->scroll_y=p->y;
+    out->max_x=v->max_x; out->max_y=v->max_y;
+    out->can_back=v->index>0; out->can_forward=v->index+1<v->count;
+    return AMDT_OK;
+}
+
+const amdt_cairo_page *amdt_viewer_page(const amdt_viewer *v)
+{ return v?v->page:NULL; }
+
+void amdt_viewer_cancel(amdt_viewer *v)
+{ if(v) memset(&v->press,0,sizeof(v->press)); }
+
+amdt_status amdt_viewer_resize(amdt_viewer *v,uint32_t width,uint32_t height)
+{
+    amdt_status status=size_status(width,height);
+    amdt_cairo_page *page=NULL;
+    if(!v) return AMDT_INVALID_ARGUMENT;
+    if(status!=AMDT_OK) return status;
+    if(width==v->width && height==v->height) return AMDT_OK;
+    if(width!=v->width) {
+        status=amdt_cairo_page_build(v->doc,&v->fonts,width,&page);
+        if(status!=AMDT_OK) return status;
+        amdt_cairo_page_free(v->page); v->page=page;
+    }
+    amdt_viewer_cancel(v);
+    v->width=width; v->height=height;
+    limits(v); restore(v); return AMDT_OK;
+}
+
+amdt_status amdt_viewer_scroll(amdt_viewer *v,uint32_t x,uint32_t y)
+{
+    location *p;
+    if(!v) return AMDT_INVALID_ARGUMENT;
+    p=current(v); x=min_u(x,v->max_x); y=min_u(y,v->max_y);
+    if(x!=p->x || y!=p->y) amdt_viewer_cancel(v);
+    if(y!=p->y) p->anchor=AMDT_NONE;
+    p->x=x; p->y=y; return AMDT_OK;
+}
+
+int amdt_viewer_back(amdt_viewer *v)
+{
+    if(!v || !v->index) return 0;
+    amdt_viewer_cancel(v); --v->index; restore(v); return 1;
+}
+int amdt_viewer_forward(amdt_viewer *v)
+{
+    if(!v || v->index+1>=v->count) return 0;
+    amdt_viewer_cancel(v); ++v->index; restore(v); return 1;
+}
+
+static int inside(const amdt_viewer *v,int32_t x,int32_t y)
+{ return x>=0 && y>=0 && (uint32_t)x<v->width && (uint32_t)y<v->height; }
+
+static amdt_status hit(amdt_viewer *v,int32_t x,int32_t y,amdt_action *a)
+{
+    const location *p=current_const(v);
+    return amdt_cairo_action_at(v->page,v->width,v->height,x,y,p->x,p->y,a);
+}
+
+amdt_status amdt_viewer_down(amdt_viewer *v,int32_t x,int32_t y)
+{
+    const location *p;
+    amdt_action a;
+    amdt_caret caret={AMDT_NONE,0};
+    amdt_status status;
+    if(!v) return AMDT_INVALID_ARGUMENT;
+    amdt_viewer_cancel(v);
+    if(!inside(v,x,y)) return AMDT_OK;
+    status=hit(v,x,y,&a);
+    if(status!=AMDT_OK) return status;
+    p=current_const(v);
+    if(a.kind!=AMDT_ACTION_COPY_CODE) {
+        status=amdt_cairo_caret_at(v->page,x,y,p->x,p->y,&caret);
+        if(status!=AMDT_OK && status!=AMDT_INVALID_ARGUMENT) return status;
+    }
+    v->press.active=1; v->press.x=x; v->press.y=y; v->press.action=a;
+    v->press.caret=caret; v->press.has_caret=caret.node!=AMDT_NONE;
+    return AMDT_OK;
+}
+
+static uint64_t delta(int32_t a,int32_t b)
+{
+    int64_t d=(int64_t)a-b;
+    return (uint64_t)(d<0?-d:d);
+}
+
+amdt_status amdt_viewer_move(amdt_viewer *v,int32_t x,int32_t y)
+{
+    const location *p;
+    amdt_caret caret;
+    amdt_selection range;
+    amdt_status status;
+    if(!v) return AMDT_INVALID_ARGUMENT;
+    if(!v->press.active) return AMDT_OK;
+    if(delta(x,v->press.x)>=AMDT_VIEWER_DRAG_THRESHOLD ||
+       delta(y,v->press.y)>=AMDT_VIEWER_DRAG_THRESHOLD) v->press.dragged=1;
+    if(!v->press.dragged || !v->press.has_caret) return AMDT_OK;
+    /* Outside drags snap to the visible viewport edge; no hidden scrolling. */
+    if(x<0) x=0; else if((uint32_t)x>=v->width) x=(int32_t)v->width-1;
+    if(y<0) y=0; else if((uint32_t)y>=v->height) y=(int32_t)v->height-1;
+    p=current_const(v);
+    status=amdt_cairo_caret_at(v->page,x,y,p->x,p->y,&caret);
+    if(status!=AMDT_OK) { amdt_viewer_cancel(v); return status; }
+    status=amdt_selection_init(v->doc,v->press.caret,caret,&range);
+    if(status!=AMDT_OK) { amdt_viewer_cancel(v); return status; }
+    v->selection=range;
+    v->has_selection=range.start.node!=range.end.node || range.start.offset!=range.end.offset;
+    return AMDT_OK;
+}
+
+static void event_init(amdt_viewer_event *out)
+{
+    memset(out,0,sizeof(*out));
+    out->action=amdt_action_for_node(NULL,AMDT_NONE); out->navigation.anchor=AMDT_NONE;
+}
+
+static amdt_status activate(amdt_viewer *v,amdt_action a,amdt_viewer_event *out)
+{
+    amdt_navigation nav;
+    amdt_status status;
+    uint32_t y;
+    if(a.kind==AMDT_ACTION_NONE) return AMDT_OK;
+    if(a.kind==AMDT_ACTION_COPY_CODE) { out->action=a; return AMDT_OK; }
+    status=amdt_action_navigation(v->doc,a,&nav);
+    if(status!=AMDT_OK) return status;
+    if(nav.kind==AMDT_NAV_ANCHOR) {
+        location *p=current(v);
+        if(!amdt_cairo_anchor_scroll(v->page,&nav,&y)) return AMDT_RENDER_ERROR;
+        y=min_u(y,v->max_y);
+        if(p->anchor!=nav.anchor || p->x!=0 || p->y!=y) {
+            /* Preserve the current location, truncate forward branch, evict
+             * oldest when full. Distinct anchors may clamp to the same Y. */
+            if(v->index+1==AMDT_VIEWER_HISTORY_LIMIT) {
+                memmove(v->history,v->history+1,(AMDT_VIEWER_HISTORY_LIMIT-1)*sizeof(location));
+                --v->index;
+            }
+            ++v->index; v->count=v->index+1;
+            *current(v)=(location){0,y,nav.anchor};
+        }
+    }
+    out->action=a; out->navigation=nav; return AMDT_OK;
+}
+
+amdt_status amdt_viewer_up(amdt_viewer *v,int32_t x,int32_t y,amdt_viewer_event *out)
+{
+    amdt_action released,a;
+    amdt_status status;
+    if(!out) { amdt_viewer_cancel(v); return AMDT_INVALID_ARGUMENT; }
+    event_init(out);
+    if(!v) return AMDT_INVALID_ARGUMENT;
+    if(!v->press.active) return AMDT_OK;
+    status=amdt_viewer_move(v,x,y);
+    if(status!=AMDT_OK || !v->press.active) { amdt_viewer_cancel(v); return status; }
+    status=hit(v,x,y,&released);
+    if(status!=AMDT_OK) { amdt_viewer_cancel(v); return status; }
+    a=amdt_action_click(v->press.action,released,v->press.dragged);
+    if(!v->press.dragged && v->press.action.kind==AMDT_ACTION_NONE &&
+       released.kind==AMDT_ACTION_NONE && inside(v,x,y)) v->has_selection=0;
+    amdt_viewer_cancel(v);
+    return activate(v,a,out);
+}
+
+amdt_status amdt_viewer_activate(amdt_viewer *v,uint32_t node,amdt_viewer_event *out)
+{
+    amdt_action a;
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    event_init(out);
+    if(!v) return AMDT_INVALID_ARGUMENT;
+    a=amdt_action_for_node(v->doc,node);
+    if(a.kind==AMDT_ACTION_NONE) return AMDT_INVALID_ARGUMENT;
+    amdt_viewer_cancel(v); return activate(v,a,out);
+}
+
+const amdt_selection *amdt_viewer_selection(const amdt_viewer *v)
+{ return v && v->has_selection?&v->selection:NULL; }
+
+amdt_status amdt_viewer_selection_set(amdt_viewer *v,const amdt_selection *range)
+{
+    if(!v || (range && !amdt_selection_valid(v->doc,range))) return AMDT_INVALID_ARGUMENT;
+    amdt_viewer_cancel(v);
+    v->has_selection=range!=NULL;
+    if(range) v->selection=*range;
+    return AMDT_OK;
+}
+
+amdt_status amdt_viewer_copy_selection(const amdt_viewer *v,char *buffer,size_t capacity,size_t *length)
+{
+    if(!v || !v->has_selection) { if(length) *length=0; return AMDT_INVALID_ARGUMENT; }
+    return amdt_selection_copy(v->doc,&v->selection,buffer,capacity,length);
+}
+
+amdt_status amdt_viewer_render(const amdt_viewer *v,int syntax_highlight,amdt_cairo_bitmap **out)
+{
+    amdt_cairo_render_options options;
+    const location *p;
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    *out=NULL;
+    if(!v) return AMDT_INVALID_ARGUMENT;
+    options.selection=amdt_viewer_selection(v); options.syntax_highlight=syntax_highlight;
+    p=current_const(v);
+    return amdt_cairo_render_ex(v->page,v->width,v->height,p->x,p->y,&options,out);
+}

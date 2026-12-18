@@ -22,8 +22,10 @@ activates a link. The Cairo adapter applies viewport clipping and both
 scroll offsets. `amdt_action_for_node` permits a keyboard/menu consumer
 to invoke the same intent by semantic node ID. `amdt_action_click` accepts
 a matching press and release only if no intervening drag or cancellation
-was reported. Native consumers must manage the threshold, focus, pointer
-capture, input events, and reset the pending click across reflow/disposal.
+was reported. The [portable viewer](portable-viewer.md) now manages the gesture threshold,
+selection, viewport, intra-document history and cancellation on reflow.
+Native consumers must still bind focus, pointer capture, input events
+and lifecycle cancellation.
 All action IDs are bound to the immutable document; its lifetime must
 outlast the action.
 
@@ -78,8 +80,9 @@ boundary; in particular it is not permission to access the network or a file.
   load, or make OpenURL mandatory for rendering.
 - Resolve a relative reference against a trusted current document, validate
   the resolved target with the native consumer and open only as authorized.
-  Define document replacement/history, back/forward, fragment navigation,
-  non-Markdown targets and paths outside the trusted directory separately.
+  Define document replacement and cross-document history, non-Markdown
+  targets and paths outside the trusted directory separately. Same-document
+  history and back/forward are now portable.
 - Qualify multiple instances, actual device clipboard and hyperlink opening,
   scroll/resize, cancellations, ownership, x86-64 and big-endian m68k.
   The native renderer/BOOPSI and Cairo mutex/Pixman TLS gates remain open.
@@ -104,3 +107,5 @@ PNG SHA-256 match:
 `16a40d712b93f0b7bdb889da9d179e7716b6254a54f6b527079cf174e5f9b9b8`.
 No native AROS binary, real clipboard write or external opener execution was
 produced. No native gate has been accepted; no upstream ports were modified.
+See [remaining work](native-next.md) for the consolidated native checklist
+and [portable viewer](portable-viewer.md) for subsequent test evidence.

@@ -120,8 +120,11 @@ $(BUILD)/amdt-render: tools/amdt-render.c tools/host_fonts.h $(BUILD)/amdt_cairo
 render-demo: $(BUILD)/amdt-render
 	$(BUILD)/amdt-render tests/fixtures/render.md $(BUILD)/markdown-preview.png 620 "$(CAIRO_FONT_DIR)"
 
-$(BUILD)/test-cairo: tests/test_cairo.c tools/host_fonts.h $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
-	$(CC) $(CPPFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
+$(BUILD)/amdt_viewer.o: src/amdt_viewer.c include/amdt_viewer.h include/amdt_cairo.h include/amdt_action.h include/amdt_selection.h include/amdt_layout.h include/amdt.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+
+$(BUILD)/test-cairo: tests/test_cairo.c include/amdt_viewer.h $(BUILD)/amdt_viewer.o tools/host_fonts.h $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_viewer.o $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
 
 test-cairo: $(BUILD)/test-cairo
 	$(BUILD)/test-cairo "$(CAIRO_FONT_DIR)"

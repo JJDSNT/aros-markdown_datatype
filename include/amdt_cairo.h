@@ -34,6 +34,7 @@ amdt_status amdt_cairo_page_build(const amdt_document *doc, const amdt_cairo_fon
                                  uint32_t width, amdt_cairo_page **out);
 void amdt_cairo_page_free(amdt_cairo_page *page);
 const amdt_layout *amdt_cairo_page_layout(const amdt_cairo_page *page);
+uint32_t amdt_cairo_page_width(const amdt_cairo_page *page); /* outer extent including horizontal overflow */
 uint32_t amdt_cairo_page_height(const amdt_cairo_page *page); /* natural outer height in pixels */
 
 /* Render a white, opaque ARGB32 image viewport. Width/height: 1..4096 pixels.

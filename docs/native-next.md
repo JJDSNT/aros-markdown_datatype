@@ -1,0 +1,71 @@
+# Remaining implementation and native acceptance checklist
+
+Date: 2026-12-18. This is a work-order checklist for the existing
+[R0–R6 roadmap](research/0001-native-markdown-datatype.md#6-initial-qualification-roadmap-proposed),
+not a new independent roadmap. Keep R0–R6 as the authoritative acceptance
+gates. Do not count host success as a native gate pass. The DataType
+remains independent of Sapience, Bellatrix and other application projects.
+
+## What can be advanced before AROS access
+
+- [x] Portable semantic parser/layout/shaping, host Cairo image rendering,
+  code highlighting, selection and copy extraction, strict link/button
+  hits, anchor classification and same-document anchor scrolling.
+- [x] [Portable viewer controller](portable-viewer.md): per-document
+  viewport, pointer gesture cancellation/selection, clamped scroll,
+  reflow and bounded internal back/forward history.
+- [ ] Improve source/display mapping, Unicode grapheme and line-breaking
+  policy, paragraph itemization, bidi and glyph fallback; current Cairo
+  proof is restricted LTR and fails unsupported profiles explicitly.
+- [ ] Optimize interactive rendering using measured memory/pixel tests
+  (avoid scanning/reshaping every line on each scroll), preserve selection
+  and history across layout updates. Add scroll-on-drag and keyboard
+  selection/Select All, focus order, navigation/search refinements based
+  on the consumer contract. Distinguish raw Markdown export from plain
+  displayed text and expose only methods supported by the native class.
+- [ ] Address documented upstream GFM differences (tables, permissive
+  autolinks, single-tilde precedence) against pinned oracle; keep raw HTML
+  inert. No silent rebaseline. Qualify a newer parser or upstream changes
+  separately before changing the pinned version.
+- [ ] Retain the existing portable regression gate and prepare native
+  positive/negative cases. Keep changes scoped; avoid implementing OS
+  interfaces by guesswork. Use the AROS SDK artifacts if published,
+  verifying architecture/build ID, provenance and hashes; local tooling
+  does not require Bellatrix or Sapience.
+
+## Native sequence once SDK and hosted/test targets are available
+
+| Work | Existing gate | Acceptance evidence |
+| --- | --- | --- |
+| Descriptor and read-only DataTypes/BOOPSI class skeleton | R0/R1 | Install class/descriptor; exercise NewDTObject selection, unrelated files, missing dependency/OOM, dispose; build x86-64 and m68k. Decide GroupID/superclass and original-code license before release. |
+| Serialized Cairo → RastPort/native bitmap bridge, font and charset paths | R2/R3/R5 | Match reference viewport, color/alpha/stride and byte order; qualify Unicode/fallback and charset.library/utf8proc.library only where needed; validate resize/busy/scroll and draw clipping. |
+| Input and accessible controls | R2/R3/R4/R5 | Bind actual native focus/pointer capture, drag/cancel, button hover and cursor, current destination feedback, keyboard traversal/selection, menu Copy/Copy code, back/forward. Never assume control of MultiView toolbar. |
+| Clipboard | R2/R5 | Actual normal Copy and per-block copy from selected/code bytes, device ownership and UTF-8/IFF interoperability (contract to verify, not assumed); copy success feedback only after write succeeds, tests of unavailable device, write failure, empty block, Unicode and another consumer reading it. |
+| Internal navigation | R4 | Native scroll to headings and restore after resize; top, missing anchors, duplicate headings, history limits, actual Back/Forward (menu/key or other consumer affordance). Explicitly document slug behavior and accessibility; do not promise exact GitHub behavior. |
+| External navigation | R4/R5 | Evaluate optional openurl.library and runtime capability check. Validate URI, opener configuration and parameter handling; explicit user action only, no shell or raw command/ARexx interpolation; browser/mail client as appropriate, errors and missing opener. Never make opening mandatory for rendering. |
+| Local navigation and images | R4/R5 | Resolve relative URLs via native DOS locks and trusted document base; test path traversal/assigns/links, no implicit network loads. Define authorized document replacement with the consumer and cross-document Back/Forward (location and fragment, failed open preserves old view and history). Bounded picture DataType decoding with alt fallback and recursion prevention; remote images not fetched automatically. |
+| Native robustness and release | R5/R6 | Cancellation/disposal while workers active; multiple independent instances; no global document cache; memory/scroll limits and resource ownership; hosted x86-64 and big-endian m68k test results, package/install and regression checks for existing DataTypes. |
+
+## Independent graphics-port hardening
+
+Do not add speculative upstream patches merely to advance the checklist.
+The accepted [C1a Cairo mutex / C1b Pixman TLS / C1c combined gates](research/0002-cairo-charset-unicode.md#8-graphics-port-hardening-roadmap)
+and [Pixman P0–P5 plan](research/0003-pixman-tls-concurrency.md#5-qualification-plan-c1b-decomposition)
+remain open. Investigate actual AROS Exec synchronization and lifecycle,
+global initialization and per-task caches/error cleanup separately; qualify
+concurrent multi-object use and expunge/reopen under native testing, with
+a serialized baseline before concurrent acceptance. Changes to upstream
+Pixman core are not implied: prefer AROS-local backend/configuration fixes,
+with upstream submission only if the evidence warrants it. Record any
+target on which a gate proves infeasible; restrict the profile instead
+of claiming safe concurrency. Maintain endian-neutral contracts throughout.
+
+## Release boundary
+
+A prototype native descriptor/class may precede the full rich renderer and
+port hardening. Nothing in this checklist marks any native stage accepted.
+Record concrete native commands, versions, logs, images and failures; mark
+each original R gate only when its acceptance conditions are met. Cross-
+document navigation, real clipboard/openers, complete Unicode layout and
+the concurrency qualification are explicitly not shipped in the current
+host implementation.
