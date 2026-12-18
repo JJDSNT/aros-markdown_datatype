@@ -55,4 +55,24 @@ sanitize:
 	$(MAKE) BUILD=$(BUILD)/sanitize MD4C_DIR="$(MD4C_DIR)" CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test
 
 clean:
-	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout"
+	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-hb"
+
+# Optional host OpenType qualification; default build remains dependency-free
+# except for the pinned MD4C sources. Override flags for alternative SDKs.
+HB_CFLAGS ?= $(shell pkg-config --cflags harfbuzz)
+HB_LIBS ?= $(shell pkg-config --libs harfbuzz)
+HB_FONT_LATIN ?= /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+HB_FONT_BOLD ?= /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+HB_FONT_CJK ?= /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+HB_FONT_INDIC ?= /usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf
+HB_FONT_EMOJI ?= /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf
+
+.PHONY: test-hb
+$(BUILD)/amdt_hb.o: src/amdt_hb.c include/amdt_hb.h include/amdt_layout.h include/amdt.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(HB_CFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+
+$(BUILD)/test-hb: tests/test_hb.c $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(HB_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(LDLIBS) -o $@
+
+test-hb: $(BUILD)/test-hb
+	$(BUILD)/test-hb "$(HB_FONT_LATIN)" "$(HB_FONT_BOLD)" "$(HB_FONT_CJK)" "$(HB_FONT_INDIC)" "$(HB_FONT_EMOJI)"

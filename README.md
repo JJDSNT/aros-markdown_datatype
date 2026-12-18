@@ -28,7 +28,7 @@ make test
 make sanitize
 ```
 
-See the [portable core contract, test evidence and remaining gates](docs/portable-core.md). The [headless portable layout checkpoint](docs/portable-layout.md) adds measured-unit reflow, logical geometry and semantic hit testing without reparsing. Real font shaping, native rendering and the DataTypes adapter are still pending. The existing workflow tests both parser and layout.
+See the [portable core contract, test evidence and remaining gates](docs/portable-core.md). The [headless portable layout checkpoint](docs/portable-layout.md) adds measured-unit reflow, logical geometry and semantic hit testing without reparsing. The [optional HarfBuzz/OpenType checkpoint](docs/portable-shaping.md) introduces real-font shaping and conservative measured-span reflow; six host test groups cover Portuguese, ligatures, kerning, Arabic, Indic, CJK and emoji. The default core still does not link HarfBuzz. Full Unicode visual layout, native rendering and the DataTypes adapter remain pending. The workflow tests the core and an independent optional host-shaping job.
 
 ## Planned graphics-port hardening
 

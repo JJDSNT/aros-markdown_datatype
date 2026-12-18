@@ -1,0 +1,215 @@
+#include "amdt_hb.h"
+
+#include <hb.h>
+#include <hb-ot.h>
+
+#include <limits.h>
+#include <stdlib.h>
+
+#define FONT_LIMIT (64u * 1024u * 1024u)
+#define RUN_LIMIT (64u * 1024u)
+#define GLYPH_LIMIT 262144u
+
+struct amdt_hb_font {
+    hb_font_t *font;
+    uint32_t ascent, descent;
+};
+
+/* The semantic model also validates UTF-8. The standalone run API validates
+ * independently because its caller may supply any byte sequence. */
+static int valid_utf8(const unsigned char *p, size_t n)
+{
+    size_t i = 0, j, len;
+    uint32_t c, cp;
+    while (i < n) {
+        c = p[i];
+        if (c < 0x80) { ++i; continue; }
+        if (c >= 0xc2 && c <= 0xdf) { len = 2; cp = c & 31u; }
+        else if (c >= 0xe0 && c <= 0xef) { len = 3; cp = c & 15u; }
+        else if (c >= 0xf0 && c <= 0xf4) { len = 4; cp = c & 7u; }
+        else return 0;
+        if (len > n-i) return 0;
+        for (j=1; j<len; ++j) {
+            c=p[i+j];
+            if ((c&0xc0u)!=0x80u) return 0;
+            cp=(cp<<6)|(c&63u);
+        }
+        if ((len==3 && cp<0x800) || (len==4 && cp<0x10000) ||
+            (cp>=0xd800 && cp<=0xdfff) || cp>0x10ffff) return 0;
+        i+=len;
+    }
+    return 1;
+}
+
+amdt_status amdt_hb_font_create(const void *bytes, size_t length, uint32_t face_index,
+                                uint32_t pixel_size, amdt_hb_font **out)
+{
+    amdt_status status=AMDT_INVALID_ARGUMENT;
+    hb_blob_t *blob=NULL;
+    hb_face_t *face=NULL;
+    hb_font_t *font=NULL;
+    hb_font_extents_t ext;
+    amdt_hb_font *result=NULL;
+    int scale;
+    if (!out) return AMDT_INVALID_ARGUMENT;
+    *out=NULL;
+    if (!bytes || !length || !pixel_size || pixel_size>512) return AMDT_INVALID_ARGUMENT;
+    if (length>FONT_LIMIT || length>UINT_MAX) return AMDT_LIMIT;
+    blob=hb_blob_create((const char *)bytes,(unsigned)length,HB_MEMORY_MODE_DUPLICATE,NULL,NULL);
+    if (hb_blob_get_length(blob)!=length) { status=AMDT_OUT_OF_MEMORY; goto done; }
+    if (face_index>=hb_face_count(blob)) goto done;
+    face=hb_face_create(blob,face_index);
+    if (!hb_face_get_glyph_count(face) || !hb_face_get_upem(face)) goto done;
+    font=hb_font_create(face);
+    if (font==hb_font_get_empty()) { status=AMDT_OUT_OF_MEMORY; goto done; }
+    hb_ot_font_set_funcs(font);
+    scale=(int)(pixel_size*64u);
+    hb_font_set_scale(font,scale,scale);
+    hb_font_set_ppem(font,pixel_size,pixel_size);
+    hb_font_make_immutable(font);
+    if (!hb_font_get_h_extents(font,&ext) || ext.ascender<0 || ext.descender>0 ||
+        ext.descender==INT32_MIN || (!ext.ascender && !ext.descender)) goto done;
+    result=malloc(sizeof(*result));
+    if (!result) { status=AMDT_OUT_OF_MEMORY; goto done; }
+    result->font=font; font=NULL;
+    result->ascent=(uint32_t)ext.ascender; result->descent=(uint32_t)(-ext.descender);
+    *out=result;
+    status=AMDT_OK;
+done:
+    if (font) hb_font_destroy(font);
+    if (face) hb_face_destroy(face);
+    if (blob) hb_blob_destroy(blob);
+    return status;
+}
+
+void amdt_hb_font_free(amdt_hb_font *font)
+{
+    if (!font) return;
+    hb_font_destroy(font->font);
+    free(font);
+}
+
+void amdt_hb_run_free(amdt_hb_run *run)
+{
+    if (!run) return;
+    free(run->glyphs);
+    free(run);
+}
+
+amdt_status amdt_hb_shape(const amdt_hb_font *font, const char *s, size_t n,
+                          amdt_hb_direction direction, amdt_hb_run **out)
+{
+    hb_buffer_t *buf;
+    hb_direction_t dir;
+    hb_glyph_info_t *info;
+    hb_glyph_position_t *pos;
+    amdt_hb_run *run=NULL;
+    amdt_status status=AMDT_INVALID_ARGUMENT;
+    unsigned i,count,positions;
+    if (!out) return AMDT_INVALID_ARGUMENT;
+    *out=NULL;
+    if (!font || (!s && n) || (direction!=AMDT_HB_AUTO && direction!=AMDT_HB_LTR &&
+        direction!=AMDT_HB_RTL)) return AMDT_INVALID_ARGUMENT;
+    if (n>RUN_LIMIT || n>INT_MAX) return AMDT_LIMIT;
+    if (!valid_utf8((const unsigned char *)s,n)) return AMDT_INVALID_UTF8;
+    buf=hb_buffer_create();
+    if (!hb_buffer_allocation_successful(buf)) { status=AMDT_OUT_OF_MEMORY; goto done; }
+    hb_buffer_set_cluster_level(buf,HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES);
+    if (direction!=AMDT_HB_AUTO)
+        hb_buffer_set_direction(buf,direction==AMDT_HB_LTR ? HB_DIRECTION_LTR : HB_DIRECTION_RTL);
+    if (n) hb_buffer_add_utf8(buf,s,(int)n,0,(int)n);
+    /* Avoid the host process's default locale; caller language tailoring is
+     * deliberately not implemented at this checkpoint. */
+    hb_buffer_set_language(buf,hb_language_from_string("und",-1));
+    hb_buffer_guess_segment_properties(buf);
+    dir=hb_buffer_get_direction(buf);
+    if (dir==HB_DIRECTION_INVALID && !n) dir=HB_DIRECTION_LTR;
+    if (dir!=HB_DIRECTION_LTR && dir!=HB_DIRECTION_RTL) goto done;
+    hb_shape(font->font,buf,NULL,0);
+    if (!hb_buffer_allocation_successful(buf)) { status=AMDT_OUT_OF_MEMORY; goto done; }
+    info=hb_buffer_get_glyph_infos(buf,&count);
+    pos=hb_buffer_get_glyph_positions(buf,&positions);
+    if (!hb_buffer_allocation_successful(buf)) { status=AMDT_OUT_OF_MEMORY; goto done; }
+    if (count>GLYPH_LIMIT) { status=AMDT_LIMIT; goto done; }
+    if (count!=positions || (count && (!info || !pos))) goto done;
+    run=calloc(1,sizeof(*run));
+    if (!run) { status=AMDT_OUT_OF_MEMORY; goto done; }
+    if (count) {
+        /* GLYPH_LIMIT bounds this multiplication even on 32-bit targets. */
+        run->glyphs=malloc((size_t)count*sizeof(*run->glyphs));
+        if (!run->glyphs) { status=AMDT_OUT_OF_MEMORY; goto done; }
+    }
+    run->count=count; run->ascent=font->ascent; run->descent=font->descent;
+    run->direction=dir==HB_DIRECTION_RTL ? AMDT_HB_RTL : AMDT_HB_LTR;
+    for (i=0; i<count; ++i) {
+        amdt_hb_glyph *g=&run->glyphs[i];
+        if (info[i].cluster>=n || ((unsigned char)s[info[i].cluster]&0xc0u)==0x80u ||
+            (i && (dir==HB_DIRECTION_LTR ? info[i].cluster<info[i-1].cluster :
+                                            info[i].cluster>info[i-1].cluster))) goto done;
+        g->glyph=info[i].codepoint; g->cluster=info[i].cluster;
+        g->x_advance=pos[i].x_advance; g->y_advance=pos[i].y_advance;
+        g->x_offset=pos[i].x_offset; g->y_offset=pos[i].y_offset;
+        g->flags=hb_glyph_info_get_glyph_flags(&info[i])&HB_GLYPH_FLAG_UNSAFE_TO_BREAK
+               ? AMDT_HB_UNSAFE_BREAK : 0;
+        run->x_advance+=g->x_advance;
+        if (!g->glyph) ++run->missing;
+    }
+    *out=run; run=NULL; status=AMDT_OK;
+done:
+    amdt_hb_run_free(run);
+    hb_buffer_destroy(buf);
+    return status;
+}
+
+/* Conservative single-script LTR layout profile. This is not bidi
+ * itemization: ambiguous directional controls and mixed scripts fail. */
+static int ltr_span(const char *s, size_t n)
+{
+    hb_unicode_funcs_t *unicode=hb_unicode_funcs_get_default();
+    hb_script_t script=HB_SCRIPT_INVALID;
+    size_t i=0;
+    if (!valid_utf8((const unsigned char *)s,n)) return 0;
+    while (i<n) {
+        const unsigned char *p=(const unsigned char *)s+i;
+        uint32_t cp=p[0];
+        unsigned len=1,j;
+        hb_script_t current;
+        if (cp>=0xc0 && cp<0xe0) { len=2; cp&=31u; }
+        else if (cp>=0xe0 && cp<0xf0) { len=3; cp&=15u; }
+        else if (cp>=0xf0) { len=4; cp&=7u; }
+        for (j=1;j<len;++j) cp=(cp<<6)|(p[j]&63u);
+        i+=len;
+        if (cp==0x061c || cp==0x200e || cp==0x200f ||
+            (cp>=0x202a && cp<=0x202e) || (cp>=0x2066 && cp<=0x2069))
+            return 0;
+        current=hb_unicode_script(unicode,cp);
+        if (current==HB_SCRIPT_COMMON || current==HB_SCRIPT_INHERITED) continue;
+        if (current==HB_SCRIPT_UNKNOWN ||
+            hb_script_get_horizontal_direction(current)!=HB_DIRECTION_LTR) return 0;
+        if (script!=HB_SCRIPT_INVALID && script!=current) return 0;
+        script=current;
+    }
+    return 1;
+}
+
+int amdt_hb_measure(void *context, const char *s, size_t n,
+                    amdt_style style, amdt_metrics *m)
+{
+    amdt_hb_measure_context *c=context;
+    const amdt_hb_font *font;
+    amdt_hb_run *run=NULL;
+    int ok=0;
+    size_t i;
+    if (!c || !c->select || !m || !s || !n || n>RUN_LIMIT || !ltr_span(s,n)) return 0;
+    /* Tabs need a tab-stop policy; reject rather than shape .notdef. */
+    for (i=0; i<n; ++i) if (s[i]=='\t' || s[i]=='\r' || s[i]=='\n') return 0;
+    font=c->select(c->context,style);
+    if (amdt_hb_shape(font,s,n,AMDT_HB_AUTO,&run)!=AMDT_OK) return 0;
+    if (run->direction==AMDT_HB_LTR && !run->missing && run->x_advance>=0 &&
+        run->x_advance<=UINT32_MAX) {
+        m->bytes=n; m->advance=(uint32_t)run->x_advance;
+        m->ascent=run->ascent; m->descent=run->descent; ok=1;
+    }
+    amdt_hb_run_free(run);
+    return ok;
+}

@@ -1,0 +1,63 @@
+#ifndef AMDT_HB_H
+#define AMDT_HB_H
+
+/* Optional HarfBuzz/OpenType adapter. The default portable core does not link
+ * HarfBuzz. No HarfBuzz, FreeType, Cairo or OS types are exposed here. */
+#include "amdt_layout.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct amdt_hb_font amdt_hb_font;
+typedef enum { AMDT_HB_AUTO, AMDT_HB_LTR, AMDT_HB_RTL } amdt_hb_direction;
+
+enum { AMDT_HB_UNSAFE_BREAK = 1u };
+
+typedef struct {
+    uint32_t glyph, cluster; /* font-relative glyph ID; UTF-8 byte offset in run */
+    int32_t x_advance, y_advance, x_offset, y_offset; /* 26.6 pixels, Y up */
+    uint32_t flags;
+} amdt_hb_glyph;
+
+typedef struct {
+    amdt_hb_glyph *glyphs; /* owned by run; release with amdt_hb_run_free */
+    uint32_t count, ascent, descent, missing;
+    int64_t x_advance;
+    amdt_hb_direction direction;
+} amdt_hb_run;
+
+/* Font bytes are copied. face_index selects a face in TTC/OTC fonts.
+ * pixel_size is integral; all shaped coordinates use 1/64 pixel units.
+ * Input limited to 64 MiB; size 1..512 pixels. No file I/O or discovery. */
+amdt_status amdt_hb_font_create(const void *bytes, size_t length, uint32_t face_index,
+                                uint32_t pixel_size, amdt_hb_font **out);
+void amdt_hb_font_free(amdt_hb_font *font);
+
+/* Shape a single script/direction span (not a bidi paragraph). AUTO guesses
+ * properties with HarfBuzz. Explicit direction may be useful for neutrals.
+ * Max input 64 KiB, output 262144 glyphs; invalid UTF-8 is rejected.
+ * Result is in HarfBuzz glyph order, with logical UTF-8 cluster offsets.
+ * Glyph ID zero is reported in missing; no automatic fallback.
+ * On failure *out is NULL. Font must remain alive while glyph IDs are used. */
+amdt_status amdt_hb_shape(const amdt_hb_font *font, const char *utf8, size_t length,
+                          amdt_hb_direction direction, amdt_hb_run **out);
+void amdt_hb_run_free(amdt_hb_run *run);
+
+/* Initial real-font layout seam. Caller selects a borrowed font by style.
+ * Shape the ENTIRE supplied span as one indivisible measured unit. Reject
+ * RTL, mixed-script spans, directional controls and missing glyphs rather
+ * than pretending to implement bidi/fallback.
+ * A long span can overflow: do not split shaped runs without reshaping.
+ * Width, ascent and descent options must also be in 1/64 pixel units. */
+typedef struct {
+    void *context;
+    const amdt_hb_font *(*select)(void *context, amdt_style style);
+} amdt_hb_measure_context;
+int amdt_hb_measure(void *context, const char *utf8, size_t available,
+                    amdt_style style, amdt_metrics *metrics);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

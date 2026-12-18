@@ -113,9 +113,11 @@ run-shaped interface for contextual scripts and reshaping at line breaks.
 Do not assume independently measured glyphs are sufficient for Arabic,
 Indic writing or emoji.
 
-Next: qualify a real host font/shaping provider with Latin, CJK, combining
-characters, Arabic and emoji fixtures; determine how to retain positioned
-glyph runs and represent source/display ranges and selection. Then extend
+The [optional real-font shaping checkpoint](portable-shaping.md) now qualifies
+HarfBuzz with Latin, CJK, combining characters, Arabic, Indic and emoji fixtures
+and an intentionally restricted LTR measurement adapter. Next: preserve
+positioned glyph runs, itemize/reflow complex scripts and represent
+source/display ranges and selection. Then extend
 table/marker geometry and implement clipping/drawing. Native R1/R2, Cairo
 mutexes and Pixman TLS (C1a–C1c), x86-64 and big-endian m68k qualification
 remain explicitly open. No AROS binary was produced.

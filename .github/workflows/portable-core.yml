@@ -36,3 +36,22 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: halt_on_error=1
         run: make sanitize
+
+  host-shaping:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host HarfBuzz headers and test fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libharfbuzz-dev fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
+      - name: Fetch exact MD4C dependency
+        run: make deps
+      - name: Test OpenType shaping and real-font layout
+        run: make test-hb
+      - name: Sanitize optional adapter
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-hb
