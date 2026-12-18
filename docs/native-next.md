@@ -31,9 +31,15 @@ remains independent of Sapience, Bellatrix and other application projects.
   list groups, full-scope optional grapheme/line opportunities and
   cross-style grapheme selection API; 703/703 corpus input differentials
   (968 scopes). Existing visual layout stays unchanged.
+- [x] [Portable bidi provider and byte mapping](portable-bidi.md):
+  optional SheenBidi 2.7 (Unicode 15.1), 91,707/91,707 character corpus
+  cases, independent paragraph/line results; native qualification and
+  renderer integration not accepted.
+- [ ] Complete class-based BidiTest, allocation-failure, memory/time
+  and native compiler/provider qualification for bidi.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
   itemization/line-breaking (full line-break corpus, language/punctuation
-  tailoring, bidi/UAX #9, cross-style grapheme/caret policy), font
+  tailoring, directed shaping with resolved bidi runs, cross-style grapheme/caret policy), font
   discovery/style matching and emoji/color fallback. Restricted mixed LTR
   spans now work in the optional profile; other mixed/RTL spans remain
   explicitly unsupported. Compare native charset.library and

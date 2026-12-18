@@ -141,10 +141,11 @@ make BUILD=build/unicode UNICODE_BREAKS=1 test-unicode test-itemize test-cairo
 
 ## Next implementation gates
 
-1. Qualify a complete UAX #9 provider (including native availability,
-   Unicode/UCD version, license, memory and endian constraints); use
-   these display scopes and map resolved levels back to byte ranges.
-   Explicitly decide structural hard-break handling in bidi paragraphs.
+1. [Portable UAX #9 provider and byte mapping](portable-bidi.md) now
+   implemented and passes all 91,707 character cases. Structural hard
+   breaks split bidi paragraphs; complete class-based corpus, allocation
+   failures, native memory/endian and production provider choice remain
+   pending.
 2. Integrate whole-scope line opportunities into font/style-aware
    itemization and reflow, preserving inline code and contextual shaping.
    Define a cross-style grapheme rendering policy before exposing visual

@@ -90,7 +90,7 @@ test-conformance: check-conformance-deps $(BUILD)/amdt-dump $(BUILD)/md4c-refere
 	$(PYTHON) tests/test_conformance.py $(BUILD)/amdt-dump --spec-dir "$(SPEC_DIR)" --reference $(BUILD)/md4c-reference --display $(BUILD)/test-display --report $(BUILD)/conformance.json
 
 clean:
-	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-display" "$(BUILD)/test-display-unicode" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
+	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-display" "$(BUILD)/test-display-unicode" "$(BUILD)/test-bidi" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
 
 # Optional host OpenType qualification; default build remains dependency-free
 # except for the pinned MD4C sources. Override flags for alternative SDKs.
@@ -191,3 +191,27 @@ $(CAIRO_TEST): tests/test_cairo.c include/amdt_viewer.h $(BUILD)/amdt_viewer.o t
 
 test-cairo: $(CAIRO_TEST)
 	$(CAIRO_TEST) "$(CAIRO_FONT_DIR)" "$(HB_FONT_CJK)" "$(HB_FONT_INDIC)"
+
+# Optional pinned Unicode bidi provider. No dependency in the default core.
+SHEENBIDI_DIR ?= build/deps/sheenbidi
+BIDI_INPUTS = $(wildcard $(SHEENBIDI_DIR)/Headers/*.h $(SHEENBIDI_DIR)/Source/*.h $(SHEENBIDI_DIR)/Source/*.c)
+BIDI_OBJS = $(BUILD)/amdt_bidi.o $(BUILD)/sheenbidi.o
+
+.PHONY: bidi-deps check-bidi-deps test-bidi
+bidi-deps:
+	$(PYTHON) tools/fetch_sheenbidi.py --dir "$(SHEENBIDI_DIR)"
+
+check-bidi-deps:
+	$(PYTHON) tools/fetch_sheenbidi.py --check --dir "$(SHEENBIDI_DIR)"
+
+$(BUILD)/sheenbidi.o: $(SHEENBIDI_DIR)/Source/SheenBidi.c $(BIDI_INPUTS) | $(BUILD) check-bidi-deps
+	$(CC) $(CPPFLAGS) -I$(SHEENBIDI_DIR)/Headers -DSB_CONFIG_UNITY $(CFLAGS) $(DEP_WARN) -c $< -o $@
+
+$(BUILD)/amdt_bidi.o: src/amdt_bidi.c include/amdt_bidi.h include/amdt_display.h $(BIDI_INPUTS) | $(BUILD) check-bidi-deps
+	$(CC) $(CPPFLAGS) -I$(SHEENBIDI_DIR)/Headers $(CFLAGS) $(CORE_WARN) -c $< -o $@
+
+$(BUILD)/test-bidi: tests/test_bidi.c $(BIDI_OBJS) $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BIDI_OBJS) $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
+
+test-bidi: $(BUILD)/test-bidi
+	$(BUILD)/test-bidi "$(SHEENBIDI_DIR)/Tools/Unicode/BidiCharacterTest.txt"
