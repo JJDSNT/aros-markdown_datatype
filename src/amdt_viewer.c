@@ -72,6 +72,7 @@ amdt_status amdt_viewer_create(const amdt_document *doc,const amdt_cairo_fonts *
     if(!v) return AMDT_OUT_OF_MEMORY;
     status=amdt_cairo_page_build(doc,fonts,width,&v->page);
     if(status!=AMDT_OK) { free(v); return status; }
+    (void)amdt_cairo_page_prepare_viewport(v->page);
     v->doc=doc; v->fonts=*fonts; v->width=width; v->height=height; v->count=1;
     v->history[0].anchor=0;
     limits(v); *out=v; return AMDT_OK;
@@ -112,6 +113,7 @@ amdt_status amdt_viewer_resize(amdt_viewer *v,uint32_t width,uint32_t height)
     if(width!=v->width) {
         status=amdt_cairo_page_build(v->doc,&v->fonts,width,&page);
         if(status!=AMDT_OK) return status;
+        (void)amdt_cairo_page_prepare_viewport(page);
         amdt_cairo_page_free(v->page); v->page=page;
     }
     amdt_viewer_cancel(v);

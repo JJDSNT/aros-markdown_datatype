@@ -139,3 +139,7 @@ C1b or C1c, nor establish native x86-64 or big-endian m68k compatibility.
 The [navigation checkpoint](portable-navigation.md) adds real copy-icon
 rendering, exact link/button hits and anchor scroll resolution. Native
 input, clipboard and external opener dispatch remain unqualified.
+
+The [viewport and Unicode checkpoint](portable-viewport-unicode.md) adds
+optional recorded-ink vertical culling and explicit whole-span font fallback.
+The original full-draw reference and native qualification remain available.

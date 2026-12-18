@@ -14,12 +14,18 @@ remains independent of Sapience, Bellatrix and other application projects.
 - [x] [Portable viewer controller](portable-viewer.md): per-document
   viewport, pointer gesture cancellation/selection, clamped scroll,
   reflow and bounded internal back/forward history.
+- [x] [Viewport and Unicode checkpoint](portable-viewport-unicode.md):
+  per-page vertical ink index (reference/fallback retained) and ordered
+  explicit font fallback for whole single-script LTR spans; exact host
+  pixel comparisons, byte selection and traversal evidence.
 - [ ] Improve source/display mapping, Unicode grapheme and line-breaking
-  policy, paragraph itemization, bidi and glyph fallback; current Cairo
-  proof is restricted LTR and fails unsupported profiles explicitly.
-- [ ] Optimize interactive rendering using measured memory/pixel tests
-  (avoid scanning/reshaping every line on each scroll), preserve selection
-  and history across layout updates. Add scroll-on-drag and keyboard
+  policy, paragraph itemization, bidi, font discovery/style matching and
+  emoji/color fallback; mixed/RTL spans remain explicitly unsupported.
+- [ ] Optimize remaining interactive costs (visible shaped-run cache
+  with measured per-instance budget, table-box and hit-test traversal,
+  layout cancellation/latency), retain selection/history. Extend native
+  differential pixel tests and memory benchmarks before enabling the ink
+  index on each target. Add scroll-on-drag and keyboard
   selection/Select All, focus order, navigation/search refinements based
   on the consumer contract. Distinguish raw Markdown export from plain
   displayed text and expose only methods supported by the native class.

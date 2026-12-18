@@ -96,3 +96,8 @@ restriction, CI keeps them enabled). The demo fixture is 620x1293,
 These are serialized host proofs;
 neither native event delivery, clipboard, safe file opening nor rich
 renderer concurrency is accepted.
+
+The [viewport and Unicode checkpoint](portable-viewport-unicode.md) adds
+per-page vertical indexing during viewer preparation/reflow, with full
+reference fallback, and explicit optional fallback faces. Earlier group
+counts and demo hashes above are historical.

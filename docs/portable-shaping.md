@@ -139,3 +139,8 @@ validates real viewport pixels and generates a host PNG. Next: retain shaped
 runs, segment/break mixed-script text and qualify the native font/Unicode
 services, Cairo mutex and Pixman TLS changes on hosted x86-64 and big-endian
 m68k.
+
+The [viewport and Unicode checkpoint](portable-viewport-unicode.md) adds
+explicit ordered fallback faces for whole single-script LTR spans.
+Full itemization, automatic font discovery, Unicode line breaks and bidi
+remain open.

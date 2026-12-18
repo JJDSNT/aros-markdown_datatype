@@ -168,7 +168,7 @@ static int ltr_span(const char *s, size_t n)
     hb_unicode_funcs_t *unicode=hb_unicode_funcs_get_default();
     hb_script_t script=HB_SCRIPT_INVALID;
     size_t i=0;
-    if (!valid_utf8((const unsigned char *)s,n)) return 0;
+    /* Caller has validated UTF-8 before script inspection. */
     while (i<n) {
         const unsigned char *p=(const unsigned char *)s+i;
         uint32_t cp=p[0];
@@ -192,21 +192,34 @@ static int ltr_span(const char *s, size_t n)
     return 1;
 }
 
+amdt_status amdt_hb_shape_ltr_span(const amdt_hb_font *font,const char *s,size_t n,amdt_hb_run **out)
+{
+    amdt_status status;
+    size_t i;
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    *out=NULL;
+    if(!font || !s || !n) return AMDT_INVALID_ARGUMENT;
+    if(n>RUN_LIMIT) return AMDT_LIMIT;
+    if(!valid_utf8((const unsigned char *)s,n)) return AMDT_INVALID_UTF8;
+    if(!ltr_span(s,n)) return AMDT_RENDER_ERROR;
+    for(i=0;i<n;++i) if(s[i]=='\t' || s[i]=='\r' || s[i]=='\n') return AMDT_RENDER_ERROR;
+    status=amdt_hb_shape(font,s,n,AMDT_HB_AUTO,out);
+    if(status!=AMDT_OK) return status;
+    if((*out)->direction!=AMDT_HB_LTR || (*out)->x_advance<0 || (*out)->x_advance>UINT32_MAX) {
+        amdt_hb_run_free(*out); *out=NULL; return AMDT_RENDER_ERROR;
+    }
+    return AMDT_OK;
+}
+
 int amdt_hb_measure(void *context, const char *s, size_t n,
                     amdt_style style, amdt_metrics *m)
 {
     amdt_hb_measure_context *c=context;
-    const amdt_hb_font *font;
     amdt_hb_run *run=NULL;
     int ok=0;
-    size_t i;
-    if (!c || !c->select || !m || !s || !n || n>RUN_LIMIT || !ltr_span(s,n)) return 0;
-    /* Tabs need a tab-stop policy; reject rather than shape .notdef. */
-    for (i=0; i<n; ++i) if (s[i]=='\t' || s[i]=='\r' || s[i]=='\n') return 0;
-    font=c->select(c->context,style);
-    if (amdt_hb_shape(font,s,n,AMDT_HB_AUTO,&run)!=AMDT_OK) return 0;
-    if (run->direction==AMDT_HB_LTR && !run->missing && run->x_advance>=0 &&
-        run->x_advance<=UINT32_MAX) {
+    if(!c || !c->select || !m) return 0;
+    if(amdt_hb_shape_ltr_span(c->select(c->context,style),s,n,&run)!=AMDT_OK) return 0;
+    if(!run->missing) {
         m->bytes=n; m->advance=(uint32_t)run->x_advance;
         m->ascent=run->ascent; m->descent=run->descent; ok=1;
     }

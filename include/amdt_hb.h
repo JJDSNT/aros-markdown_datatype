@@ -44,6 +44,13 @@ amdt_status amdt_hb_shape(const amdt_hb_font *font, const char *utf8, size_t len
                           amdt_hb_direction direction, amdt_hb_run **out);
 void amdt_hb_run_free(amdt_hb_run *run);
 
+/* Shape the conservative measured LTR profile: one script, no directional
+ * controls, tabs or line breaks. Missing glyphs are reported, not hidden,
+ * so a font-portfolio caller can retry the entire span on another face.
+ * On success advance fits uint32_t, otherwise *out=NULL. */
+amdt_status amdt_hb_shape_ltr_span(const amdt_hb_font *font,const char *utf8,
+                                  size_t length,amdt_hb_run **out);
+
 /* Initial real-font layout seam. Caller selects a borrowed font by style.
  * Shape the ENTIRE supplied span as one indivisible measured unit. Reject
  * RTL, mixed-script spans, directional controls and missing glyphs rather

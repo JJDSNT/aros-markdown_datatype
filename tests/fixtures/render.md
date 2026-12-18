@@ -29,7 +29,7 @@ Um documento nativo, sem navegador. **Texto em negrito**, *itálico* e ~~riscado
 | Layout portátil | Host OK | 19 |
 | Seleção, cópia e navegação | Host OK | 8 |
 | Composição de glifos | Host OK | 6 |
-| Renderização Cairo e controlador | Host OK | 14 |
+| Renderização Cairo e controlador | Host OK | 16 |
 | Integração AROS | **Pendente** | — |
 
 | Recurso | Descrição |
@@ -65,7 +65,7 @@ console.log(mensagem); // Exibir mensagem
 ~~~
 
 ~~~json
-{"status": true, "testes": 67}
+{"status": true, "testes": 69}
 ~~~
 
 [Voltar ao início](#)

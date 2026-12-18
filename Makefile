@@ -127,4 +127,4 @@ $(BUILD)/test-cairo: tests/test_cairo.c include/amdt_viewer.h $(BUILD)/amdt_view
 	$(CC) $(CPPFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_viewer.o $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
 
 test-cairo: $(BUILD)/test-cairo
-	$(BUILD)/test-cairo "$(CAIRO_FONT_DIR)"
+	$(BUILD)/test-cairo "$(CAIRO_FONT_DIR)" "$(HB_FONT_CJK)" "$(HB_FONT_INDIC)"

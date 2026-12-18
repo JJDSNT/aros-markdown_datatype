@@ -16,6 +16,11 @@
 #define FONT_LIMIT (64u * 1024u * 1024u)
 #define RENDER_FRAGMENT_LIMIT 100000u
 #define RENDER_LINE_LIMIT 100000u
+#define INK_INDEX_MIN_LINES 32u
+#define INK_INDEX_COORD_LIMIT (1u<<20)
+#define INK_GUARD 4
+
+typedef struct { int32_t top,bottom,prefix_bottom,suffix_top; } ink_extent;
 
 typedef struct {
     FT_Library library;
@@ -34,6 +39,7 @@ struct amdt_cairo_page {
     amdt_cairo_fonts fonts;
     amdt_layout *layout;
     unsigned char **syntax; /* immutable per-code-leaf byte classes */
+    ink_extent *ink; /* best-effort page-local vertical index */
     uint32_t width, padding;
 };
 
@@ -126,10 +132,36 @@ static const amdt_cairo_font *select_font(const amdt_cairo_fonts *fonts, amdt_st
     return fonts->regular;
 }
 
-static const amdt_hb_font *select_hb(void *p, amdt_style s)
+/* The same deterministic whole-span selection serves layout, drawing and
+ * carets. Retry only a missing glyph, never unsupported direction/script,
+ * OOM or invalid input. A fallback has its own exact face and metrics. */
+static amdt_status shape_span(const amdt_cairo_fonts *fonts,amdt_style style,
+                              const char *s,size_t n,const amdt_cairo_font **selected,
+                              amdt_hb_run **run)
 {
-    const amdt_cairo_font *f=select_font(p,s);
-    return f?f->hb:NULL;
+    const amdt_cairo_font *primary=select_font(fonts,style);
+    uint32_t i;
+    *selected=NULL; *run=NULL;
+    if(!primary) return AMDT_INVALID_ARGUMENT;
+    for(i=0;i<=AMDT_CAIRO_FALLBACK_LIMIT;++i) {
+        const amdt_cairo_font *font=i?fonts->fallbacks[i-1]:primary;
+        amdt_status status;
+        if(!font || (i && font==primary)) continue;
+        status=amdt_hb_shape_ltr_span(font->hb,s,n,run);
+        if(status!=AMDT_OK) return status;
+        if(!(*run)->missing) { *selected=font; return AMDT_OK; }
+        amdt_hb_run_free(*run); *run=NULL;
+    }
+    return AMDT_RENDER_ERROR;
+}
+static int measure_span(void *context,const char *s,size_t n,amdt_style style,amdt_metrics *m)
+{
+    const amdt_cairo_font *font=NULL;
+    amdt_hb_run *run=NULL;
+    if(shape_span(context,style,s,n,&font,&run)!=AMDT_OK) return 0;
+    m->bytes=n; m->advance=(uint32_t)run->x_advance;
+    m->ascent=run->ascent; m->descent=run->descent;
+    amdt_hb_run_free(run); return 1;
 }
 
 /* One linear lexical pass per recognized code leaf. MD4C/model coalesces
@@ -170,7 +202,6 @@ amdt_status amdt_cairo_page_build(const amdt_document *doc,const amdt_cairo_font
 {
     amdt_cairo_page *page;
     amdt_layout_options options;
-    amdt_hb_measure_context mc;
     amdt_hb_run *base=NULL;
     amdt_status status;
     if (!out) return AMDT_INVALID_ARGUMENT;
@@ -183,14 +214,13 @@ amdt_status amdt_cairo_page_build(const amdt_document *doc,const amdt_cairo_font
     if (!page) { amdt_hb_run_free(base); return AMDT_OUT_OF_MEMORY; }
     page->doc=doc; page->fonts=*fonts;
     page->padding=width/4<12?width/4:12; page->width=width-2*page->padding;
-    mc.context=&page->fonts; mc.select=select_hb;
     amdt_layout_options_init(&options);
     options.width=page->width*64u; options.indent=28u*64u; options.block_gap=7u*64u;
     options.min_ascent=base->ascent; options.min_descent=base->descent;
     options.max_fragments=RENDER_FRAGMENT_LIMIT; options.max_lines=RENDER_LINE_LIMIT;
     options.table_padding=6u*64u;
     options.code_header_height=28u*64u; options.code_action_width=34u*64u;
-    options.measure=amdt_hb_measure; options.measure_context=&mc;
+    options.measure=measure_span; options.measure_context=&page->fonts;
     amdt_hb_run_free(base);
     status=amdt_layout_build(doc,&options,&page->layout);
     if (status!=AMDT_OK) { amdt_cairo_page_free(page); return status; }
@@ -208,6 +238,7 @@ void amdt_cairo_page_free(amdt_cairo_page *page)
         for(i=0;i<amdt_node_count(page->doc);++i) free(page->syntax[i]);
         free(page->syntax);
     }
+    free(page->ink);
     amdt_layout_free(page->layout);
     free(page);
 }
@@ -295,13 +326,13 @@ static amdt_status shape_fragment(const amdt_cairo_page *page,const amdt_fragmen
                                    const amdt_cairo_font **selected,amdt_hb_run **run)
 {
     const amdt_node *node=amdt_get_node(page->doc,f->node);
-    const amdt_cairo_font *font=select_font(&page->fonts,f->style);
+    const amdt_cairo_font *font=NULL;
     amdt_view v;
     const char *s;
     size_t n;
     amdt_status status;
     *run=NULL;
-    if (!node || !font) return AMDT_INVALID_ARGUMENT;
+    if (!node) return AMDT_INVALID_ARGUMENT;
     v=amdt_string(page->doc,node->text);
     if (f->flags&AMDT_FRAGMENT_TAB) {
         if (!v.data || f->offset>=v.length || f->length!=1 || v.data[f->offset]!='\t')
@@ -313,7 +344,7 @@ static amdt_status shape_fragment(const amdt_cairo_page *page,const amdt_fragmen
             return AMDT_INVALID_ARGUMENT;
         s=v.data+f->offset; n=f->length;
     }
-    status=amdt_hb_shape(font->hb,s,n,AMDT_HB_AUTO,run);
+    status=shape_span(&page->fonts,f->style,s,n,&font,run);
     if (status!=AMDT_OK) return status;
     if ((*run)->direction!=AMDT_HB_LTR || (*run)->missing ||
         ((f->flags&AMDT_FRAGMENT_TAB)?
@@ -536,21 +567,146 @@ static amdt_status draw_line(cairo_t *cr,const amdt_cairo_page *page,const amdt_
     return cstatus(cairo_status(cr));
 }
 
-amdt_status amdt_cairo_render_ex(const amdt_cairo_page *page,uint32_t width,uint32_t height,
-                                uint32_t scroll_x,uint32_t scroll_y,
-                                const amdt_cairo_render_options *render_options,amdt_cairo_bitmap **out)
+static void configure_font_options(cairo_font_options_t *options)
+{
+    cairo_font_options_set_hint_style(options,CAIRO_HINT_STYLE_NONE);
+    cairo_font_options_set_hint_metrics(options,CAIRO_HINT_METRICS_OFF);
+    cairo_font_options_set_antialias(options,CAIRO_ANTIALIAS_GRAY);
+}
+
+/* Record the real drawing operations once, with the same font options and
+ * integer translation phase as a viewport. Discard recordings immediately.
+ * Extents include markers, glyph overhang, headers and decorations. Union
+ * the layout line box to cover selection even when the base ink is empty.
+ * Guard against rounding/AA differences and skip index use for extreme
+ * geometry or any backend/measurement failure. Never substitute an
+ * approximate glyph advance box for unknown ink. */
+int amdt_cairo_page_prepare_viewport(amdt_cairo_page *page)
+{
+#if defined(CAIRO_HAS_RECORDING_SURFACE) && CAIRO_HAS_RECORDING_SURFACE && !defined(AMDT_DISABLE_INK_INDEX)
+    ink_extent *ink=NULL;
+    cairo_font_options_t *opts=NULL;
+    uint32_t i,count;
+    int ok=0;
+    if(!page) return 0;
+    if(page->ink) return 1;
+    count=amdt_layout_line_count(page->layout);
+    if(count<INK_INDEX_MIN_LINES || count>RENDER_LINE_LIMIT ||
+       amdt_cairo_page_width(page)>INK_INDEX_COORD_LIMIT ||
+       amdt_cairo_page_height(page)>INK_INDEX_COORD_LIMIT) return 0;
+    ink=calloc(count,sizeof(*ink));
+    if(!ink) return 0;
+    opts=cairo_font_options_create();
+    if(cairo_font_options_status(opts)!=CAIRO_STATUS_SUCCESS) goto done;
+    configure_font_options(opts);
+    for(i=0;i<count;++i) {
+        const amdt_line *line=amdt_layout_line(page->layout,i);
+        cairo_surface_t *surface=cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA,NULL);
+        cairo_t *cr=NULL;
+        double x=0,y=0,w=0,h=0,top,bottom;
+        uint32_t origin=line->y/64u;
+        amdt_status status=cstatus(cairo_surface_status(surface));
+        if(status==AMDT_OK) {
+            cr=cairo_create(surface);
+            status=cstatus(cairo_status(cr));
+        }
+        if(status==AMDT_OK) {
+            cairo_set_font_options(cr,opts);
+            cairo_translate(cr,0,-(double)origin);
+            status=draw_line(cr,page,line,NULL);
+        }
+        if(cr) cairo_destroy(cr);
+        if(status==AMDT_OK) {
+            cairo_recording_surface_ink_extents(surface,&x,&y,&w,&h);
+            status=cstatus(cairo_surface_status(surface));
+        }
+        cairo_surface_destroy(surface);
+        /* The comparisons also reject NaN and infinity before conversion.
+         * A margin of four pixels covers rasterization/rounding edges. */
+        if(status!=AMDT_OK || !(y>=-(double)INK_INDEX_COORD_LIMIT &&
+           y<=(double)INK_INDEX_COORD_LIMIT && h>=0 &&
+           h<=2.0*INK_INDEX_COORD_LIMIT && x>=-(double)INK_INDEX_COORD_LIMIT &&
+           x<=(double)INK_INDEX_COORD_LIMIT && w>=0 && w<=2.0*INK_INDEX_COORD_LIMIT)) goto done;
+        top=px(line->y); bottom=px((uint64_t)line->y+line->ascent+line->descent);
+        if(h>0 && w>0) {
+            if(y+origin<top) top=y+origin;
+            if(y+origin+h>bottom) bottom=y+origin+h;
+        }
+        ink[i].top=(int32_t)top-INK_GUARD-1;
+        ink[i].bottom=(int32_t)bottom+INK_GUARD+1;
+        ink[i].prefix_bottom=i && ink[i-1].prefix_bottom>ink[i].bottom?
+                             ink[i-1].prefix_bottom:ink[i].bottom;
+    }
+    for(i=count;i-->0;) {
+        ink[i].suffix_top=i+1<count && ink[i+1].suffix_top<ink[i].top?
+                          ink[i+1].suffix_top:ink[i].top;
+    }
+    page->ink=ink; ink=NULL; ok=1;
+done:
+    if(opts) cairo_font_options_destroy(opts);
+    free(ink);
+    return ok;
+#else
+    (void)page;
+    return 0;
+#endif
+}
+
+/* Prefix maxima / suffix minima are monotone even for overlapping or
+ * out-of-order ink bounds. Limit traversal to a contiguous range, then
+ * filter individual extents, preserving original painter order. */
+static uint32_t ink_begin(const ink_extent *ink,uint32_t count,int64_t y)
+{
+    uint32_t lo=0,hi=count;
+    while(lo<hi) {
+        uint32_t mid=lo+(hi-lo)/2;
+        if(ink[mid].prefix_bottom<=y) lo=mid+1; else hi=mid;
+    }
+    return lo;
+}
+static uint32_t ink_end(const ink_extent *ink,uint32_t count,int64_t y)
+{
+    uint32_t lo=0,hi=count;
+    while(lo<hi) {
+        uint32_t mid=lo+(hi-lo)/2;
+        if(ink[mid].suffix_top<y) lo=mid+1; else hi=mid;
+    }
+    return lo;
+}
+
+amdt_status amdt_cairo_render_profiled(const amdt_cairo_page *page,uint32_t width,uint32_t height,
+                                      uint32_t scroll_x,uint32_t scroll_y,
+                                      const amdt_cairo_render_options *render_options,int reference,
+                                      amdt_cairo_render_stats *stats,amdt_cairo_bitmap **out)
 {
     amdt_cairo_bitmap *b=NULL;
     cairo_t *cr=NULL;
     cairo_font_options_t *options=NULL;
     amdt_status status;
-    uint32_t i;
+    uint32_t i,begin=0,end;
+    int indexed;
+    int64_t top,bottom;
+    amdt_cairo_render_stats local;
+    if(!stats) stats=&local;
+    memset(stats,0,sizeof(*stats));
     if (!out) return AMDT_INVALID_ARGUMENT;
     *out=NULL;
     if (!page || !width || !height || (render_options && render_options->selection &&
         !amdt_selection_valid(page->doc,render_options->selection))) return AMDT_INVALID_ARGUMENT;
     if (width>IMAGE_LIMIT || height>IMAGE_LIMIT ||
         scroll_x>0x3fffffffu/64u || scroll_y>0x3fffffffu/64u) return AMDT_LIMIT;
+    stats->lines_total=amdt_layout_line_count(page->layout);
+    stats->fragments_total=amdt_layout_fragment_count(page->layout);
+    stats->cells_total=amdt_layout_cell_count(page->layout);
+    indexed=page->ink && !reference;
+    stats->indexed=indexed;
+    top=(int64_t)scroll_y-page->padding;
+    bottom=top+height;
+    end=stats->lines_total;
+    if(indexed) {
+        begin=ink_begin(page->ink,end,top);
+        end=ink_end(page->ink,end,bottom);
+    }
     b=calloc(1,sizeof(*b));
     if (!b) return AMDT_OUT_OF_MEMORY;
     b->width=width; b->height=height;
@@ -563,9 +719,7 @@ amdt_status amdt_cairo_render_ex(const amdt_cairo_page *page,uint32_t width,uint
     options=cairo_font_options_create();
     status=cstatus(cairo_font_options_status(options));
     if (status!=AMDT_OK) goto done;
-    cairo_font_options_set_hint_style(options,CAIRO_HINT_STYLE_NONE);
-    cairo_font_options_set_hint_metrics(options,CAIRO_HINT_METRICS_OFF);
-    cairo_font_options_set_antialias(options,CAIRO_ANTIALIAS_GRAY);
+    configure_font_options(options);
     cairo_set_font_options(cr,options);
     cairo_set_source_rgb(cr,1,1,1);
     cairo_paint(cr);
@@ -577,6 +731,8 @@ amdt_status amdt_cairo_render_ex(const amdt_cairo_page *page,uint32_t width,uint
     for (i=0;i<amdt_layout_cell_count(page->layout);++i) {
         const amdt_cell_box *box=amdt_layout_cell(page->layout,i);
         double x=px(box->x),y=px(box->y),w=px(box->width),h=px(box->height);
+        if(indexed && (y+h+INK_GUARD<=top || y-INK_GUARD>=bottom)) continue;
+        ++stats->cells_drawn;
         if (box->flags&AMDT_CELL_HEADER) cairo_set_source_rgb(cr,0.90,0.93,0.96);
         else cairo_set_source_rgb(cr,0.99,0.99,0.99);
         cairo_rectangle(cr,x,y,w,h); cairo_fill(cr);
@@ -587,10 +743,14 @@ amdt_status amdt_cairo_render_ex(const amdt_cairo_page *page,uint32_t width,uint
             cairo_rectangle(cr,x+0.5,y+0.5,w-1,h-1); cairo_stroke(cr);
         }
     }
-    /* Draw all bounded lines under the viewport clip. Avoid culling by
-     * advance boxes: ink may extend beyond those boxes. Tile/cull later. */
-    for (i=0;i<amdt_layout_line_count(page->layout);++i) {
-        const amdt_line *line=amdt_layout_line(page->layout,i);
+    /* Reference path draws every line. Indexed path only excludes lines
+     * whose conservative recorded ink and selection box miss the viewport. */
+    for (i=begin;i<end;++i) {
+        const amdt_line *line;
+        ++stats->lines_examined;
+        if(indexed && (page->ink[i].bottom<=top || page->ink[i].top>=bottom)) continue;
+        line=amdt_layout_line(page->layout,i);
+        ++stats->lines_drawn; stats->fragments_drawn+=line->fragment_count;
         status=draw_line(cr,page,line,render_options);
         if (status!=AMDT_OK) goto done;
     }
@@ -604,6 +764,11 @@ done:
     amdt_cairo_bitmap_free(b);
     return status;
 }
+
+amdt_status amdt_cairo_render_ex(const amdt_cairo_page *page,uint32_t width,uint32_t height,
+                                uint32_t scroll_x,uint32_t scroll_y,
+                                const amdt_cairo_render_options *options,amdt_cairo_bitmap **out)
+{ return amdt_cairo_render_profiled(page,width,height,scroll_x,scroll_y,options,0,NULL,out); }
 
 amdt_status amdt_cairo_render(const amdt_cairo_page *page,uint32_t width,uint32_t height,
                              uint32_t scroll_x,uint32_t scroll_y,amdt_cairo_bitmap **out)

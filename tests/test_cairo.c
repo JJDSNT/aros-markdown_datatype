@@ -1,12 +1,13 @@
 #include "../tools/host_fonts.h"
 #include "amdt_viewer.h"
 #include <cairo.h>
+#include <time.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while (0)
 #define RUN(f) do { f(); puts("PASS " #f); ++groups; } while (0)
 
 static host_fonts fonts;
-static const char *font_dir;
+static const char *font_dir,*cjk_path,*indic_path;
 
 static amdt_document *parse(const char *s)
 {
@@ -555,6 +556,215 @@ static void viewer_history_bounds_and_overflow(void)
     amdt_viewer_free(v); amdt_free(d);
 }
 
+
+static void indexed_compare(const amdt_cairo_page *p,uint32_t w,uint32_t h,uint32_t x,uint32_t y,
+                            const amdt_cairo_render_options *options,amdt_cairo_render_stats *indexed,
+                            amdt_cairo_render_stats *reference)
+{
+    amdt_cairo_bitmap *a=NULL,*b=NULL;
+    size_t sa,sb;
+    const unsigned char *da,*db;
+    CHECK(amdt_cairo_render_profiled(p,w,h,x,y,options,0,indexed,&a)==AMDT_OK);
+    CHECK(amdt_cairo_render_profiled(p,w,h,x,y,options,1,reference,&b)==AMDT_OK);
+    da=amdt_cairo_bitmap_data(a,&sa); db=amdt_cairo_bitmap_data(b,&sb);
+    CHECK(sa==sb && !memcmp(da,db,sa*h));
+    CHECK(!reference->indexed && reference->lines_drawn==reference->lines_total &&
+          reference->lines_examined==reference->lines_total &&
+          reference->fragments_drawn==reference->fragments_total &&
+          reference->cells_drawn==reference->cells_total);
+    amdt_cairo_bitmap_free(a); amdt_cairo_bitmap_free(b);
+}
+static void indexed_viewport_equivalence(void)
+{
+    static const char chunk[]="## seção — á́́́\n\n"
+        "> Uma citação *itálica* e **AV** com [link](#). ~~riscado~~.\n\n"
+        "- [x] ação office coração\n- item seguinte\n\n"
+        "| Nome | Informação |\n| --- | --- |\n| á́́ | [guia](doc.md) |\n\n"
+        "~~~c\nint x = 1234567890; /* comentário */\n"
+        "01234567890123456789012345678901234567890123456789\n~~~\n\n---\n\n";
+    unsigned k,tests=0;
+    const unsigned count=128;
+    char *md=malloc(count*(sizeof(chunk)-1)+1);
+    amdt_document *d,*empty=parse("á");
+    amdt_cairo_page *p,*small=page(empty,400),*narrow;
+    amdt_cairo_render_stats indexed,reference,typical;
+    amdt_selection range;
+    amdt_caret start={AMDT_NONE,0},finish={AMDT_NONE,0};
+    amdt_cairo_render_options opt={&range,1};
+    uint32_t h,i,table_y=0,code_y=0,accent_y=0;
+    const amdt_layout *layout;
+    clock_t a,b,prep;
+    CHECK(md && !amdt_cairo_page_prepare_viewport(NULL));
+    CHECK(!amdt_cairo_page_prepare_viewport(small));
+    indexed_compare(small,400,50,0,0,NULL,&indexed,&reference);
+    CHECK(!indexed.indexed);
+    for(k=0;k<count;++k) memcpy(md+k*(sizeof(chunk)-1),chunk,sizeof(chunk)-1);
+    md[count*(sizeof(chunk)-1)]=0;
+    d=parse(md); free(md); p=page(d,400);
+    for(i=0;i<amdt_node_count(d);++i) {
+        const amdt_node *n=amdt_get_node(d,i);
+        if(n->kind==AMDT_TEXT && n->text.length) {
+            if(start.node==AMDT_NONE) start.node=i;
+            finish.node=i; finish.offset=n->text.length;
+        }
+    }
+    CHECK(amdt_selection_init(d,start,finish,&range)==AMDT_OK);
+    layout=amdt_cairo_page_layout(p); h=amdt_cairo_page_height(p);
+    CHECK(amdt_layout_line_count(layout)>1000);
+    for(i=0;i<amdt_layout_line_count(layout);++i) {
+        const amdt_line *l=amdt_layout_line(layout,i);
+        if(l->y/64<h/2) continue;
+        if(!table_y && (l->flags&AMDT_LINE_TABLE)) table_y=12+l->y/64;
+        if(!code_y && (l->flags&AMDT_LINE_CODE_HEADER)) code_y=12+l->y/64;
+        if(!accent_y && amdt_get_node(d,l->block)->kind==AMDT_HEADING) accent_y=12+l->y/64;
+        if(table_y && code_y && accent_y) break;
+    }
+    CHECK(table_y && code_y && accent_y);
+    a=clock();
+#if defined(CAIRO_HAS_RECORDING_SURFACE) && CAIRO_HAS_RECORDING_SURFACE && !defined(AMDT_DISABLE_INK_INDEX)
+    CHECK(amdt_cairo_page_prepare_viewport(p) && amdt_cairo_page_prepare_viewport(p));
+#else
+    CHECK(!amdt_cairo_page_prepare_viewport(p));
+#endif
+    prep=clock()-a;
+    indexed_compare(p,400,120,0,h/2,&opt,&typical,&reference);
+    ++tests;
+    for(k=0;k<9;++k) {
+        uint32_t ys[]={0,1,h/3,h-30,h+20,table_y-1,code_y+10,accent_y-1,accent_y+1};
+        opt.syntax_highlight=(int)(k%2);
+        indexed_compare(p,180,k>=7?1:90,k%2?20:0,ys[k],k%3?&opt:NULL,&indexed,&reference);
+        ++tests;
+#if defined(CAIRO_HAS_RECORDING_SURFACE) && CAIRO_HAS_RECORDING_SURFACE && !defined(AMDT_DISABLE_INK_INDEX)
+        CHECK(indexed.indexed && indexed.lines_examined<reference.lines_total/8 &&
+              indexed.lines_drawn<reference.lines_total/8 &&
+              indexed.fragments_drawn<reference.fragments_total/8);
+        if(k==4) CHECK(!indexed.lines_drawn && !indexed.cells_drawn);
+#endif
+    }
+    /* New page after reflow has its own index and cell/band geometry. */
+    narrow=page(d,155);
+    (void)amdt_cairo_page_prepare_viewport(narrow);
+    indexed_compare(narrow,120,105,50,amdt_cairo_page_height(narrow)/2,&opt,&indexed,&reference);
+    ++tests;
+    /* Timing is diagnostic only; no wall/CPU threshold in CI. */
+    a=clock();
+    for(k=0;k<6;++k) {
+        amdt_cairo_bitmap *b1=NULL;
+        CHECK(amdt_cairo_render_profiled(p,400,120,0,h/2+15*k,NULL,1,NULL,&b1)==AMDT_OK);
+        amdt_cairo_bitmap_free(b1);
+    }
+    b=clock()-a; a=clock();
+    for(k=0;k<6;++k) {
+        amdt_cairo_bitmap *b1=NULL;
+        CHECK(amdt_cairo_render(p,400,120,0,h/2+15*k,&b1)==AMDT_OK);
+        amdt_cairo_bitmap_free(b1);
+    }
+    a=clock()-a;
+    printf("  %u indexed/reference viewports byte-identical; typical %u/%u lines, %u/%u fragments, %u/%u cells; prep %.3fs, 6 full %.3fs vs viewport %.3fs\n",
+           tests,typical.lines_drawn,typical.lines_total,typical.fragments_drawn,typical.fragments_total,
+           typical.cells_drawn,typical.cells_total,(double)prep/CLOCKS_PER_SEC,
+           (double)b/CLOCKS_PER_SEC,(double)a/CLOCKS_PER_SEC);
+    amdt_cairo_page_free(narrow); amdt_cairo_page_free(p); amdt_cairo_page_free(small);
+    amdt_free(d); amdt_free(empty);
+}
+
+
+static amdt_cairo_font *fixture_font(const char *path,uint32_t size)
+{
+    amdt_cairo_font *font=NULL;
+    unsigned char *bytes=NULL; size_t n;
+    CHECK(read_bytes(path,64u*1024u*1024u,&bytes,&n)==AMDT_OK);
+    CHECK(amdt_cairo_font_create(bytes,n,0,size,&font)==AMDT_OK && font);
+    free(bytes); return font;
+}
+static void unicode_fallback_spans(void)
+{
+    static const char text[]="office 漢字 क्षि ação";
+    amdt_document *d=parse(text),*han=parse("漢字"),*indic=parse("क्षि"),
+                  *rtl=parse("سلام"),*mixed=parse("a漢"),*missing=parse("\xf4\x8f\xbf\xbf");
+    amdt_cairo_font *cjk=fixture_font(cjk_path,20),*dev=fixture_font(indic_path,20);
+    amdt_cairo_fonts portfolio=fonts.fonts,only={0};
+    amdt_cairo_page *p=NULL,*q=NULL,*r=NULL,*bad=NULL;
+    const amdt_layout *l;
+    const amdt_fragment *cf=NULL,*df=NULL,*lf=NULL;
+    amdt_caret a,b;
+    const amdt_line *line;
+    amdt_selection range;
+    amdt_cairo_bitmap *im;
+    amdt_cairo_render_options opt={&range,1};
+    uint32_t i,x,j,h;
+    char buffer[64]; size_t length;
+    CHECK(amdt_cairo_page_build(d,&fonts.fonts,400,&bad)!=AMDT_OK && !bad);
+    portfolio.fallbacks[0]=cjk; portfolio.fallbacks[1]=dev;
+    CHECK(amdt_cairo_page_build(d,&portfolio,400,&p)==AMDT_OK);
+    l=amdt_cairo_page_layout(p); line=amdt_layout_line(l,0);
+    CHECK(amdt_layout_line_count(l)==1);
+    for(i=0;i<amdt_layout_fragment_count(l);++i) {
+        const amdt_fragment *f=amdt_layout_fragment(l,i);
+        if(f->flags&AMDT_FRAGMENT_SPACE) continue;
+        if(f->offset==0) lf=f;
+        if(f->offset==7) cf=f;
+        if(f->offset==14) df=f;
+    }
+    CHECK(lf && cf && df && cf->length==strlen("漢字") && df->length==strlen("क्षि"));
+    only.regular=cjk;
+    CHECK(amdt_cairo_page_build(han,&only,400,&q)==AMDT_OK);
+    { const amdt_fragment *f=amdt_layout_fragment(amdt_cairo_page_layout(q),0);
+      CHECK(cf->advance==f->advance && cf->ascent==f->ascent && cf->descent==f->descent); }
+    amdt_cairo_page_free(q); q=NULL; only.regular=dev;
+    CHECK(amdt_cairo_page_build(indic,&only,400,&q)==AMDT_OK);
+    { const amdt_fragment *f=amdt_layout_fragment(amdt_cairo_page_layout(q),0);
+      CHECK(df->advance==f->advance && df->ascent==f->ascent && df->descent==f->descent); }
+    CHECK(amdt_cairo_page_build(d,&portfolio,95,&r)==AMDT_OK &&
+          amdt_layout_line_count(amdt_cairo_page_layout(r))>1);
+    h=amdt_cairo_page_height(p); im=render(p,400,h,0,0);
+    CHECK(colored(im,12+cf->x/64,12+line->y/64,12+(cf->x+cf->advance+63)/64,h-12)>25);
+    CHECK(colored(im,12+df->x/64,12+line->y/64,12+(df->x+df->advance+63)/64,h-12)>25);
+    amdt_cairo_bitmap_free(im);
+    /* A full conjunct is one indivisible cluster, even on fallback face. */
+    for(x=12+(df->x+63)/64;x<12+(df->x+df->advance)/64;++x) {
+        CHECK(amdt_cairo_caret_at(p,x,12+line->y/64+2,0,0,&a)==AMDT_OK);
+        CHECK(a.node==df->node && (a.offset==df->offset || a.offset==df->offset+df->length));
+    }
+    a=(amdt_caret){cf->node,cf->offset}; b=(amdt_caret){df->node,df->offset+df->length};
+    CHECK(amdt_selection_init(d,a,b,&range)==AMDT_OK);
+    CHECK(amdt_selection_copy(d,&range,buffer,sizeof(buffer),&length)==AMDT_OK &&
+          !strcmp(buffer,"漢字 क्षि"));
+    CHECK(amdt_cairo_render_ex(r,95,amdt_cairo_page_height(r),0,0,&opt,&im)==AMDT_OK);
+    amdt_cairo_bitmap_free(im);
+    /* A longer fallback document also exercises culling and viewer reflow. */
+    {
+        char many[40*(sizeof(text)+1)+1];
+        const size_t row=sizeof(text)+1;
+        amdt_document *longdoc;
+        amdt_cairo_page *longpage=NULL;
+        amdt_cairo_render_stats is,rs;
+        amdt_viewer *viewer=NULL;
+        for(j=0;j<40;++j) {
+            memcpy(many+j*row,text,sizeof(text)-1);
+            memcpy(many+j*row+sizeof(text)-1,"\n\n",2);
+        }
+        many[40*row]=0; longdoc=parse(many);
+        CHECK(amdt_cairo_page_build(longdoc,&portfolio,220,&longpage)==AMDT_OK);
+        (void)amdt_cairo_page_prepare_viewport(longpage);
+        indexed_compare(longpage,180,70,0,amdt_cairo_page_height(longpage)/2,NULL,&is,&rs);
+        CHECK(amdt_viewer_create(longdoc,&portfolio,220,70,&viewer)==AMDT_OK);
+        CHECK(amdt_viewer_scroll(viewer,0,80)==AMDT_OK && amdt_viewer_resize(viewer,95,70)==AMDT_OK);
+        CHECK(amdt_viewer_render(viewer,1,&im)==AMDT_OK);
+        amdt_cairo_bitmap_free(im); amdt_viewer_free(viewer);
+        amdt_cairo_page_free(longpage); amdt_free(longdoc);
+    }
+    for(j=0;j<3;++j) {
+        const amdt_document *reject[]={rtl,mixed,missing};
+        CHECK(amdt_cairo_page_build(reject[j],&portfolio,400,&bad)!=AMDT_OK && !bad);
+    }
+    printf("  explicit fallback: CJK advance %u, Indic advance %u (1/64 px), %zu copied bytes, %u narrow lines\n",
+           cf->advance,df->advance,length,amdt_layout_line_count(amdt_cairo_page_layout(r)));
+    amdt_cairo_page_free(r); amdt_cairo_page_free(q); amdt_cairo_page_free(p);
+    amdt_cairo_font_free(cjk); amdt_cairo_font_free(dev);
+    amdt_free(d); amdt_free(han); amdt_free(indic); amdt_free(rtl); amdt_free(mixed); amdt_free(missing);
+}
+
 static void font_and_profile_failures(void)
 {
     amdt_cairo_font *f=NULL;
@@ -588,11 +798,11 @@ static void isolated_font_lifetime(void)
 int main(int argc,char **argv)
 {
     unsigned groups=0;
-    if(argc!=2) { fprintf(stderr,"usage: %s dejavu-font-dir\n",argv[0]); return 2; }
-    font_dir=argv[1]; CHECK(host_fonts_load(font_dir,&fonts)==AMDT_OK);
+    if(argc!=4) { fprintf(stderr,"usage: %s dejavu-font-dir NotoSansCJK.ttc NotoSansDevanagari.ttf\n",argv[0]); return 2; }
+    font_dir=argv[1]; cjk_path=argv[2]; indic_path=argv[3]; CHECK(host_fonts_load(font_dir,&fonts)==AMDT_OK);
     RUN(empty_and_bounds); RUN(actual_pixels); RUN(deterministic_crop_and_scroll);
     RUN(width_reflow_and_lifetime); RUN(table_pixels_and_horizontal_scroll); RUN(fenced_code_pixels_and_tabs); RUN(font_and_profile_failures);
-    RUN(isolated_font_lifetime); RUN(syntax_colors_and_toggle); RUN(caret_selection_and_reflow); RUN(code_buttons_and_clicks); RUN(link_hit_and_navigation); RUN(viewer_pointer_history); RUN(viewer_history_bounds_and_overflow);
+    RUN(isolated_font_lifetime); RUN(syntax_colors_and_toggle); RUN(caret_selection_and_reflow); RUN(code_buttons_and_clicks); RUN(link_hit_and_navigation); RUN(viewer_pointer_history); RUN(viewer_history_bounds_and_overflow); RUN(indexed_viewport_equivalence); RUN(unicode_fallback_spans);
     host_fonts_free(&fonts);
     cairo_debug_reset_static_data(); /* process-local test cleanup only */
     printf("%u Cairo renderer test groups passed\n",groups);

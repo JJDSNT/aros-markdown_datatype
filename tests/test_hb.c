@@ -135,6 +135,12 @@ static void explicit_rejections(void)
     CHECK(amdt_hb_font_create("bad",3,0,16,&bad)!=AMDT_OK && !bad);
     r=shape(latin,"\xf4\x8f\xbf\xbf"); CHECK(r->missing>0); amdt_hb_run_free(r);
     r=shape(latin,""); CHECK(!r->count && !r->x_advance); amdt_hb_run_free(r);
+    CHECK(amdt_hb_shape_ltr_span(latin,"漢",strlen("漢"),&r)==AMDT_OK && r && r->missing);
+    amdt_hb_run_free(r); r=NULL;
+    CHECK(amdt_hb_shape_ltr_span(cjk,"漢",strlen("漢"),&r)==AMDT_OK && r && !r->missing);
+    amdt_hb_run_free(r); r=NULL;
+    CHECK(amdt_hb_shape_ltr_span(latin,"a漢",strlen("a漢"),&r)==AMDT_RENDER_ERROR && !r);
+    CHECK(amdt_hb_shape_ltr_span(latin,"\xc0\xaf",2,&r)==AMDT_INVALID_UTF8 && !r);
     CHECK(!amdt_hb_measure(&ctx,"سلام",strlen("سلام"),s,&m));
     CHECK(!amdt_hb_measure(&ctx,"aسلام",strlen("aسلام"),s,&m));
     CHECK(!amdt_hb_measure(&ctx,"a漢",strlen("a漢"),s,&m));
