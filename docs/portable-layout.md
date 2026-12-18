@@ -55,9 +55,10 @@ indentation, list item IDs (including task state through the semantic node)
 and ordered-list ordinals on the first line. Continuations retain the indent.
 It does not draw bullets, quote bars, rules, checkboxes or images. Image alt
 text is laid out, and links/images retain semantic IDs; no resource is opened.
-Table cells are emitted in row order as separate linear blocks, not a genuine
-column layout. The marker area, tight/loose spacing and table styling remain
-renderer/layout refinements.
+At this initial checkpoint table cells were emitted in row order as separate
+linear blocks. The [table checkpoint](portable-tables.md) supersedes that
+fallback with real column widths, wrap, alignment and cell boxes. The marker
+area and tight/loose spacing remain renderer/layout refinements.
 
 `amdt_layout_hit()` maps a logical coordinate into a fragment's advance box
 with binary searches over lines and fragments. It uses the full line height,

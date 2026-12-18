@@ -77,8 +77,8 @@ and real little-/big-endian evidence.
 Implemented visual cues: headings, regular/bold/italic/monospace styles,
 strike, link color/underline (no activation), quote bar, simple list and
 ordered markers, read-only task markers, thematic rule, code/HTML block
-background and literal text, image alt text. Tables still use the linear
-layout fallback. Marker width, nested quote bars, tight/loose spacing,
+background and literal text, image alt text. At this initial checkpoint tables used a linear layout fallback; the
+[table checkpoint](portable-tables.md) supersedes it with real column geometry. Marker width, nested quote bars, tight/loose spacing,
 link hitboxes and code padding are intentionally minimal. A very narrow
 viewport can clip markers or indivisible shaped words.
 
@@ -93,7 +93,7 @@ tabs and missing glyphs. The separate HB run API can shape isolated RTL
 spans; full bidi itemization, safe breaks, visual selection, font fallback
 and Unicode line/grapheme breaking still need implementation.
 
-## Evidence
+## Evidence (initial renderer checkpoint; later table/fixture results are in [portable-tables.md](portable-tables.md))
 
 Linux x86-64, GCC C99, HarfBuzz 10.2.0, FreeType 2.13.3, Cairo 1.18.4.
 The runtime-only environment used unmodified upstream FreeType 2.13.3

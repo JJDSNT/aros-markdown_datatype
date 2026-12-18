@@ -116,6 +116,31 @@ static void width_reflow_and_lifetime(void)
     CHECK(colored(im,0,0,160,amdt_cairo_bitmap_height(im))>1000);
     amdt_cairo_bitmap_free(im);
 }
+static void table_pixels_and_horizontal_scroll(void)
+{
+    amdt_document *d=parse("| Nome | Centro | Valor |\n| :--- | :---: | ---: |\n| **Documento** | várias palavras aqui | 12345 |\n| [Link](url) | | 8 |");
+    amdt_cairo_page *p=page(d,160);
+    const amdt_layout *l=amdt_cairo_page_layout(p);
+    uint32_t height=amdt_cairo_page_height(p),width=(amdt_layout_width(l)+63)/64+24;
+    amdt_cairo_bitmap *full,*crop;
+    const amdt_cell_box *a=amdt_layout_cell(l,0),*b=amdt_layout_cell(l,1),*c=amdt_layout_cell(l,2);
+    unsigned x,y,ink=0;
+    CHECK(amdt_layout_cell_count(l)==9 && width>160 && width<4096);
+    CHECK(a->height==b->height && b->height==c->height && a->x+a->width==b->x);
+    CHECK(a->flags&AMDT_CELL_HEADER);
+    full=render(p,width,height,0,0);
+    crop=render(p,120,height,35,0);
+    /* Header fill at a padded interior pixel, not border or glyph ink. */
+    CHECK(pixel(full,14,14)!=0xffffffffu);
+    for(y=0;y<height;++y) for(x=0;x<120;++x) {
+        uint32_t word=pixel(crop,x,y);
+        CHECK(word==pixel(full,x+35,y));
+        if(word!=0xffffffffu) ++ink;
+    }
+    CHECK(ink>1000);
+    printf("  table natural minimum %u px at 160 px page; %u horizontal crop pixels match\n",width,120*height);
+    amdt_cairo_bitmap_free(crop); amdt_cairo_bitmap_free(full); amdt_cairo_page_free(p); amdt_free(d);
+}
 static void font_and_profile_failures(void)
 {
     amdt_cairo_font *f=NULL;
@@ -152,7 +177,7 @@ int main(int argc,char **argv)
     if(argc!=2) { fprintf(stderr,"usage: %s dejavu-font-dir\n",argv[0]); return 2; }
     font_dir=argv[1]; CHECK(host_fonts_load(font_dir,&fonts)==AMDT_OK);
     RUN(empty_and_bounds); RUN(actual_pixels); RUN(deterministic_crop_and_scroll);
-    RUN(width_reflow_and_lifetime); RUN(font_and_profile_failures);
+    RUN(width_reflow_and_lifetime); RUN(table_pixels_and_horizontal_scroll); RUN(font_and_profile_failures);
     RUN(isolated_font_lifetime);
     host_fonts_free(&fonts);
     cairo_debug_reset_static_data(); /* process-local test cleanup only */

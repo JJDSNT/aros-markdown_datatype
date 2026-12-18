@@ -57,7 +57,7 @@ static void invariants(const amdt_document *d, const amdt_layout *l, const amdt_
             const amdt_fragment *f=amdt_layout_fragment(l,k);
             const amdt_node *n=amdt_get_node(d,f->node);
             amdt_view v;
-            CHECK(n && f->x == x && f->ascent <= line->ascent && f->descent <= line->descent);
+            CHECK(n && ((line->flags&AMDT_LINE_TABLE)?f->x>=x:f->x==x) && f->ascent <= line->ascent && f->descent <= line->descent);
             v=amdt_string(d,n->text);
             CHECK(f->offset <= v.length && f->length <= v.length-f->offset);
             if (f->offset < v.length) CHECK(((unsigned char)v.data[f->offset]&0xc0)!=0x80);
@@ -65,17 +65,29 @@ static void invariants(const amdt_document *d, const amdt_layout *l, const amdt_
             if (f->advance) CHECK(amdt_layout_hit(l,f->x,line->y)==k);
             if (f->link != AMDT_NONE) CHECK(amdt_get_node(d,f->link)->kind==AMDT_LINK);
             if (f->image != AMDT_NONE) CHECK(amdt_get_node(d,f->image)->kind==AMDT_IMAGE);
-            x+=f->advance;
+            if (line->flags&AMDT_LINE_TABLE) {
+                const amdt_cell_box *box=amdt_layout_cell(l,f->cell);
+                CHECK(box && f->x>=box->x && f->x+f->advance<=box->x+box->width &&
+                      line->y>=box->y && line->y+line->ascent+line->descent<=box->y+box->height);
+            } else CHECK(f->cell==AMDT_NONE);
+            x=f->x+f->advance;
         }
-        CHECK(x-line->x == line->width);
+        if (line->flags&AMDT_LINE_TABLE) { CHECK(x-line->x<=line->width); x=line->x+line->width; }
+        else CHECK(x-line->x == line->width);
         CHECK(!!(line->flags & AMDT_LINE_OVERFLOW) == (x>o->width));
         if (x>rightmost) rightmost=x;
         bottom=line->y+line->ascent+line->descent;
         CHECK(amdt_layout_hit(l,x,line->y)==AMDT_NONE);
     }
     CHECK(k==amdt_layout_fragment_count(l));
+    for(i=0;i<amdt_layout_cell_count(l);++i) {
+        const amdt_cell_box *box=amdt_layout_cell(l,i);
+        CHECK(box->width && box->height && amdt_get_node(d,box->node));
+        if (bottom<box->y+box->height) bottom=box->y+box->height;
+        if (rightmost<box->x+box->width) rightmost=box->x+box->width;
+    }
     CHECK(bottom==amdt_layout_height(l) && rightmost==amdt_layout_width(l));
-    CHECK(!amdt_layout_line(l,i) && !amdt_layout_fragment(l,k));
+    CHECK(!amdt_layout_line(l,amdt_layout_line_count(l)) && !amdt_layout_fragment(l,k));
     CHECK(amdt_layout_hit(l,0,bottom)==AMDT_NONE);
 }
 static amdt_layout *build(amdt_document *d, amdt_layout_options o)
@@ -168,15 +180,56 @@ static void list_quote_rule(void)
     CHECK(amdt_get_node(d,amdt_layout_line(l,3)->block)->kind==AMDT_RULE);
     amdt_layout_free(l); amdt_free(d);
 }
-static void table_linear_fallback(void)
+static void table_columns_align(void)
+{
+    amdt_document *d=parse("| long | heading | wide |\n| :--- | :---: | ---: |\n| a | b | c |\n");
+    amdt_layout *l=build(d,options(200));
+    const amdt_cell_box *a=amdt_layout_cell(l,3),*b=amdt_layout_cell(l,4),*c=amdt_layout_cell(l,5);
+    const amdt_line *line=amdt_layout_line(l,1);
+    const amdt_fragment *fa=amdt_layout_fragment(l,line->first_fragment),
+                        *fb=amdt_layout_fragment(l,line->first_fragment+1),
+                        *fc=amdt_layout_fragment(l,line->first_fragment+2);
+    CHECK(amdt_layout_line_count(l)==2 && amdt_layout_cell_count(l)==6);
+    CHECK(amdt_layout_cell(l,0)->flags&AMDT_CELL_HEADER);
+    CHECK(!(a->flags&AMDT_CELL_HEADER) && a->y==b->y && b->y==c->y);
+    CHECK(a->alignment==AMDT_ALIGN_LEFT && b->alignment==AMDT_ALIGN_CENTER && c->alignment==AMDT_ALIGN_RIGHT);
+    CHECK(a->width==amdt_layout_cell(l,0)->width && b->width==amdt_layout_cell(l,1)->width);
+    CHECK(a->x+a->width==b->x && b->x+b->width==c->x);
+    CHECK(fa->x==a->x+4 && fb->x==b->x+(b->width-fb->advance)/2 &&
+          fc->x+fc->advance==c->x+c->width-4);
+    CHECK(amdt_layout_hit(l,b->x,line->y)==AMDT_NONE);
+    CHECK(amdt_layout_hit(l,fb->x,line->y)==line->first_fragment+1);
+    expect_line(d,l,1,"abc");
+    amdt_layout_free(l); amdt_free(d);
+}
+static void table_wrap_overflow_empty(void)
+{
+    amdt_document *d=parse("before\n\n| a | b |\n| - | - |\n| many words wrap here | WWW |\n| | [link](url) |\n\nafter");
+    amdt_layout *wide=build(d,options(200)),*narrow=build(d,options(40)),*tiny=build(d,options(1));
+    const amdt_cell_box *a=amdt_layout_cell(narrow,2),*b=amdt_layout_cell(narrow,3);
+    uint32_t i,linked=0;
+    CHECK(amdt_layout_cell_count(wide)==6 && amdt_layout_cell_count(narrow)==6);
+    CHECK(amdt_layout_line_count(narrow)>amdt_layout_line_count(wide));
+    CHECK(a->height==b->height && a->height>amdt_layout_cell(wide,2)->height);
+    CHECK(amdt_layout_cell(narrow,4)->height==amdt_layout_cell(narrow,5)->height);
+    CHECK(amdt_layout_width(tiny)>1 && amdt_layout_cell_count(tiny)==6);
+    for(i=0;i<amdt_layout_fragment_count(narrow);++i)
+        if(amdt_layout_fragment(narrow,i)->link!=AMDT_NONE) ++linked;
+    CHECK(linked>0);
+    amdt_layout_free(tiny); amdt_layout_free(narrow); amdt_layout_free(wide); amdt_free(d);
+}
+static void table_limits(void)
 {
     amdt_document *d=parse("| a | b |\n| - | - |\n| c | d |\n");
-    amdt_layout *l=build(d,options(100));
-    CHECK(amdt_layout_line_count(l)==4);
-    expect_line(d,l,0,"a"); expect_line(d,l,1,"b"); expect_line(d,l,2,"c"); expect_line(d,l,3,"d");
-    CHECK(amdt_get_node(d,amdt_layout_line(l,0)->block)->kind==AMDT_TABLE_HEADER);
-    CHECK(amdt_get_node(d,amdt_layout_line(l,3)->block)->kind==AMDT_TABLE_CELL);
-    amdt_layout_free(l); amdt_free(d);
+    amdt_layout *l=NULL;
+    amdt_layout_options o=options(100);
+    o.max_table_columns=1;
+    CHECK(amdt_layout_build(d,&o,&l)==AMDT_LIMIT && !l);
+    o=options(100); o.max_table_cells=3;
+    CHECK(amdt_layout_build(d,&o,&l)==AMDT_LIMIT && !l);
+    o=options(100); o.max_extent=100; o.table_padding=50;
+    CHECK(amdt_layout_build(d,&o,&l)==AMDT_LIMIT && !l);
+    amdt_free(d);
 }
 static void empty_document(void)
 {
@@ -262,6 +315,62 @@ static void allocation_failures(void)
     printf("  %zu allocation failure points\n",total);
     amdt_free(d);
 }
+static void table_allocation_and_cancel(void)
+{
+    amdt_document *d=parse("> | header | right |\n> | --- | ---: |\n> | several words | [link](url) |\n\n| a | b |\n| - | - |\n| x | y |");
+    amdt_layout_options o=options(40);
+    alloc_state a={0,0,0};
+    size_t total,i;
+    unsigned countdown=35;
+    amdt_layout *l=NULL;
+    o.allocator.context=&a; o.allocator.allocate=alloc; o.allocator.resize=resize; o.allocator.release=release;
+    l=build(d,o); total=a.calls;
+    CHECK(amdt_layout_cell_count(l)==8);
+    CHECK(amdt_layout_cell(l,0)->x==o.indent && amdt_layout_line(l,0)->quote_depth==1);
+    amdt_layout_free(l);
+    CHECK(!a.live && total>30);
+    for(i=1;i<=total;++i) {
+        a.calls=0; a.fail_at=i;
+        CHECK(amdt_layout_build(d,&o,&l)==AMDT_OUT_OF_MEMORY && !l && !a.live);
+    }
+    a.calls=0; a.fail_at=0; o.cancel=cancel; o.cancel_context=&countdown;
+    CHECK(amdt_layout_build(d,&o,&l)==AMDT_CANCELLED && !l && !a.live);
+    o.cancel=NULL; o.max_table_cells=7;
+    CHECK(amdt_layout_build(d,&o,&l)==AMDT_LIMIT && !l && !a.live);
+    printf("  %zu table allocation failure points, cancel and aggregate cap\n",total);
+    amdt_free(d);
+}
+
+static void table_stress(void)
+{
+    char input[4096];
+    unsigned i,j,k;
+    for(i=0;i<100;++i) {
+        unsigned columns=1+i%8,rows=1+i%5;
+        size_t n=0;
+        amdt_document *d;
+        amdt_layout *a,*b;
+        amdt_layout_options o=options(1+i%97);
+        for(j=0;j<columns;++j) n+=(size_t)snprintf(input+n,sizeof(input)-n,"| H%u ",j);
+        n+=(size_t)snprintf(input+n,sizeof(input)-n,"|\n");
+        for(j=0;j<columns;++j) n+=(size_t)snprintf(input+n,sizeof(input)-n,"| %s ",j%3==0?":---":j%3==1?":---:":"---:");
+        n+=(size_t)snprintf(input+n,sizeof(input)-n,"|\n");
+        for(k=0;k<rows;++k) {
+            for(j=0;j<columns;++j) n+=(size_t)snprintf(input+n,sizeof(input)-n,"| %s ",(i+j+k)%4==0?"":(i+j+k)%4==1?"a b c":(i+j+k)%4==2?"WWWW":"é");
+            n+=(size_t)snprintf(input+n,sizeof(input)-n,"|\n");
+        }
+        CHECK(n<sizeof(input));
+        d=parse(input); a=build(d,o); b=build(d,o);
+        CHECK(amdt_layout_cell_count(a)==columns*(rows+1) && amdt_layout_cell_count(a)==amdt_layout_cell_count(b));
+        CHECK(amdt_layout_height(a)==amdt_layout_height(b) && amdt_layout_width(a)==amdt_layout_width(b));
+        for(j=0;j<amdt_layout_cell_count(a);++j) {
+            const amdt_cell_box *x=amdt_layout_cell(a,j),*y=amdt_layout_cell(b,j);
+            CHECK(x->x==y->x && x->y==y->y && x->width==y->width && x->height==y->height);
+        }
+        amdt_layout_free(a); amdt_layout_free(b); amdt_free(d);
+    }
+}
+
 static void stress_reflow(void)
 {
     static const char alphabet[]="abc W*~[]()#\n\t!>-_`";
@@ -312,9 +421,9 @@ int main(void)
 {
     unsigned count=0;
     RUN(words_and_reflow); RUN(styles_and_word_boundaries); RUN(utf8_clusters_and_tiny_window);
-    RUN(breaks_and_literals); RUN(list_quote_rule); RUN(table_linear_fallback);
+    RUN(breaks_and_literals); RUN(list_quote_rule); RUN(table_columns_align); RUN(table_wrap_overflow_empty); RUN(table_limits);
     RUN(empty_document); RUN(invalid_provider_and_zero_width);
-    RUN(limits_cancel_and_existing_layout); RUN(allocation_failures); RUN(stress_reflow); RUN(long_word_and_deep_nesting);
+    RUN(limits_cancel_and_existing_layout); RUN(allocation_failures); RUN(table_allocation_and_cancel); RUN(table_stress); RUN(stress_reflow); RUN(long_word_and_deep_nesting);
     printf("%u layout groups passed\n",count);
     return 0;
 }

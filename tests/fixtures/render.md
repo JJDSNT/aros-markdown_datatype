@@ -20,6 +20,21 @@ Um documento nativo, sem navegador. **Texto em negrito**, *itálico* e ~~riscado
 
 ---
 
+## Tabelas GFM
+
+| Etapa | Resultado | Testes |
+| :--- | :---: | ---: |
+| Modelo semântico | Host OK | 17 |
+| Layout portátil | Host OK | 16 |
+| Composição de glifos | Host OK | 6 |
+| Renderização Cairo | Host OK | 7 |
+| Integração AROS | **Pendente** | — |
+
+| Recurso | Descrição |
+| :--- | :--- |
+| Reflow | Colunas ajustam a largura; textos longos quebram dentro das células. |
+| Alinhamento | Esquerda, centro e direita conforme a sintaxe Markdown. |
+
 ## Tipografia
 
 office, AV, fi, fl, á, á — composição com fontes reais.

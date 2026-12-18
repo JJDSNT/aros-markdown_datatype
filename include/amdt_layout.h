@@ -39,6 +39,7 @@ typedef int (*amdt_measure_fn)(void *context, const char *utf8,
 typedef struct {
     uint32_t width, indent, block_gap, min_ascent, min_descent;
     uint32_t max_lines, max_fragments, max_extent;
+    uint32_t table_padding, max_table_columns, max_table_cells;
     amdt_measure_fn measure;
     void *measure_context;
     int (*cancel)(void *context);
@@ -47,12 +48,14 @@ typedef struct {
 } amdt_layout_options;
 
 enum { AMDT_FRAGMENT_SPACE = 1u }; /* render a synthetic ASCII space */
-enum { AMDT_LINE_OVERFLOW = 1u };  /* at least one unsplittable unit exceeds width */
+enum { AMDT_LINE_OVERFLOW = 1u, AMDT_LINE_TABLE = 2u }; /* table band may overflow */
+enum { AMDT_CELL_HEADER = 1u };
 
 typedef struct {
     uint32_t node, offset, length; /* node text offset/length; soft break: 0,0 */
     uint32_t x, advance, ascent, descent;
     uint32_t link, image; /* semantic IDs or AMDT_NONE: never activated here */
+    uint32_t cell; /* layout cell-box index or AMDT_NONE */
     uint32_t flags;
     amdt_style style;
 } amdt_fragment;
@@ -63,6 +66,12 @@ typedef struct {
     uint32_t item, ordinal; /* first line of list item, if any; ordinal 0 for bullets */
     uint32_t quote_depth;
 } amdt_line;
+
+typedef struct {
+    uint32_t table, row, node, column;
+    uint32_t x, y, width, height, flags;
+    amdt_alignment alignment;
+} amdt_cell_box;
 
 typedef struct amdt_layout amdt_layout;
 
@@ -75,11 +84,14 @@ amdt_status amdt_layout_build(const amdt_document *document,
 void amdt_layout_free(amdt_layout *layout);
 uint32_t amdt_layout_line_count(const amdt_layout *layout);
 uint32_t amdt_layout_fragment_count(const amdt_layout *layout);
-uint32_t amdt_layout_width(const amdt_layout *layout); /* actual rightmost advance */
+uint32_t amdt_layout_cell_count(const amdt_layout *layout);
+const amdt_cell_box *amdt_layout_cell(const amdt_layout *layout, uint32_t index);
+uint32_t amdt_layout_width(const amdt_layout *layout); /* actual rightmost advance/table box edge */
 uint32_t amdt_layout_height(const amdt_layout *layout);
 const amdt_line *amdt_layout_line(const amdt_layout *layout, uint32_t index);
 const amdt_fragment *amdt_layout_fragment(const amdt_layout *layout, uint32_t index);
-/* Advance-box hit test in logical order, not glyph ink or bidi hit testing.
+/* Advance-box hit test in line/band order, not glyph ink or bidi hit testing.
+ * Table bands contain visual left-to-right cell fragments, not source order.
  * Returns fragment index or AMDT_NONE for gaps, zero-width units, etc. */
 uint32_t amdt_layout_hit(const amdt_layout *layout, uint32_t x, uint32_t y);
 

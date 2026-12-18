@@ -153,6 +153,7 @@ amdt_status amdt_cairo_page_build(const amdt_document *doc,const amdt_cairo_font
     options.width=page->width*64u; options.indent=28u*64u; options.block_gap=7u*64u;
     options.min_ascent=base->ascent; options.min_descent=base->descent;
     options.max_fragments=RENDER_FRAGMENT_LIMIT; options.max_lines=RENDER_LINE_LIMIT;
+    options.table_padding=6u*64u;
     options.measure=amdt_hb_measure; options.measure_context=&mc;
     amdt_hb_run_free(base);
     status=amdt_layout_build(doc,&options,&page->layout);
@@ -174,6 +175,13 @@ uint32_t amdt_cairo_page_height(const amdt_cairo_page *page)
 { return page?(uint32_t)(((uint64_t)amdt_layout_height(page->layout)+63u)/64u)+2u*page->padding:0; }
 
 static double px(int64_t coord) { return (double)coord/64.0; }
+/* Snap only the baseline at raster time. Fractional baseline placement in
+ * Cairo's glyph raster path produced a few crop-dependent edge pixels in
+ * table bands. Integer baseline and integer scroll offsets share the same
+ * raster phase; advances, bearings and layout remain in 26.6 units. */
+static double raster_baseline(const amdt_line *line)
+{ return (double)(((uint64_t)line->y+line->ascent+32u)/64u); }
+
 
 static void set_font(cairo_t *cr,const amdt_cairo_font *font)
 {
@@ -218,7 +226,7 @@ static amdt_status draw_fragment(cairo_t *cr,const amdt_cairo_page *page,
     size_t n;
     amdt_hb_run *run=NULL;
     amdt_status status;
-    double x=px(f->x), baseline=px((uint64_t)line->y+line->ascent);
+    double x=px(f->x), baseline=raster_baseline(line);
     if (!node || !font) return AMDT_INVALID_ARGUMENT;
     v=amdt_string(page->doc,node->text);
     if (f->flags&AMDT_FRAGMENT_SPACE) { s=" "; n=1; }
@@ -271,7 +279,7 @@ static amdt_status draw_marker(cairo_t *cr,const amdt_cairo_page *page,const amd
     if (status!=AMDT_OK) return status;
     cairo_set_source_rgb(cr,0.27,0.32,0.38);
     status=draw_run(cr,font,run,px(line->x)-px(run->x_advance)-4,
-                    px((uint64_t)line->y+line->ascent));
+                    raster_baseline(line));
     amdt_hb_run_free(run);
     return status;
 }
@@ -304,7 +312,15 @@ static amdt_status draw_line(cairo_t *cr,const amdt_cairo_page *page,const amdt_
     for (i=0;i<line->fragment_count;++i) {
         const amdt_fragment *f=amdt_layout_fragment(page->layout,line->first_fragment+i);
         if (!f) return AMDT_INVALID_ARGUMENT;
-        status=draw_fragment(cr,page,line,f);
+        if (f->cell!=AMDT_NONE) {
+            const amdt_cell_box *box=amdt_layout_cell(page->layout,f->cell);
+            if (!box) return AMDT_INVALID_ARGUMENT;
+            cairo_save(cr);
+            cairo_rectangle(cr,px(box->x),px(box->y),px(box->width),px(box->height));
+            cairo_clip(cr);
+            status=draw_fragment(cr,page,line,f);
+            cairo_restore(cr);
+        } else status=draw_fragment(cr,page,line,f);
         if (status!=AMDT_OK) return status;
     }
     return cstatus(cairo_status(cr));
@@ -344,6 +360,21 @@ amdt_status amdt_cairo_render(const amdt_cairo_page *page,uint32_t width,uint32_
     cairo_rectangle(cr,0,0,width,height);
     cairo_clip(cr);
     cairo_translate(cr,(double)page->padding-scroll_x,(double)page->padding-scroll_y);
+    /* Table boxes are drawn before text so adjacent cell backgrounds cannot
+     * erase glyphs. Grid stays inside each box, including at viewport edges. */
+    for (i=0;i<amdt_layout_cell_count(page->layout);++i) {
+        const amdt_cell_box *box=amdt_layout_cell(page->layout,i);
+        double x=px(box->x),y=px(box->y),w=px(box->width),h=px(box->height);
+        if (box->flags&AMDT_CELL_HEADER) cairo_set_source_rgb(cr,0.90,0.93,0.96);
+        else cairo_set_source_rgb(cr,0.99,0.99,0.99);
+        cairo_rectangle(cr,x,y,w,h); cairo_fill(cr);
+        cairo_set_source_rgb(cr,0.77,0.80,0.84);
+        /* A half-pixel inset gives a one-pixel border in the normal profile. */
+        if (w>1 && h>1) {
+            cairo_set_line_width(cr,1);
+            cairo_rectangle(cr,x+0.5,y+0.5,w-1,h-1); cairo_stroke(cr);
+        }
+    }
     /* Draw all bounded lines under the viewport clip. Avoid culling by
      * advance boxes: ink may extend beyond those boxes. Tile/cull later. */
     for (i=0;i<amdt_layout_line_count(page->layout);++i) {
