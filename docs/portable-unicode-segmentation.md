@@ -1,5 +1,10 @@
 # Optional Unicode boundary analysis and conservative CJK wrapping
 
+> Later checkpoint: [optional mixed-script LTR shaping and reflow](portable-mixed-script.md)
+> extends the restricted profile within one semantic span. The evidence
+> and limitations below describe this original checkpoint; paragraph-wide
+> itemization, bidi and native acceptance remain open.
+
 Date: 2026-12-18. Advances R2/R3/R5 after
 [viewport and explicit font fallback](portable-viewport-unicode.md).
 This is a portable checkpoint; native qualification stays open.
@@ -115,7 +120,7 @@ Optional wrap is not automatically enabled in AROS production builds.
   move a complete word to the next line, preserve existing layouts on
   failure, reject invalid maps and cancellation, don't segment code.
   Allocator failures exercised in both paragraph and table builds.
-- Actual Noto CJK/Cairo linked text: an 11-character Han/punctuation
+- Actual Noto CJK/Cairo linked text: an eleven-Han/punctuation-character
   hyperlink reflowed from one line to three at 110 px outer viewport.
   No closing punctuation at line start or opening punctuation at line
   end in the fixture, no horizontal overflow, all fragments linked,

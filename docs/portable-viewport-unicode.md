@@ -1,5 +1,10 @@
 # Portable viewport performance and explicit Unicode font fallback
 
+> Later checkpoint: [optional mixed-script LTR shaping and reflow](portable-mixed-script.md)
+> extends the restricted profile within one semantic span. The evidence
+> and limitations below describe this original checkpoint; paragraph-wide
+> itemization, bidi and native acceptance remain open.
+
 Date: 2026-12-18. Advances R2/R3/R5 on top of the
 [portable viewer controller](portable-viewer.md). This is serialized
 Linux-host evidence, not native graphics-stack or concurrency acceptance.

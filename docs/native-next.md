@@ -22,11 +22,16 @@ remains independent of Sapience, Bellatrix and other application projects.
   pinned libunibreak boundary adapter, 1,187 Unicode 15.1 grapheme cases,
   validated single-script Han/Hiragana/Katakana prose wrapping with
   exact HarfBuzz shaping guard, no mandatory core dependency.
+- [x] [Optional mixed-script LTR itemization](portable-mixed-script.md):
+  grapheme-safe script ranges inside a semantic span, exact multi-face
+  shaping/caret geometry and verified mixed Latin/Han/kana wrap;
+  default core/profile unchanged.
 - [ ] Improve source/display mapping and paragraph-level Unicode
   itemization/line-breaking (full line-break corpus, language/punctuation
   tailoring, bidi/UAX #9, cross-style grapheme/caret policy), font
-  discovery/style matching and emoji/color fallback. Mixed/RTL spans
-  remain explicitly unsupported. Compare native charset.library and
+  discovery/style matching and emoji/color fallback. Restricted mixed LTR
+  spans now work in the optional profile; other mixed/RTL spans remain
+  explicitly unsupported. Compare native charset.library and
   utf8proc.library before choosing production segmentation provider;
   qualify optional libunibreak on each native architecture if retained.
 - [ ] Optimize remaining interactive costs (visible shaped-run cache

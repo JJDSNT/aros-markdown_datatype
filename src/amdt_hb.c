@@ -193,6 +193,12 @@ static int ltr_span(const char *s, size_t n,hb_script_t *detected)
     return 1;
 }
 
+int amdt_hb_single_ltr_span(const char *s,size_t n)
+{
+    return s && n && n<=RUN_LIMIT && valid_utf8((const unsigned char *)s,n) &&
+           ltr_span(s,n,NULL);
+}
+
 int amdt_hb_cjk_span(const char *s,size_t n)
 {
     hb_script_t script=HB_SCRIPT_INVALID;

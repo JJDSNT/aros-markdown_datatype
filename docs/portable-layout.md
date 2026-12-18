@@ -1,5 +1,10 @@
 # Portable layout — headless reflow checkpoint
 
+> Later checkpoint: [optional mixed-script LTR shaping and reflow](portable-mixed-script.md)
+> extends the restricted profile within one semantic span. The evidence
+> and limitations below describe this original checkpoint; paragraph-wide
+> itemization, bidi and native acceptance remain open.
+
 Date: 2026-12-18. This builds on the [semantic core](portable-core.md).
 It advances the portable portions of R2/R3/R5, not native acceptance.
 No Cairo, Pixman, AROS, font-system or browser calls are made here.

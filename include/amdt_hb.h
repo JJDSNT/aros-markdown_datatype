@@ -44,6 +44,8 @@ amdt_status amdt_hb_shape(const amdt_hb_font *font, const char *utf8, size_t len
                           amdt_hb_direction direction, amdt_hb_run **out);
 void amdt_hb_run_free(amdt_hb_run *run);
 
+/* Recognize the existing conservative single-script LTR profile. */
+int amdt_hb_single_ltr_span(const char *utf8,size_t length);
 /* Recognize one Han, Hiragana or Katakana script with Common/Inherited
  * characters under the conservative LTR validation. Mixed scripts fail. */
 int amdt_hb_cjk_span(const char *utf8,size_t length);

@@ -1,5 +1,10 @@
 # Real-font shaping — optional portable HarfBuzz checkpoint
 
+> Later checkpoint: [optional mixed-script LTR shaping and reflow](portable-mixed-script.md)
+> extends the restricted profile within one semantic span. The evidence
+> and limitations below describe this original checkpoint; paragraph-wide
+> itemization, bidi and native acceptance remain open.
+
 Date: 2026-12-18. Extends the [headless layout](portable-layout.md) and
 [semantic core](portable-core.md); an advance toward R3/R5, not native
 acceptance. MD4C v0.6.0 itself is unchanged. HarfBuzz is a separate optional

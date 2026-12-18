@@ -3,6 +3,7 @@
 #include "amdt_hb.h"
 #ifdef AMDT_WITH_UNIBREAK
 #include "amdt_unicode.h"
+#include "amdt_itemize.h"
 #endif
 
 #include <cairo.h>
@@ -138,7 +139,7 @@ static const amdt_cairo_font *select_font(const amdt_cairo_fonts *fonts, amdt_st
 /* The same deterministic whole-span selection serves layout, drawing and
  * carets. Retry only a missing glyph, never unsupported direction/script,
  * OOM or invalid input. A fallback has its own exact face and metrics. */
-static amdt_status shape_span(const amdt_cairo_fonts *fonts,amdt_style style,
+static amdt_status shape_single(const amdt_cairo_fonts *fonts,amdt_style style,
                               const char *s,size_t n,const amdt_cairo_font **selected,
                               amdt_hb_run **run)
 {
@@ -157,14 +158,116 @@ static amdt_status shape_span(const amdt_cairo_fonts *fonts,amdt_style style,
     }
     return AMDT_RENDER_ERROR;
 }
+/* Composite spans keep one logical fragment and a monotone flattened
+ * cluster map. A glyph always carries the face that produced its ID.
+ * Single-span path keeps its original allocation and drawing behavior. */
+typedef struct {
+    amdt_hb_run *run;
+    const amdt_cairo_font *font;
+    const amdt_cairo_font **faces; /* NULL: all glyphs belong to font */
+    int cjk;
+} shaped_span;
+
+static void span_free(shaped_span *span)
+{
+    amdt_hb_run_free(span->run); free(span->faces);
+    memset(span,0,sizeof(*span));
+}
+
+#ifdef AMDT_WITH_UNIBREAK
+#define COMPOSITE_GLYPH_LIMIT 262144u
+typedef struct {
+    amdt_hb_run *run;
+    const amdt_cairo_font *font;
+} shaped_item;
+
+static amdt_status shape_mixed(const amdt_cairo_fonts *fonts,amdt_style style,
+                               const char *s,size_t n,shaped_span *out)
+{
+    amdt_script_items items={0};
+    shaped_item *parts=NULL;
+    shaped_span span={0};
+    uint32_t i,j,k=0,count=0;
+    amdt_status status=amdt_itemize_ltr(s,n,&items);
+    if(status!=AMDT_OK) return status;
+    if(items.count<2) { status=AMDT_RENDER_ERROR; goto done; }
+    parts=calloc(items.count,sizeof(*parts));
+    span.run=calloc(1,sizeof(*span.run));
+    if(!parts || !span.run) { status=AMDT_OUT_OF_MEMORY; goto done; }
+    span.run->direction=AMDT_HB_LTR;
+    span.cjk=items.cjk;
+    for(i=0;i<items.count;++i) {
+        const amdt_script_item *item=&items.items[i];
+        amdt_hb_run *r;
+        status=shape_single(fonts,style,s+item->offset,item->length,&parts[i].font,&parts[i].run);
+        if(status!=AMDT_OK) goto done;
+        r=parts[i].run;
+        if(!r->count || r->glyphs[0].cluster!=0 || r->count>COMPOSITE_GLYPH_LIMIT-count ||
+           r->x_advance>UINT32_MAX-span.run->x_advance) {
+            status=AMDT_RENDER_ERROR; goto done;
+        }
+        /* Horizontal item concatenation has one baseline. Do not accept
+         * vertical advances or negative cluster widths in this profile. */
+        {
+            int64_t advance=0;
+            for(j=0;j<r->count;++j) {
+                uint32_t at=item->offset+r->glyphs[j].cluster;
+                if(r->glyphs[j].y_advance || (at && !(items.boundaries[at-1]&AMDT_U_GRAPHEME))) {
+                    status=AMDT_RENDER_ERROR; goto done;
+                }
+                advance+=r->glyphs[j].x_advance;
+                if(j+1==r->count || r->glyphs[j+1].cluster!=r->glyphs[j].cluster) {
+                    if(advance<0) { status=AMDT_RENDER_ERROR; goto done; }
+                    advance=0;
+                }
+            }
+        }
+        count+=r->count;
+        span.run->x_advance+=r->x_advance;
+        if(r->ascent>span.run->ascent) span.run->ascent=r->ascent;
+        if(r->descent>span.run->descent) span.run->descent=r->descent;
+    }
+    span.run->glyphs=malloc((size_t)count*sizeof(*span.run->glyphs));
+    span.faces=malloc((size_t)count*sizeof(*span.faces));
+    if(!span.run->glyphs || !span.faces) { status=AMDT_OUT_OF_MEMORY; goto done; }
+    span.run->count=count; span.font=parts[0].font;
+    for(i=0;i<items.count;++i) {
+        const amdt_hb_run *r=parts[i].run;
+        for(j=0;j<r->count;++j,++k) {
+            span.run->glyphs[k]=r->glyphs[j];
+            span.run->glyphs[k].cluster+=items.items[i].offset;
+            span.faces[k]=parts[i].font;
+        }
+    }
+    *out=span; memset(&span,0,sizeof(span)); status=AMDT_OK;
+done:
+    if(parts) for(i=0;i<items.count;++i) amdt_hb_run_free(parts[i].run);
+    free(parts); amdt_script_items_free(&items); span_free(&span); return status;
+}
+#endif
+
+static amdt_status shape_span(const amdt_cairo_fonts *fonts,amdt_style style,
+                              const char *s,size_t n,shaped_span *span)
+{
+    amdt_status status;
+    memset(span,0,sizeof(*span));
+    status=shape_single(fonts,style,s,n,&span->font,&span->run);
+#ifdef AMDT_WITH_UNIBREAK
+    /* Only mixed-script text needs the new itemizer. Existing single
+     * script missing-glyph failures and unsupported direction stay errors. */
+    if(status==AMDT_RENDER_ERROR && !amdt_hb_single_ltr_span(s,n))
+        status=shape_mixed(fonts,style,s,n,span);
+#endif
+    return status;
+}
+
 static int measure_span(void *context,const char *s,size_t n,amdt_style style,amdt_metrics *m)
 {
-    const amdt_cairo_font *font=NULL;
-    amdt_hb_run *run=NULL;
-    if(shape_span(context,style,s,n,&font,&run)!=AMDT_OK) return 0;
-    m->bytes=n; m->advance=(uint32_t)run->x_advance;
-    m->ascent=run->ascent; m->descent=run->descent;
-    amdt_hb_run_free(run); return 1;
+    shaped_span span={0};
+    if(shape_span(context,style,s,n,&span)!=AMDT_OK) return 0;
+    m->bytes=n; m->advance=(uint32_t)span.run->x_advance;
+    m->ascent=span.run->ascent; m->descent=span.run->descent;
+    span_free(&span); return 1;
 }
 
 int amdt_cairo_unicode_breaks_available(void)
@@ -177,9 +280,8 @@ int amdt_cairo_unicode_breaks_available(void)
 }
 
 #ifdef AMDT_WITH_UNIBREAK
-/* The whole input must still satisfy the existing one-script LTR and
- * fallback coverage policy. Intersect Unicode soft/grapheme boundaries
- * with safe HarfBuzz cluster starts in its full shaped run. Never split
+/* Intersect Unicode soft/grapheme boundaries with safe HarfBuzz
+ * cluster starts from the full single or itemized LTR span. Never split
  * an unsafe contextual cluster, even at a Unicode opportunity. */
 static int same_glyph(const amdt_hb_glyph *whole,const amdt_hb_glyph *part,size_t start)
 {
@@ -188,23 +290,28 @@ static int same_glyph(const amdt_hb_glyph *whole,const amdt_hb_glyph *part,size_
            whole->x_offset==part->x_offset && whole->y_offset==part->y_offset;
 }
 
+static const amdt_cairo_font *glyph_face(const shaped_span *span,uint32_t i)
+{ return span->faces?span->faces[i]:span->font; }
+
 static amdt_status cjk_breaks(void *context,const char *s,size_t n,amdt_style style,
                               unsigned char *out)
 {
-    const amdt_cairo_font *font=NULL;
-    amdt_hb_run *run=NULL;
+    shaped_span whole={0};
+    amdt_hb_run *run;
     amdt_status status;
     size_t i,start=0;
-    uint32_t j=0,matched=0;
-    int any=0,compatible=1;
+    uint32_t j=0,matched=0,ascent=0,descent=0;
+    int any=0,compatible=1,single_cjk=amdt_hb_cjk_span(s,n);
     memset(out,0,n);
-    if(!amdt_hb_cjk_span(s,n)) return AMDT_OK;
+    if(!single_cjk && amdt_hb_single_ltr_span(s,n)) return AMDT_OK;
     status=amdt_unicode_boundaries(s,n,out,n);
     if(status!=AMDT_OK) return status;
     for(i=0;i<n;++i) if(out[i]&AMDT_U_SOFT) { any=1; break; }
     if(!any) { memset(out,0,n); return AMDT_OK; }
-    status=shape_span(context,style,s,n,&font,&run);
+    status=shape_span(context,style,s,n,&whole);
     if(status!=AMDT_OK) return status;
+    if(!single_cjk && !whole.cjk) { memset(out,0,n); span_free(&whole); return AMDT_OK; }
+    run=whole.run;
     any=0;
     for(i=0;i<n;++i) {
         int allowed=0;
@@ -221,35 +328,40 @@ static amdt_status cjk_breaks(void *context,const char *s,size_t n,amdt_style st
         }
         out[i]=(unsigned char)allowed; any|=allowed;
     }
-    /* Even a safe logical boundary is insufficient if the independent
-     * span selector chooses a different face or the script guess changes
-     * shaping. Validate exact concatenated glyph/cluster/position data.
-     * If any segment differs, keep the original indivisible span. */
+    /* Verify independent shaping including each exact face. A new line
+     * can have smaller metrics than the mixed original; all segment maxima
+     * must reproduce the original metrics. No altered punctuation or
+     * fallback face is accepted merely because its glyph ID happens to match. */
     if(any) for(i=0;i<n;++i) {
         if(out[i] || i+1==n) {
-            const amdt_cairo_font *part_font=NULL;
-            amdt_hb_run *part=NULL;
+            shaped_span part={0};
             uint32_t k;
-            status=shape_span(context,style,s+start,i+1-start,&part_font,&part);
+            status=shape_span(context,style,s+start,i+1-start,&part);
             if(status!=AMDT_OK) {
                 if(status!=AMDT_OUT_OF_MEMORY) status=AMDT_OK;
                 compatible=0; break;
             }
-            if(part_font!=font || part->ascent!=run->ascent || part->descent!=run->descent ||
-               part->count>run->count-matched) compatible=0;
-            else for(k=0;k<part->count;++k) {
-                if(!same_glyph(&run->glyphs[matched+k],&part->glyphs[k],start)) {
+            if(part.run->count>run->count-matched ||
+               (!whole.faces && (part.run->ascent!=run->ascent || part.run->descent!=run->descent))) compatible=0;
+            else for(k=0;k<part.run->count;++k) {
+                if(glyph_face(&whole,matched+k)!=glyph_face(&part,k) ||
+                   !same_glyph(&run->glyphs[matched+k],&part.run->glyphs[k],start)) {
                     compatible=0; break;
                 }
             }
-            if(compatible) matched+=part->count;
-            amdt_hb_run_free(part);
+            if(compatible) {
+                matched+=part.run->count;
+                if(part.run->ascent>ascent) ascent=part.run->ascent;
+                if(part.run->descent>descent) descent=part.run->descent;
+            }
+            span_free(&part);
             if(!compatible) break;
             start=i+1;
         }
     }
-    if(!compatible || (any && matched!=run->count)) memset(out,0,n);
-    amdt_hb_run_free(run); return status;
+    if(!compatible || (any && (matched!=run->count || ascent!=run->ascent ||
+       descent!=run->descent))) memset(out,0,n);
+    span_free(&whole); return status;
 }
 #endif
 
@@ -415,15 +527,15 @@ static amdt_status draw_run(cairo_t *cr,const amdt_cairo_font *font,const amdt_h
 /* Shape precisely the fragment used by layout. Tabs and collapsed spaces
  * shape a space; their logical range remains the original semantic byte(s). */
 static amdt_status shape_fragment(const amdt_cairo_page *page,const amdt_fragment *f,
-                                   const amdt_cairo_font **selected,amdt_hb_run **run)
+                                   shaped_span *span)
 {
     const amdt_node *node=amdt_get_node(page->doc,f->node);
-    const amdt_cairo_font *font=NULL;
+    amdt_hb_run *run;
     amdt_view v;
     const char *s;
     size_t n;
     amdt_status status;
-    *run=NULL;
+    memset(span,0,sizeof(*span));
     if (!node) return AMDT_INVALID_ARGUMENT;
     v=amdt_string(page->doc,node->text);
     if (f->flags&AMDT_FRAGMENT_TAB) {
@@ -436,15 +548,15 @@ static amdt_status shape_fragment(const amdt_cairo_page *page,const amdt_fragmen
             return AMDT_INVALID_ARGUMENT;
         s=v.data+f->offset; n=f->length;
     }
-    status=shape_span(&page->fonts,f->style,s,n,&font,run);
+    status=shape_span(&page->fonts,f->style,s,n,span);
     if (status!=AMDT_OK) return status;
-    if ((*run)->direction!=AMDT_HB_LTR || (*run)->missing ||
+    run=span->run;
+    if (run->direction!=AMDT_HB_LTR || run->missing ||
         ((f->flags&AMDT_FRAGMENT_TAB)?
-            ((*run)->x_advance<=0 || (uint64_t)f->advance>(uint64_t)(*run)->x_advance*AMDT_DEFAULT_TAB_COLUMNS || !f->advance):
-            (*run)->x_advance!=f->advance) || (*run)->ascent!=f->ascent || (*run)->descent!=f->descent) {
-        amdt_hb_run_free(*run); *run=NULL; return AMDT_RENDER_ERROR;
+            (run->x_advance<=0 || (uint64_t)f->advance>(uint64_t)run->x_advance*AMDT_DEFAULT_TAB_COLUMNS || !f->advance):
+            run->x_advance!=f->advance) || run->ascent!=f->ascent || run->descent!=f->descent) {
+        span_free(span); return AMDT_RENDER_ERROR;
     }
-    *selected=font;
     return AMDT_OK;
 }
 static uint32_t logical_end(const amdt_fragment *f)
@@ -505,33 +617,53 @@ static void paint_selection(cairo_t *cr,const amdt_line *line,const amdt_fragmen
     }
 }
 
+static amdt_status draw_span(cairo_t *cr,const shaped_span *span,double x,
+                             double baseline,const unsigned char *colors)
+{
+    const amdt_hb_run *run=span->run;
+    uint32_t i=0,j,k;
+    int64_t pen=0;
+    if(!span->faces) return draw_run(cr,span->font,run,x,baseline,colors);
+    while(i<run->count) {
+        amdt_hb_run part=*run;
+        amdt_status status;
+        j=i+1;
+        while(j<run->count && span->faces[j]==span->faces[i]) ++j;
+        part.glyphs=run->glyphs+i; part.count=j-i;
+        status=draw_run(cr,span->faces[i],&part,x+px(pen),baseline,colors);
+        if(status!=AMDT_OK) return status;
+        for(k=i;k<j;++k) pen+=run->glyphs[k].x_advance;
+        i=j;
+    }
+    return AMDT_OK;
+}
+
 static amdt_status draw_fragment(cairo_t *cr,const amdt_cairo_page *page,
                                  const amdt_line *line,const amdt_fragment *f,
                                  const amdt_cairo_render_options *options)
 {
-    const amdt_cairo_font *font=NULL;
-    amdt_hb_run *run=NULL;
-    amdt_status status=shape_fragment(page,f,&font,&run);
+    shaped_span span={0};
+    amdt_status status=shape_fragment(page,f,&span);
     const unsigned char *colors=NULL;
     double x=px(f->x), baseline=raster_baseline(line);
     if(status!=AMDT_OK) return status;
-    if(options && options->selection) paint_selection(cr,line,f,run,options->selection);
+    if(options && options->selection) paint_selection(cr,line,f,span.run,options->selection);
     if((!options || options->syntax_highlight) && page->syntax && page->syntax[f->node] &&
        !(f->flags&(AMDT_FRAGMENT_TAB|AMDT_FRAGMENT_SPACE)))
         colors=page->syntax[f->node]+f->offset;
     if (f->style.flags&AMDT_STYLE_LINK) cairo_set_source_rgb(cr,0.10,0.30,0.70);
     else cairo_set_source_rgb(cr,0.12,0.15,0.19);
-    status=(f->flags&AMDT_FRAGMENT_TAB)?AMDT_OK:draw_run(cr,font,run,x,baseline,colors);
-    amdt_hb_run_free(run);
-    if (status!=AMDT_OK) return status;
+    status=(f->flags&AMDT_FRAGMENT_TAB)?AMDT_OK:draw_span(cr,&span,x,baseline,colors);
+    if(status!=AMDT_OK) { span_free(&span); return status; }
     if (f->style.flags&AMDT_STYLE_LINK) {
         cairo_rectangle(cr,x,baseline+1,px(f->advance),1);
         cairo_fill(cr);
     }
     if (f->style.flags&AMDT_STYLE_STRIKE) {
-        cairo_rectangle(cr,x,baseline-font->size*0.30,px(f->advance),1);
+        cairo_rectangle(cr,x,baseline-span.font->size*0.30,px(f->advance),1);
         cairo_fill(cr);
     }
+    span_free(&span);
     return cstatus(cairo_status(cr));
 }
 
@@ -874,7 +1006,7 @@ amdt_status amdt_cairo_caret_at(const amdt_cairo_page *page,int32_t x,int32_t y,
 {
     const amdt_line *line=NULL;
     const amdt_fragment *f=NULL;
-    const amdt_cairo_font *font=NULL;
+    shaped_span span={0};
     amdt_hb_run *run=NULL;
     uint64_t best=UINT64_MAX;
     int64_t px_x,px_y,pen;
@@ -904,8 +1036,9 @@ amdt_status amdt_cairo_caret_at(const amdt_cairo_page *page,int32_t x,int32_t y,
     out->node=f->node;
     if(px_x<=f->x) { out->offset=f->offset; return AMDT_OK; }
     if(px_x>=(int64_t)f->x+f->advance) { out->offset=logical_end(f); return AMDT_OK; }
-    status=shape_fragment(page,f,&font,&run);
+    status=shape_fragment(page,f,&span);
     if(status!=AMDT_OK) { out->node=AMDT_NONE; return status; }
+    run=span.run;
     if(!cluster_geometry(f,run))
         out->offset=(px_x-f->x)*2<f->advance?f->offset:logical_end(f);
     else {
@@ -921,7 +1054,7 @@ amdt_status amdt_cairo_caret_at(const amdt_cairo_page *page,int32_t x,int32_t y,
             pen+=advance; i=j;
         }
     }
-    amdt_hb_run_free(run);
+    span_free(&span);
     return AMDT_OK;
 }
 

@@ -83,7 +83,7 @@ test-conformance: check-conformance-deps $(BUILD)/amdt-dump $(BUILD)/md4c-refere
 	$(PYTHON) tests/test_conformance.py $(BUILD)/amdt-dump --spec-dir "$(SPEC_DIR)" --reference $(BUILD)/md4c-reference --report $(BUILD)/conformance.json
 
 clean:
-	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
+	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
 
 # Optional host OpenType qualification; default build remains dependency-free
 # except for the pinned MD4C sources. Override flags for alternative SDKs.
@@ -132,9 +132,19 @@ $(BUILD)/test-unicode: tests/test_unicode.c $(UNICODE_OBJS)
 test-unicode: $(BUILD)/test-unicode
 	$(BUILD)/test-unicode "$(UNIBREAK_DIR)/GraphemeBreakTest.txt"
 
+.PHONY: test-itemize
+$(BUILD)/amdt_itemize.o: src/amdt_itemize.c include/amdt_itemize.h include/amdt_unicode.h include/amdt.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(HB_CFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+
+$(BUILD)/test-itemize: tests/test_itemize.c $(BUILD)/amdt_itemize.o $(UNICODE_OBJS)
+	$(CC) $(CPPFLAGS) $(HB_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_itemize.o $(UNICODE_OBJS) $(LDFLAGS) $(HB_LIBS) $(LDLIBS) -o $@
+
+test-itemize: $(BUILD)/test-itemize
+	$(BUILD)/test-itemize
+
 ifeq ($(UNICODE_BREAKS),1)
 CAIRO_UNICODE_FLAGS = -DAMDT_WITH_UNIBREAK=1
-CAIRO_UNICODE_OBJS = $(UNICODE_OBJS)
+CAIRO_UNICODE_OBJS = $(UNICODE_OBJS) $(BUILD)/amdt_itemize.o
 CAIRO_OBJ = $(BUILD)/amdt_cairo_unicode.o
 CAIRO_TEST = $(BUILD)/test-cairo-unicode
 CAIRO_RENDER = $(BUILD)/amdt-render-unicode
@@ -150,7 +160,7 @@ CAIRO_LIBS ?= $(shell pkg-config --libs cairo freetype2)
 CAIRO_FONT_DIR ?= /usr/share/fonts/truetype/dejavu
 
 .PHONY: test-cairo render-demo
-$(CAIRO_OBJ): src/amdt_cairo.c include/amdt_cairo.h include/amdt_unicode.h include/amdt_action.h include/amdt_selection.h include/amdt_syntax.h include/amdt_hb.h include/amdt_layout.h include/amdt.h | $(BUILD)
+$(CAIRO_OBJ): src/amdt_cairo.c include/amdt_cairo.h include/amdt_unicode.h include/amdt_itemize.h include/amdt_action.h include/amdt_selection.h include/amdt_syntax.h include/amdt_hb.h include/amdt_layout.h include/amdt.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(HB_CFLAGS) $(CAIRO_CFLAGS) $(CAIRO_UNICODE_FLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
 $(CAIRO_RENDER): tools/amdt-render.c tools/host_fonts.h $(CAIRO_OBJ) $(CAIRO_UNICODE_OBJS) $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a

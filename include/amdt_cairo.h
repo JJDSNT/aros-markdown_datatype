@@ -34,8 +34,10 @@ void amdt_cairo_font_free(amdt_cairo_font *font);
  * The portfolio is copied; the font objects themselves stay borrowed.
  * Width is outer page width in pixels, 1..4096. The content inset is
  * min(12, width/4) pixels. Returned layout uses content-relative 1/64-pixel units.
- * Preserves the conservative single-script LTR restrictions. Missing glyphs
- * may be covered by an explicitly provided fallback face; otherwise fail. */
+ * Default: conservative single-script LTR spans. With the optional Unicode
+ * adapter, restricted mixed LTR scripts can be itemized at grapheme
+ * boundaries and shaped with their own faces. Missing glyphs may be
+ * covered by an explicitly provided fallback face; otherwise fail. No bidi. */
 amdt_status amdt_cairo_page_build(const amdt_document *doc, const amdt_cairo_fonts *fonts,
                                  uint32_t width, amdt_cairo_page **out);
 void amdt_cairo_page_free(amdt_cairo_page *page);
@@ -44,7 +46,7 @@ uint32_t amdt_cairo_page_width(const amdt_cairo_page *page); /* outer extent inc
 uint32_t amdt_cairo_page_height(const amdt_cairo_page *page); /* natural outer height in pixels */
 
 /* True when built with the optional pinned Unicode boundary adapter.
- * The current profile uses it only within single-script CJK prose spans. */
+ * Enables restricted mixed LTR itemization and conservative CJK wrapping. */
 int amdt_cairo_unicode_breaks_available(void);
 
 /* Optional, best-effort per-page vertical ink index for repeated viewports.
