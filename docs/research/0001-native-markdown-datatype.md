@@ -120,7 +120,7 @@ Recommendation: prove A early, but keep the portable model and layout interface 
 | R5 | Encoding and robustness | UTF-8 validation, tested Unicode display/fallback and clipboard policy; malformed input, deep nesting, long lines, large documents, empty and tiny windows, OOM, cancel on relayout/close, multiple instances, deterministic endian tests. |
 | R6 | Release and upstream integration | Native hosted x86-64 and big-endian m68k qualification with evidence; packaging descriptor/class, build integration and docs; regressions for ascii, html, AmigaGuide and MultiView; proposed upstream PR after review. |
 
-R0 is not fully accepted (no native test yet and license/version selection provisional). No implementation gate is marked done.
+R0 is not fully accepted (no native test yet and original-code license selection provisional). The [portable core checkpoint](../portable-core.md) implements the host semantic-model portion of R2, selected GFM semantics of R4, and UTF-8/limits/ownership/failure-path portions of R5. MD4C v0.6.0 is pinned for this implementation; the full conformance suite, layout and native tests remain open. No native implementation gate is marked done.
 
 ### Graphics-port hardening workstream (accepted 2026-12-18)
 
@@ -142,4 +142,4 @@ The initial descriptor, parser and serialized renderer proofs are not blocked on
 3. Which GFM features are mandatory for initial release; raw HTML inert-text vs omission; optional footnotes/admonitions later.
 4. Exact external-link and local-image policy; picture DataType failure/fallback.
 5. Licensing for original code and third-party imports, AROS-compatible build/packaging, resource limits based on measured m68k footprint.
-6. AROS-native test budget and availability of toolchains. The current host probe is only parser-level evidence.
+6. AROS-native test budget and availability of toolchains. The host probe and portable-core tests are evidence of parser/model behavior, not native qualification.

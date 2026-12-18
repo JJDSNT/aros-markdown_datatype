@@ -1,0 +1,83 @@
+/* Host-only diagnostic CLI; the core itself uses no file I/O. */
+#include "amdt.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <inttypes.h>
+
+static void json_view(amdt_view s)
+{
+    size_t i;
+    putchar('"');
+    for (i = 0; i < s.length; i++) {
+        unsigned char c = (unsigned char)s.data[i];
+        if (c == '"' || c == '\\') { putchar('\\'); putchar(c); }
+        else if (c < 32) printf("\\u%04x", (unsigned)c);
+        else putchar(c);
+    }
+    putchar('"');
+}
+
+static void index_json(uint32_t i)
+{
+    if (i == AMDT_NONE) fputs("null", stdout);
+    else printf("%" PRIu32, i);
+}
+
+int main(int argc, char **argv)
+{
+    FILE *f;
+    unsigned char *data;
+    size_t length;
+    amdt_options o;
+    amdt_document *doc = NULL;
+    amdt_status s;
+    uint32_t i;
+    int arg = 1;
+    amdt_options_init(&o);
+    if (arg < argc && strcmp(argv[arg], "--gfm") == 0) { o.gfm = 1; arg++; }
+    if (argc - arg != 1) {
+        fputs("Usage: amdt-dump [--gfm] file-or--\n", stderr);
+        return 2;
+    }
+    f = strcmp(argv[arg], "-") == 0 ? stdin : fopen(argv[arg], "rb");
+    if (!f) { perror(argv[arg]); return 2; }
+    data = malloc(o.max_source_bytes + 1);
+    if (!data) { if (f != stdin) fclose(f); return 2; }
+    length = fread(data, 1, o.max_source_bytes + 1, f);
+    if (ferror(f) || length > o.max_source_bytes) {
+        fputs("Read failed or input exceeds configured limit\n", stderr);
+        if (f != stdin) fclose(f);
+        free(data);
+        return 2;
+    }
+    if (f != stdin) fclose(f);
+    s = amdt_parse(data, length, &o, &doc);
+    free(data);
+    if (s != AMDT_OK) { fprintf(stderr, "%s\n", amdt_status_name(s)); return 1; }
+    printf("{\"source_bytes\":%zu,\"nodes\":[", amdt_source(doc).length);
+    for (i = 0; i < amdt_node_count(doc); i++) {
+        const amdt_node *n = amdt_get_node(doc, i);
+        if (i) putchar(',');
+        printf("{\"id\":%" PRIu32 ",\"kind\":\"%s\",\"parent\":", i, amdt_kind_name(n->kind));
+        index_json(n->parent);
+        fputs(",\"first_child\":", stdout); index_json(n->first_child);
+        fputs(",\"next_sibling\":", stdout); index_json(n->next_sibling);
+        fputs(",\"text\":", stdout); json_view(amdt_string(doc, n->text));
+        fputs(",\"target\":", stdout); json_view(amdt_string(doc, n->target));
+        fputs(",\"title\":", stdout); json_view(amdt_string(doc, n->title));
+        fputs(",\"info\":", stdout); json_view(amdt_string(doc, n->info));
+        printf(",\"heading_level\":%" PRIu32 ",\"ordered_start\":%" PRIu32
+               ",\"table_columns\":%" PRIu32 ",\"head_rows\":%" PRIu32 ",\"body_rows\":%" PRIu32
+               ",\"alignment\":%u,\"task\":%u,\"marker\":%u,\"tight\":%u,\"autolink\":%u"
+               ",\"task_source_offset\":",
+               n->heading_level, n->ordered_start, n->table_columns, n->head_rows, n->body_rows,
+               (unsigned)n->alignment, (unsigned)n->task, (unsigned)n->marker,
+               (unsigned)n->tight, (unsigned)n->autolink);
+        index_json(n->task_source_offset);
+        putchar('}');
+    }
+    puts("]}");
+    amdt_free(doc);
+    return ferror(stdout) ? 1 : 0;
+}

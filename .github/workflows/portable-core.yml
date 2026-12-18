@@ -1,0 +1,38 @@
+name: Portable Markdown core
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - 'tests/**'
+      - 'tools/**'
+      - 'Makefile'
+      - '.github/workflows/portable-core.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - 'tests/**'
+      - 'tools/**'
+      - 'Makefile'
+      - '.github/workflows/portable-core.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable-core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch exact MD4C dependency and verify all hashes
+        run: make deps
+      - name: Build and test portable core
+        run: make test
+      - name: Run address, undefined-behavior, and leak checks
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1
+        run: make sanitize

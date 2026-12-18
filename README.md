@@ -6,7 +6,7 @@ This is an independent contribution to the native AROS document infrastructure.
 
 ## Status
 
-Research phase — **no AROS binary or installed DataType exists in this repository yet.**
+Portable core implementation began — **no AROS binary or installed DataType exists in this repository yet.**
 
 The first source audit identified the existing AROS HTML and AmigaGuide DataTypes, fixed-font restrictions in the text superclass, and UTF-8 detection and rendering constraints. A Linux host smoke probe of MD4C v0.6.0 has validated the event-oriented parser approach, but AROS runtime qualification is still pending.
 
@@ -17,6 +17,18 @@ The first source audit identified the existing AROS HTML and AmigaGuide DataType
 - [Pixman TLS and resident-library concurrency research](docs/research/0003-pixman-tls-concurrency.md)
 
 The second audit confirms an existing static Cairo port in AROS contrib, native charset/Unicode tables, FreeType/Fontconfig and a HarfBuzz port. It identifies a native Cairo-to-RastPort bridge and the Cairo port's disabled mutexes as a critical qualification constraint. A Linux host exercise demonstrates the difference between simple UTF-8-to-glyph conversion and true shaping. Cairo is the leading candidate for the rich renderer, pending native linkage, lifecycle, memory, concurrency and endian tests.
+
+## Portable implementation
+
+The initial C99 semantic document model is implemented and exercised on a Linux host. It wraps an exact, hash-verified MD4C v0.6.0 dependency, preserves original UTF-8 bytes, models selected GFM features, and provides bounded parsing, cancellation and a JSON diagnostic. Host tests cover representative syntax and failure paths; this is not a full conformance result or native qualification.
+
+```sh
+make deps
+make test
+make sanitize
+```
+
+See the [portable core contract, test evidence and remaining gates](docs/portable-core.md). The layout engine and DataTypes adapter are still pending.
 
 ## Planned graphics-port hardening
 
@@ -29,7 +41,7 @@ See the [port hardening roadmap and acceptance gates](docs/research/0002-cairo-c
 ## Proposed direction
 
 - Native BOOPSI DataType and installable file descriptor.
-- Use a pinned portable C parser (MD4C is the leading candidate).
+- Use a pinned portable C parser (MD4C v0.6.0 is used in the host implementation; native qualification is pending).
 - Separate the input, semantic document model, layout, rendering and DataType integration.
 - Target CommonMark 0.31.2, then explicitly selected GFM extensions; distinguish parsing correctness from visual support.
 - Preserve UTF-8 source, with a defined rendering fallback where the native graphics stack cannot display a glyph.
