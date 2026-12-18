@@ -33,16 +33,21 @@ remains independent of Sapience, Bellatrix and other application projects.
   (968 scopes). Existing visual layout stays unchanged.
 - [x] [Portable bidi provider and byte mapping](portable-bidi.md):
   optional SheenBidi 2.7 (Unicode 15.1), 91,707/91,707 character corpus
-  cases, independent paragraph/line results; native qualification and
-  renderer integration not accepted.
+  cases, independent paragraph/line results; native qualification open.
+- [x] [Directed line shaping and Cairo raster proof](portable-bidi-shape.md):
+  optional visual item ordering, contextual shaping across link/style
+  boundaries, atomic cross-style graphemes, mirrored punctuation,
+  fallback and actual line pixels, 7 focused host groups. Separate
+  from existing page renderer; no visual selection/navigation accepted.
 - [ ] Complete class-based BidiTest, allocation-failure, memory/time
   and native compiler/provider qualification for bidi.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
   itemization/line-breaking (full line-break corpus, language/punctuation
-  tailoring, directed shaping with resolved bidi runs, cross-style grapheme/caret policy), font
+  tailoring, fit/reshape loop using the directed line shaper, bidi visual
+  cluster/caret and clickable-link geometry, logical copy), font
   discovery/style matching and emoji/color fallback. Restricted mixed LTR
-  spans now work in the optional profile; other mixed/RTL spans remain
-  explicitly unsupported. Compare native charset.library and
+  spans work in the existing optional page profile; directed RTL is a
+  separate line-only proof. Complete bidi page reflow remains unsupported. Compare native charset.library and
   utf8proc.library before choosing production segmentation provider;
   qualify optional libunibreak on each native architecture if retained.
 - [ ] Optimize remaining interactive costs (visible shaped-run cache

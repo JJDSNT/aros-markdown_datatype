@@ -96,8 +96,9 @@ void amdt_hb_run_free(amdt_hb_run *run)
     free(run);
 }
 
-amdt_status amdt_hb_shape(const amdt_hb_font *font, const char *s, size_t n,
-                          amdt_hb_direction direction, amdt_hb_run **out)
+static amdt_status shape_range(const amdt_hb_font *font,const char *s,size_t context_length,
+                               size_t offset,size_t n,amdt_hb_direction direction,
+                               hb_script_t script,int contextual,amdt_hb_run **out)
 {
     hb_buffer_t *buf;
     hb_direction_t dir;
@@ -108,16 +109,27 @@ amdt_status amdt_hb_shape(const amdt_hb_font *font, const char *s, size_t n,
     unsigned i,count,positions;
     if (!out) return AMDT_INVALID_ARGUMENT;
     *out=NULL;
-    if (!font || (!s && n) || (direction!=AMDT_HB_AUTO && direction!=AMDT_HB_LTR &&
+    if (!font || (!s && context_length) || (direction!=AMDT_HB_AUTO && direction!=AMDT_HB_LTR &&
         direction!=AMDT_HB_RTL)) return AMDT_INVALID_ARGUMENT;
-    if (n>RUN_LIMIT || n>INT_MAX) return AMDT_LIMIT;
-    if (!valid_utf8((const unsigned char *)s,n)) return AMDT_INVALID_UTF8;
+    if (context_length>RUN_LIMIT || context_length>INT_MAX) return AMDT_LIMIT;
+    if (offset>context_length || n>context_length-offset) return AMDT_INVALID_ARGUMENT;
+    if (!valid_utf8((const unsigned char *)s,context_length)) return AMDT_INVALID_UTF8;
+    if ((offset<context_length && ((unsigned char)s[offset]&0xc0u)==0x80u) ||
+        (offset+n<context_length && ((unsigned char)s[offset+n]&0xc0u)==0x80u))
+        return AMDT_INVALID_ARGUMENT;
     buf=hb_buffer_create();
     if (!hb_buffer_allocation_successful(buf)) { status=AMDT_OUT_OF_MEMORY; goto done; }
     hb_buffer_set_cluster_level(buf,HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES);
     if (direction!=AMDT_HB_AUTO)
         hb_buffer_set_direction(buf,direction==AMDT_HB_LTR ? HB_DIRECTION_LTR : HB_DIRECTION_RTL);
-    if (n) hb_buffer_add_utf8(buf,s,(int)n,0,(int)n);
+    if (contextual) {
+        hb_buffer_flags_t flags=HB_BUFFER_FLAG_DEFAULT;
+        if (!offset) flags=(hb_buffer_flags_t)(flags|HB_BUFFER_FLAG_BOT);
+        if (offset+n==context_length) flags=(hb_buffer_flags_t)(flags|HB_BUFFER_FLAG_EOT);
+        hb_buffer_set_flags(buf,flags);
+        hb_buffer_set_script(buf,script);
+    }
+    if (n) hb_buffer_add_utf8(buf,s,(int)context_length,(unsigned)offset,(int)n);
     /* Avoid the host process's default locale; caller language tailoring is
      * deliberately not implemented at this checkpoint. */
     hb_buffer_set_language(buf,hb_language_from_string("und",-1));
@@ -143,10 +155,10 @@ amdt_status amdt_hb_shape(const amdt_hb_font *font, const char *s, size_t n,
     run->direction=dir==HB_DIRECTION_RTL ? AMDT_HB_RTL : AMDT_HB_LTR;
     for (i=0; i<count; ++i) {
         amdt_hb_glyph *g=&run->glyphs[i];
-        if (info[i].cluster>=n || ((unsigned char)s[info[i].cluster]&0xc0u)==0x80u ||
+        if (info[i].cluster<offset || info[i].cluster>=offset+n || ((unsigned char)s[info[i].cluster]&0xc0u)==0x80u ||
             (i && (dir==HB_DIRECTION_LTR ? info[i].cluster<info[i-1].cluster :
                                             info[i].cluster>info[i-1].cluster))) goto done;
-        g->glyph=info[i].codepoint; g->cluster=info[i].cluster;
+        g->glyph=info[i].codepoint; g->cluster=(uint32_t)(info[i].cluster-offset);
         g->x_advance=pos[i].x_advance; g->y_advance=pos[i].y_advance;
         g->x_offset=pos[i].x_offset; g->y_offset=pos[i].y_offset;
         g->flags=hb_glyph_info_get_glyph_flags(&info[i])&HB_GLYPH_FLAG_UNSAFE_TO_BREAK
@@ -159,6 +171,24 @@ done:
     amdt_hb_run_free(run);
     hb_buffer_destroy(buf);
     return status;
+}
+
+amdt_status amdt_hb_shape(const amdt_hb_font *font,const char *s,size_t n,
+                          amdt_hb_direction direction,amdt_hb_run **out)
+{
+    return shape_range(font,s,n,0,n,direction,HB_SCRIPT_INVALID,0,out);
+}
+
+amdt_status amdt_hb_shape_range(const amdt_hb_font *font,const char *s,size_t context_length,
+                                uint32_t offset,uint32_t length,amdt_hb_direction direction,
+                                uint32_t script_tag,amdt_hb_run **out)
+{
+    hb_script_t script=hb_script_from_iso15924_tag((hb_tag_t)script_tag);
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    *out=NULL;
+    if(!s || !length || (direction!=AMDT_HB_LTR && direction!=AMDT_HB_RTL) ||
+       script==HB_SCRIPT_INVALID || script==HB_SCRIPT_UNKNOWN) return AMDT_INVALID_ARGUMENT;
+    return shape_range(font,s,context_length,offset,length,direction,script,1,out);
 }
 
 /* Conservative single-script LTR layout profile. This is not bidi

@@ -42,6 +42,14 @@ void amdt_hb_font_free(amdt_hb_font *font);
  * On failure *out is NULL. Font must remain alive while glyph IDs are used. */
 amdt_status amdt_hb_shape(const amdt_hb_font *font, const char *utf8, size_t length,
                           amdt_hb_direction direction, amdt_hb_run **out);
+/* Shape one nonempty item with logical pre/post context from the same
+ * directional line run. script_tag is the ISO 15924 four-letter tag
+ * packed in big-endian character order (e.g. 0x41726162 for Arab), not
+ * a machine-endian byte representation. Clusters are ITEM-relative.
+ * Direction must be explicit. No context from another visual line. */
+amdt_status amdt_hb_shape_range(const amdt_hb_font *font,const char *context,size_t context_length,
+                                uint32_t offset,uint32_t length,amdt_hb_direction direction,
+                                uint32_t script_tag,amdt_hb_run **out);
 void amdt_hb_run_free(amdt_hb_run *run);
 
 /* Recognize the existing conservative single-script LTR profile. */

@@ -66,6 +66,15 @@ jobs:
         run: make unicode-deps
       - name: Qualify Unicode boundaries, paragraph analysis, LTR itemization and CJK wrapping
         run: make BUILD=build/unicode UNICODE_BREAKS=1 test-unicode test-itemize test-cairo render-demo
+      - name: Fetch pinned bidi provider for line shaping
+        run: make bidi-deps
+      - name: Qualify directed shaping and rasterize mixed-direction line
+        run: make BUILD=build/bidi-shape test-bidi-shape
+      - name: Upload experimental bidi line sample
+        uses: actions/upload-artifact@v4
+        with:
+          name: markdown-bidi-line-preview
+          path: build/bidi-shape/markdown-bidi-line.png
       - name: Upload rendered Markdown sample
         uses: actions/upload-artifact@v4
         with:
@@ -78,3 +87,4 @@ jobs:
         run: |
           make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-hb test-cairo render-demo
           make BUILD=build/sanitize-unicode UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode test-itemize test-cairo render-demo
+          make BUILD=build/sanitize-bidi-shape CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-bidi-shape
