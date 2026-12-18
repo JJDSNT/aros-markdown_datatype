@@ -240,7 +240,7 @@ static uint32_t gap(uint32_t a,uint32_t b) { return a>b?a-b:b-a; }
  * then scan every retained stop with an eligible physical line top. */
 static void vertical_geometry_oracle(void)
 {
-    amdt_document *d=parse("ABC אבג DEF long words ארוך mixed text around a link [שלום](#end) and wrap.\n\n~~~c\nint\tx=42;\n\nreturn x;\n~~~\n\n| Left | Right |\n| --- | ---: |\n| A long sentence with many words and many lines | שלום |\n| next | another right phrase |\n| | last |\n\n## End\n\nمرحبا AROS\n");
+    amdt_document *d=parse("ABC אבג DEF long words ארוך mixed text around a link [שלום](#end) and wrap.\n\n~~~c\nint\tx=42;\n\nreturn x; // שלום \xE2\x80\xAE" "B\n~~~\n\n| Left | Right |\n| --- | ---: |\n| A long sentence with many words and many lines | שלום |\n| next | another right phrase |\n| | last |\n\n## End\n\nمرحبا AROS\n");
     amdt_viewer *v=viewer(d,205,85,NULL);
     const amdt_cairo_bidi_page *p=amdt_viewer_bidi_page(v);
     test_stop stops[512]; unsigned count=0,i,j,k,checks=0;
@@ -409,11 +409,35 @@ static void drag_scroll_ticks(void)
     }
     amdt_free(d);
 }
+static void unicode_literal_keyboard(void)
+{
+    amdt_document *d=parse("~~~c\nconst char *s=\"שלום\"; // A\xE2\x80\xAE" "B\n~~~\n");
+    amdt_viewer *v=viewer(d,150,60,NULL);
+    const amdt_cairo_bidi_page *p=amdt_viewer_bidi_page(v);
+    const amdt_bidi_page_box *box=amdt_cairo_bidi_page_box(p,0);
+    uint32_t leaf=amdt_get_node(d,box->block)->first_child,off=(uint32_t)strlen("const char *s=\"");
+    uint32_t control=off+(uint32_t)strlen("שלום\"; // A"),i;
+    amdt_bidi_page_position pos; amdt_caret caret;
+    char copy[64]; size_t n;
+    OK(amdt_viewer_bidi_caret_set(v,(amdt_caret){leaf,off},AMDT_DISPLAY_AFTER));
+    for(i=0;i<4;i++) OK(amdt_viewer_bidi_step(v,-1,1));
+    OK(amdt_viewer_copy_selection(v,copy,sizeof(copy),&n)); CHECK(!strcmp(copy,"שלום") && n==8);
+    OK(amdt_viewer_bidi_caret_set(v,(amdt_caret){leaf,control},AMDT_DISPLAY_AFTER));
+    OK(amdt_viewer_bidi_step(v,1,1));
+    OK(amdt_viewer_copy_selection(v,copy,sizeof(copy),&n)); CHECK(n==3 && !memcmp(copy,"\xE2\x80\xAE",3));
+    OK(amdt_viewer_resize(v,110,60)); p=amdt_viewer_bidi_page(v);
+    OK(amdt_viewer_bidi_caret_get(v,&pos)); OK(amdt_cairo_bidi_page_semantic(p,pos,&caret));
+    CHECK(caret.node==leaf && caret.offset==control+3);
+    OK(amdt_viewer_copy_selection(v,copy,sizeof(copy),&n)); CHECK(n==3 && !memcmp(copy,"\xE2\x80\xAE",3));
+    CHECK(!state(v).can_back);
+    puts("  visual keyboard selects Hebrew and one control-label unit, exact logical bytes retained after reflow");
+    amdt_viewer_free(v); amdt_free(d);
+}
 int main(int argc,char **argv)
 {
     unsigned groups=0; CHECK(argc==3); png_path=argv[2]; OK(host_fonts_load(argv[1],&fonts));
     RUN(gestures_and_actions); RUN(drag_reflow_and_render); RUN(history_and_atomic_resize);
     RUN(visual_keyboard_select_all); RUN(coexistence);
-    RUN(vertical_geometry_oracle); RUN(vertical_preferred_x); RUN(drag_scroll_ticks);
+    RUN(vertical_geometry_oracle); RUN(vertical_preferred_x); RUN(drag_scroll_ticks); RUN(unicode_literal_keyboard);
     host_fonts_free(&fonts); printf("%u bidi viewer groups passed\n",groups); return 0;
 }

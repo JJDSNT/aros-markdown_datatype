@@ -3,7 +3,8 @@
 Checkpoint: 2026-12-18. Extends the [experimental document
 compositor](portable-bidi-page.md), which originally rejected code and
 HTML blocks. It now composes both using the existing restricted LTR
-literal rendering contract. No change to the default page/viewer, OS
+literal rendering contract. The subsequent [source-inspection profile](portable-unicode-literal.md)
+adds RTL islands and visible control/missing-grapheme labels. No change to the default page/viewer, OS
 interfaces, upstream libraries, SDK or accepted native gates.
 
 ## Shared layout and raster
@@ -99,8 +100,9 @@ Five new focused integration groups (normal and ASan/UBSan):
    Syntax toggle changes 826 pixels confined to code bodies.
    Repeated raster and cropped scrolled viewport are exact locally.
 5. Aggregate byte/fragment/glyph limits, cancellation after partial
-   work and unsupported RTL literal text fail atomically. Existing
-   page groups remain green with their updated acceptance policy.
+   work failed atomically; the initial RTL rejection case is historical
+   and now succeeds in the [Unicode literal checkpoint](portable-unicode-literal.md).
+   Existing page groups remain green with their updated acceptance policy.
 
 Normal and sanitized `markdown-bidi-literal.png` SHA-256:
 `20fdb17a10a18b639a52f5b1859204458a4f1d7c7999602394cc5736f55ab487`.
@@ -125,13 +127,11 @@ Previous document compositor checkpoint CI passed.
   focus and OS bindings remain open. The following [vertical navigation
   and drag-scroll checkpoint](portable-bidi-vertical-drag.md) covers the
   portable up/down and explicit scroll-tick primitives.
-- Literal blocks still use the restricted LTR shaping policy;
-  e.g. Arabic/Hebrew source strings in a code block may reject the
-  new page. Decide code-specific bidi policy, control/security
-  presentation, Unicode fallback and literal grapheme handling
-  before declaring full Unicode support. Do not silently reorder or
-  substitute source code. The whole-block copy path uses original
-  semantic bytes; raw Markdown export is a separate contract.
+- The [Unicode literal source-inspection profile](portable-unicode-literal.md)
+  replaces the initial restricted LTR rejection with isolated RTL words,
+  explicit fallback and visible control/missing-grapheme labels. The full
+  language-aware, effect-preserving UTS #55 mode remains open. Whole-block
+  copy uses original semantic bytes; raw Markdown export remains separate.
 - Measure memory and large-document viewport traversal; retained
   literal glyph plans or a bounded cache may be an optimization,
   not a prerequisite for correctness. Complete Unicode class/line

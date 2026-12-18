@@ -6,8 +6,9 @@ extern "C" {
 #endif
 /* Experimental retained document compositor. Separate from the existing
  * page/viewer ABI. Prose, headings, list groups, quotes, rules, GFM cells.
- * Code/HTML blocks reuse the restricted LTR literal layout; unsupported
- * literal shaping fails atomically rather than omitting content.
+ * Code/HTML blocks use source-ordered literal layout with isolated RTL
+ * letter runs and visible control/missing-grapheme labels; unsupported
+ * geometry fails atomically rather than omitting content.
  * The immutable document and font objects must outlive the page; the
  * portfolio is copied. Serialized use, no native ABI or side effects. */
 #define AMDT_BIDI_PAGE_SCOPE_LIMIT 2048u
@@ -41,6 +42,7 @@ typedef struct {
 typedef struct {
     uint32_t scopes,lines,glyphs,probes,probe_bytes;
     uint32_t literal_blocks,literal_bytes,literal_fragments;
+    uint32_t literal_rtl_fragments,literal_escaped_fragments;
 } amdt_bidi_page_stats; /* cumulative fit work, including provisional table pass */
 void amdt_bidi_page_options_init(amdt_bidi_page_options *);
 amdt_status amdt_cairo_bidi_page_build(const amdt_document *,const amdt_cairo_fonts *,

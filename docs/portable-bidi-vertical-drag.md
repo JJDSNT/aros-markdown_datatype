@@ -106,8 +106,9 @@ sanitized runs.
 
 Native timer/capture/key/focus mapping, link traversal, actual clipboard
 and opening authorized URLs/files, native DataTypes class and RastPort
-transfer remain open. Full Unicode literal shaping and safe presentation
-of directional controls in source code are separate next gates. Do not
-silently alter copied bytes. Other retained-page memory, performance,
+transfer remain open. The subsequent [Unicode literal source-inspection
+checkpoint](portable-unicode-literal.md) adds isolated RTL words and
+visible control/missing-glyph labels; full effect-preserving UTS #55
+source display remains a separate gate. Do not silently alter copied bytes. Other retained-page memory, performance,
 bidi class/line-break and Cairo mutex/Pixman TLS native qualification
 gates stay unchanged. See [native-next.md](native-next.md).

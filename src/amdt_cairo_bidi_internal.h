@@ -14,7 +14,7 @@ amdt_status amdt_bidi_canvas_finish(cairo_t *);
 amdt_status amdt_bidi_label(const amdt_cairo_font *,const char *,cairo_t *,double,double,
                             uint32_t *,uint32_t *);
 typedef struct amdt_bidi_literal amdt_bidi_literal;
-typedef struct { uint32_t bytes,lines,fragments,glyphs; } amdt_bidi_literal_stats;
+typedef struct { uint32_t bytes,lines,fragments,glyphs,rtl_fragments,escaped_fragments; } amdt_bidi_literal_stats;
 amdt_status amdt_bidi_literal_build(const amdt_document *,uint32_t block,
                                     const amdt_cairo_fonts *,uint32_t width,
                                     uint32_t max_bytes,uint32_t max_lines,uint32_t max_fragments,uint32_t max_glyphs,

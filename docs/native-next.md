@@ -57,7 +57,7 @@ remains independent of Sapience, Bellatrix and other application projects.
   code/HTML subtree layout and raster, fence/tab/overflow semantics,
   syntax switch, code copy button/action including empty blocks, exact
   semantic literal caret restoration and cross-entry copy; 5 groups.
-  Restricted LTR literal shaping only; full Unicode literal policy open.
+  Initial restricted LTR shaping superseded by the source-inspection checkpoint.
 - [x] [Bidirectional portable viewer](portable-bidi-viewer.md): shared
   controller, click/drag/cancel, copy and link intents, dual-affinity
   caret reflow, scroll/history, visual horizontal keyboard selection
@@ -66,14 +66,19 @@ remains independent of Sapience, Bellatrix and other application projects.
   preferred-X visual line traversal and logical selection, table-column
   policy, bounded host-driven drag scroll in both profiles, overflow hit
   correction; 3 further groups. Native timer/key/capture binding open.
+- [x] [Unicode literal source-inspection profile](portable-unicode-literal.md):
+  isolated same-script RTL letters, original semantic bytes, explicit
+  fallback, atomic visible control/missing-grapheme labels, literal and
+  keyboard tests; 5 further groups. Not full UTS #55 compliance.
 - [ ] Complete class-based BidiTest, allocation-failure, memory/time
   and native compiler/provider qualification for bidi.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
   itemization/line-breaking (full line-break corpus, language/punctuation
-  tailoring and full Unicode literal policy), font discovery/style matching
-  and emoji/color fallback.
-  The experimental bidi page composes prose/lists/tables and reuses the
-  restricted LTR literal code/HTML profile with syntax and copy controls.
+  tailoring), font discovery/style matching and emoji/color fallback.
+  The experimental bidi page composes prose/lists/tables and source-order
+  Unicode code/HTML inspection with syntax and copy controls. Full UTS #55
+  lexical atom ordering, effect-preserving invisible visualization,
+  complete default-ignorable and inline-code policies remain open.
   Complete bidi page support remains open. Compare native charset.library and
   utf8proc.library before choosing production segmentation provider;
   qualify optional libunibreak on each native architecture if retained.

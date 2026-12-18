@@ -7,7 +7,7 @@
 #define OK(x) do { amdt_status s_=(x); if(s_!=AMDT_OK) { fprintf(stderr,"%s:%d: %s: %s\n",__FILE__,__LINE__,#x,amdt_status_name(s_)); exit(1); } } while(0)
 #define RUN(f) do { f(); puts("PASS " #f); groups++; } while(0)
 static host_fonts fonts;
-static const char *png_path;
+static const char *png_path,*unicode_png_path,*cjk_path;
 static amdt_document *parse(const char *md)
 {
     amdt_document *d=NULL; amdt_options o;
@@ -256,15 +256,193 @@ static void literal_limits(void)
     CHECK(amdt_cairo_bidi_page_build(d,&fonts.fonts,200,&o,&p)==AMDT_LIMIT && !p);
     amdt_bidi_page_options_init(&o); o.cancel=cancel; o.cancel_context=&c;
     CHECK(amdt_cairo_bidi_page_build(d,&fonts.fonts,200,&o,&p)==AMDT_CANCELLED && !p);
-    CHECK(amdt_cairo_bidi_page_build(rtl,&fonts.fonts,200,NULL,&p)!=AMDT_OK && !p);
+    p=page(rtl,200); CHECK(amdt_cairo_bidi_page_statistics(p).literal_rtl_fragments==1);
+    amdt_cairo_bidi_page_free(p); p=NULL;
     p=page(d,200); CHECK(amdt_cairo_bidi_page_statistics(p).literal_blocks==2);
     amdt_cairo_bidi_page_free(p); amdt_free(d); amdt_free(rtl);
+}
+static const char *find_bytes(amdt_view v,const char *needle)
+{
+    size_t i,n=strlen(needle);
+    for(i=0;i<=v.length && n<=v.length-i;i++) if(!memcmp(v.data+i,needle,n)) return v.data+i;
+    CHECK(0); return NULL;
+}
+static const amdt_fragment *fragment_at(const amdt_bidi_page_box *b,uint32_t offset)
+{
+    uint32_t i;
+    for(i=0;i<amdt_layout_fragment_count(b->literal);i++) {
+        const amdt_fragment *f=amdt_layout_fragment(b->literal,i);
+        if(f->offset==offset) return f;
+    }
+    CHECK(0); return NULL;
+}
+static void rtl_literal_islands(void)
+{
+    const char *md="~~~c\nconst char *s = \"שלום\"; // مرحبا\nint\tn = 42; // é\n~~~\n";
+    amdt_document *d=parse(md); amdt_cairo_bidi_page *p=page(d,530),*q=page(d,190);
+    const amdt_bidi_page_box *box=amdt_cairo_bidi_page_box(p,0);
+    uint32_t leaf=amdt_get_node(d,box->block)->first_child,i;
+    amdt_view v=amdt_string(d,amdt_get_node(d,leaf)->text);
+    const char *words[]={"שלום","مرحبا"}; char buffer[256]; size_t n;
+    amdt_bidi_page_stats stats=amdt_cairo_bidi_page_statistics(p);
+    amdt_cairo_bitmap *plain=NULL,*selected=NULL;
+    CHECK(stats.literal_rtl_fragments==2 && stats.literal_escaped_fragments==0);
+    CHECK(amdt_cairo_bidi_page_width(q)>190);
+    for(i=0;i<2;i++) {
+        const char *at=find_bytes(v,words[i]); uint32_t off=(uint32_t)(at-v.data),end=off+(uint32_t)strlen(words[i]);
+        const amdt_fragment *f=fragment_at(box,off);
+        amdt_bidi_page_position a=find(p,leaf,off,AMDT_DISPLAY_AFTER),b=find(p,leaf,end,AMDT_DISPLAY_BEFORE);
+        uint32_t ax,ay,bx,by; amdt_selection r; 
+        CHECK(at && f->length==end-off && f->advance);
+        if(i==0) {
+            const amdt_fragment *next=fragment_at(box,end);
+            CHECK(v.data[off-1]=='"' && v.data[end]=='"' && next->x==f->x+f->advance);
+        }
+        OK(amdt_cairo_bidi_page_caret_point(p,a,&ax,&ay)); OK(amdt_cairo_bidi_page_caret_point(p,b,&bx,&by));
+        CHECK(ax==box->x*64+f->x+f->advance && bx==box->x*64+f->x && ax>bx && ay==by);
+        OK(amdt_cairo_bidi_page_selection(p,b,a,&r)); OK(amdt_selection_copy(d,&r,buffer,sizeof(buffer),&n));
+        CHECK(n==strlen(words[i]) && !memcmp(buffer,words[i],n));
+        {
+            amdt_bidi_page_position aa=find(q,leaf,off,AMDT_DISPLAY_AFTER),bb=find(q,leaf,end,AMDT_DISPLAY_BEFORE);
+            OK(amdt_cairo_bidi_page_selection(q,aa,bb,&r));
+            OK(amdt_selection_copy(d,&r,buffer,sizeof(buffer),&n)); CHECK(!strcmp(buffer,words[i]));
+        }
+        if(i==0) {
+            uint32_t x,y,changed=0;
+            OK(amdt_cairo_bidi_page_render(p,530,amdt_cairo_bidi_page_height(p),0,0,NULL,NULL,&plain));
+            OK(amdt_cairo_bidi_page_render(p,530,amdt_cairo_bidi_page_height(p),0,0,&r,NULL,&selected));
+            for(y=0;y<amdt_cairo_bidi_page_height(p);y++) for(x=0;x<530;x++) {
+                if(pixel(plain,x,y)!=pixel(selected,x,y)) {
+                    CHECK(x>=bx/64 && x<=(ax+63)/64); changed++;
+                }
+            }
+            CHECK(changed>50); amdt_cairo_bitmap_free(plain); amdt_cairo_bitmap_free(selected);
+        }
+    }
+    OK(amdt_action_copy_code(d,copy_hit(p,box),buffer,sizeof(buffer),&n));
+    CHECK(n==v.length && !memcmp(buffer,v.data,n));
+    printf("  two real RTL islands, source-ordered ASCII delimiters, %zu original code bytes, selection/affinity survives reflow\n",n);
+    amdt_cairo_bidi_page_free(q); amdt_cairo_bidi_page_free(p); amdt_free(d);
+}
+static void visible_controls_and_missing(void)
+{
+    /* All 12 Bidi_Control scalars, plus ZWSP, LS, PS and unsupported
+     * noncharacter. No bidi controls are put directly in test source. */
+    const char *ctrl[]={"\xD8\x9C","\xE2\x80\x8E","\xE2\x80\x8F",
+        "\xE2\x80\xAA","\xE2\x80\xAB","\xE2\x80\xAC","\xE2\x80\xAD","\xE2\x80\xAE",
+        "\xE2\x81\xA6","\xE2\x81\xA7","\xE2\x81\xA8","\xE2\x81\xA9",
+        "\xE2\x80\x8B","\xE2\x80\xA8","\xE2\x80\xA9","\xF4\x8F\xBF\xBF"};
+    char md[1024]="~~~c\n",buffer[1024]; size_t used=strlen(md),n; unsigned i;
+    amdt_document *d; amdt_cairo_bidi_page *p;
+    const amdt_bidi_page_box *box;
+    uint32_t leaf,x,y,warning=0,changed=0;
+    amdt_view text; amdt_cairo_bitmap *on=NULL,*off=NULL;
+    amdt_bidi_page_render_options opts={NULL,NULL,0}; amdt_bidi_page_stats stats;
+    for(i=0;i<sizeof(ctrl)/sizeof(ctrl[0]);i++) {
+        CHECK(snprintf(md+used,sizeof(md)-used,"int x = 1; // A%sB\n",ctrl[i])>0); used=strlen(md);
+    }
+    CHECK(snprintf(md+used,sizeof(md)-used,"// é A\xEF\xB8\x8F\n~~~\n")>0);
+    d=parse(md); p=page(d,460); box=amdt_cairo_bidi_page_box(p,0); leaf=amdt_get_node(d,box->block)->first_child;
+    text=amdt_string(d,amdt_get_node(d,leaf)->text); stats=amdt_cairo_bidi_page_statistics(p);
+    CHECK(stats.literal_escaped_fragments==17 && stats.literal_rtl_fragments==0);
+    CHECK(amdt_layout_line_count(box->literal)==18);
+    OK(amdt_cairo_bidi_page_render(p,460,amdt_cairo_bidi_page_height(p),0,0,NULL,NULL,&on));
+    OK(amdt_cairo_bidi_page_render_ex(p,460,amdt_cairo_bidi_page_height(p),0,0,&opts,&off));
+    for(i=0;i<sizeof(ctrl)/sizeof(ctrl[0]);i++) {
+        const char *at=find_bytes(text,ctrl[i]); const amdt_fragment *f;
+        uint32_t offb,endb,ax,ay,bx,by; amdt_selection r;
+        amdt_bidi_page_position a,b,hit;
+        amdt_caret caret;
+        CHECK(at); offb=(uint32_t)(at-text.data); endb=offb+(uint32_t)strlen(ctrl[i]);
+        f=fragment_at(box,offb); CHECK(f->length==endb-offb && f->advance>4*64);
+        a=find(p,leaf,offb,AMDT_DISPLAY_AFTER); b=find(p,leaf,endb,AMDT_DISPLAY_BEFORE);
+        OK(amdt_cairo_bidi_page_caret_point(p,a,&ax,&ay)); OK(amdt_cairo_bidi_page_caret_point(p,b,&bx,&by));
+        CHECK(ax<bx && ay==by && bx-ax==f->advance);
+        CHECK(amdt_cairo_bidi_page_find_semantic(p,(amdt_caret){leaf,offb+1},AMDT_DISPLAY_AFTER,&hit)==AMDT_INVALID_ARGUMENT);
+        OK(amdt_cairo_bidi_page_selection(p,a,b,&r)); OK(amdt_selection_copy(d,&r,buffer,sizeof(buffer),&n));
+        CHECK(n==strlen(ctrl[i]) && !memcmp(buffer,ctrl[i],n));
+        OK(amdt_cairo_bidi_page_caret_at(p,(int32_t)((ax+bx)/128),(int32_t)(ay/64)+3,0,0,&hit));
+        OK(amdt_cairo_bidi_page_semantic(p,hit,&caret)); CHECK(caret.node==leaf && (caret.offset==offb || caret.offset==endb));
+        /* Marker background persists with syntax off. */
+        for(y=ay/64+1;y<ay/64+6;y++) for(x=ax/64+1;x<bx/64;x++) {
+            uint32_t a1=pixel(on,x,y),b1=pixel(off,x,y);
+            if(((a1>>16)&255)>240 && ((a1>>8)&255)>205 && (a1&255)<200) { CHECK(a1==b1); warning++; }
+        }
+    }
+    CHECK(warning>500);
+    for(y=0;y<amdt_cairo_bidi_page_height(p);y++) for(x=0;x<460;x++) if(pixel(on,x,y)!=pixel(off,x,y)) changed++;
+    CHECK(changed>0);
+    OK(amdt_action_copy_code(d,copy_hit(p,box),buffer,sizeof(buffer),&n));
+    CHECK(n==text.length && !memcmp(buffer,text.data,n));
+    {
+        const char *vs=find_bytes(text,"A\xEF\xB8\x8F");
+        amdt_bidi_page_position pos; CHECK(vs);
+        CHECK(amdt_cairo_bidi_page_find_semantic(p,(amdt_caret){leaf,(uint32_t)(vs-text.data+1)},AMDT_DISPLAY_AFTER,&pos)==AMDT_INVALID_ARGUMENT);
+    }
+    printf("  %u visible labels, %u stable warning pixels, %zu exact code bytes, labels atomic and not syntax-dependent\n",stats.literal_escaped_fragments,warning,n);
+    amdt_cairo_bitmap_free(on); amdt_cairo_bitmap_free(off); amdt_cairo_bidi_page_free(p); amdt_free(d);
+}
+static void unicode_preview_and_bounds(void)
+{
+    amdt_document *d=parse("# Unicode in source\n\n~~~c\n// שלום / مرحبا\nconst char *s = \"שלום\";\n// A\xE2\x80\xAE" "B (visible control)\n// missing: \xF4\x8F\xBF\xBF\n~~~\n\n<div>مرحبا \xE2\x81\xA7 text</div>\n");
+    amdt_cairo_bidi_page *p=page(d,580),*fail=NULL; amdt_cairo_bitmap *img=NULL;
+    amdt_bidi_page_options o; amdt_bidi_page_stats stats=amdt_cairo_bidi_page_statistics(p);
+    uint32_t i;
+    CHECK(stats.literal_rtl_fragments==4 && stats.literal_escaped_fragments==3);
+    for(i=0;i<amdt_cairo_bidi_page_count(p);i++) {
+        const amdt_bidi_page_box *b=amdt_cairo_bidi_page_box(p,i);
+        if(amdt_get_node(d,b->block)->kind==AMDT_HTML_BLOCK)
+            CHECK(amdt_cairo_bidi_page_action_at(p,580,amdt_cairo_bidi_page_height(p),b->x+10,b->y+4,0,0).kind==AMDT_ACTION_NONE);
+    }
+    OK(amdt_cairo_bidi_page_render(p,580,amdt_cairo_bidi_page_height(p),0,0,NULL,NULL,&img));
+    OK(amdt_cairo_bitmap_png(img,unicode_png_path)); amdt_cairo_bitmap_free(img);
+    amdt_bidi_page_options_init(&o); o.max_literal_fragments=3;
+    CHECK(amdt_cairo_bidi_page_build(d,&fonts.fonts,580,&o,&fail)==AMDT_LIMIT && !fail);
+    amdt_bidi_page_options_init(&o); o.max_glyphs=20;
+    CHECK(amdt_cairo_bidi_page_build(d,&fonts.fonts,580,&o,&fail)==AMDT_LIMIT && !fail);
+    printf("  Unicode code/HTML raster, inert HTML, budget exhaustion fails without partial page\n");
+    amdt_cairo_bidi_page_free(p); amdt_free(d);
+}
+static void unicode_font_fallback(void)
+{
+    amdt_document *d=parse("~~~c\n// Han: 漢字; A\n~~~\n");
+    amdt_cairo_bidi_page *missing=page(d,400),*p=NULL;
+    amdt_cairo_fonts portfolio=fonts.fonts; amdt_cairo_font *cjk=NULL;
+    unsigned char *bytes=NULL; size_t n; amdt_cairo_bitmap *img=NULL;
+    const amdt_bidi_page_box *b;
+    uint32_t leaf,off,ax,ay,bx,by;
+    amdt_view v;
+    amdt_bidi_page_position a,z;
+    CHECK(amdt_cairo_bidi_page_statistics(missing).literal_escaped_fragments==2);
+    OK(read_bytes(cjk_path,64u*1024u*1024u,&bytes,&n));
+    OK(amdt_cairo_font_create(bytes,n,0,15,&cjk)); free(bytes);
+    portfolio.fallbacks[0]=cjk;
+    OK(amdt_cairo_bidi_page_build(d,&portfolio,400,NULL,&p));
+    CHECK(!amdt_cairo_bidi_page_statistics(p).literal_escaped_fragments);
+    b=amdt_cairo_bidi_page_box(p,0); leaf=amdt_get_node(d,b->block)->first_child;
+    v=amdt_string(d,amdt_get_node(d,leaf)->text); off=(uint32_t)(find_bytes(v,"漢字")-v.data);
+    a=find(p,leaf,off,AMDT_DISPLAY_AFTER); z=find(p,leaf,off+6,AMDT_DISPLAY_BEFORE);
+    OK(amdt_cairo_bidi_page_caret_point(p,a,&ax,&ay)); OK(amdt_cairo_bidi_page_caret_point(p,z,&bx,&by));
+    CHECK(bx>ax && ay==by);
+    OK(amdt_cairo_bidi_page_render(p,400,amdt_cairo_bidi_page_height(p),0,0,NULL,NULL,&img));
+    {
+        uint32_t x,y,ink=0;
+        for(y=ay/64;y<ay/64+18;y++) for(x=ax/64;x<bx/64;x++) {
+            uint32_t v1=pixel(img,x,y);
+            if(((v1>>16)&255)<120 && ((v1>>8)&255)<140) ink++;
+        }
+        CHECK(ink>20);
+    }
+    printf("  Han: two honest missing-glyph labels without fallback, actual CJK glyph ink with explicit fallback\n");
+    amdt_cairo_bitmap_free(img); amdt_cairo_bidi_page_free(p); amdt_cairo_bidi_page_free(missing);
+    amdt_cairo_font_free(cjk); amdt_free(d);
 }
 int main(int argc,char **argv)
 {
     uint32_t groups=0;
-    CHECK(argc==3); png_path=argv[2]; OK(host_fonts_load(argv[1],&fonts));
+    CHECK(argc==5); png_path=argv[2]; unicode_png_path=argv[3]; cjk_path=argv[4]; OK(host_fonts_load(argv[1],&fonts));
     RUN(fences_and_copy_controls); RUN(selection_tabs_blank_lines_and_reflow);
     RUN(inert_html); RUN(mixed_raster_and_syntax); RUN(literal_limits);
+    RUN(rtl_literal_islands); RUN(visible_controls_and_missing); RUN(unicode_preview_and_bounds); RUN(unicode_font_fallback);
     host_fonts_free(&fonts); printf("%u bidi literal integration groups passed\n",groups); return 0;
 }

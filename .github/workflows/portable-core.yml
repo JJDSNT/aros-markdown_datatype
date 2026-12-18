@@ -95,6 +95,11 @@ jobs:
         with:
           name: markdown-bidi-literal-preview
           path: build/bidi-shape/markdown-bidi-literal.png
+      - name: Upload Unicode source-order literal sample
+        uses: actions/upload-artifact@v4
+        with:
+          name: markdown-bidi-unicode-literal-preview
+          path: build/bidi-shape/markdown-bidi-unicode-literal.png
       - name: Upload experimental bidi viewer sample
         uses: actions/upload-artifact@v4
         with:

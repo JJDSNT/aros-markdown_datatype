@@ -3,6 +3,8 @@
 #include "amdt_hb.h"
 #ifdef AMDT_WITH_BIDI_SHAPING
 #include "amdt_cairo_bidi_internal.h"
+#include "amdt_unicode.h"
+#include <hb.h>
 #endif
 #ifdef AMDT_WITH_UNIBREAK
 #include "amdt_unicode.h"
@@ -49,6 +51,9 @@ struct amdt_cairo_page {
     uint32_t syntax_base,syntax_count; /* compact range for subtree layouts */
     ink_extent *ink; /* best-effort page-local vertical index */
     uint32_t width, padding;
+#ifdef AMDT_WITH_BIDI_SHAPING
+    int literal_unicode; /* isolated source-order units, not prose UAX #9 */
+#endif
 };
 
 struct amdt_cairo_bitmap {
@@ -170,6 +175,9 @@ typedef struct {
     const amdt_cairo_font *font;
     const amdt_cairo_font **faces; /* NULL: all glyphs belong to font */
     int cjk;
+#ifdef AMDT_WITH_BIDI_SHAPING
+    int escaped; /* visual label for one original grapheme; cluster 0 */
+#endif
 } shaped_span;
 
 static void span_free(shaped_span *span)
@@ -273,6 +281,247 @@ static int measure_span(void *context,const char *s,size_t n,amdt_style style,am
     m->ascent=span.run->ascent; m->descent=span.run->descent;
     span_free(&span); return 1;
 }
+
+#ifdef AMDT_WITH_BIDI_SHAPING
+/* Code is source-ordered, not a bidi paragraph. Only contiguous letters
+ * of the same RTL script (with their grapheme marks) form an RTL island.
+ * Punctuation, digits and ASCII syntax do not enter that island.
+ * Visible labels for controls and unrenderable graphemes are display
+ * metadata; the immutable original leaf and selection offsets never change. */
+typedef struct { hb_script_t script; int rtl,escape,nonascii; } literal_class;
+typedef struct {
+    const amdt_cairo_fonts *fonts;
+    unsigned char *flags;
+    size_t length,used,no_group_end;
+    const char *chunk;
+    amdt_status error;
+} literal_measure_context;
+
+/* Input is valid UTF-8 from the immutable document or the boundary adapter. */
+static uint32_t literal_scalar(const char *s,size_t *at)
+{
+    const unsigned char *p=(const unsigned char *)s+*at;
+    uint32_t cp=p[0]; unsigned n=1,i;
+    if(cp>=0xc0 && cp<0xe0) { n=2; cp&=31u; }
+    else if(cp>=0xe0 && cp<0xf0) { n=3; cp&=15u; }
+    else if(cp>=0xf0) { n=4; cp&=7u; }
+    for(i=1;i<n;i++) cp=(cp<<6)|(p[i]&63u);
+    *at+=n; return cp;
+}
+static int literal_mark(hb_unicode_general_category_t c)
+{
+    return c==HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK ||
+           c==HB_UNICODE_GENERAL_CATEGORY_SPACING_MARK ||
+           c==HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK;
+}
+static int literal_letter(hb_unicode_general_category_t c)
+{
+    return c==HB_UNICODE_GENERAL_CATEGORY_LOWERCASE_LETTER ||
+           c==HB_UNICODE_GENERAL_CATEGORY_UPPERCASE_LETTER ||
+           c==HB_UNICODE_GENERAL_CATEGORY_TITLECASE_LETTER ||
+           c==HB_UNICODE_GENERAL_CATEGORY_OTHER_LETTER ||
+           c==HB_UNICODE_GENERAL_CATEGORY_MODIFIER_LETTER;
+}
+static int literal_control(uint32_t cp,hb_unicode_general_category_t c)
+{
+    /* Bidi_Control explicitly, even with older host Unicode properties.
+     * Cf/Cc/LS/PS also receive labels (including ZWJ/ZWNJ, BOM, SHY).
+     * CGJ and variation selectors are visible conservatively in source. */
+    return cp==0x061c || cp==0x200e || cp==0x200f ||
+           (cp>=0x202a && cp<=0x202e) || (cp>=0x2066 && cp<=0x2069) ||
+           cp==0x034f || (cp>=0xfe00 && cp<=0xfe0f) || (cp>=0xe0100 && cp<=0xe01ef) ||
+           c==HB_UNICODE_GENERAL_CATEGORY_FORMAT || c==HB_UNICODE_GENERAL_CATEGORY_CONTROL ||
+           c==HB_UNICODE_GENERAL_CATEGORY_LINE_SEPARATOR || c==HB_UNICODE_GENERAL_CATEGORY_PARAGRAPH_SEPARATOR;
+}
+static literal_class literal_classify(const char *s,size_t n)
+{
+    literal_class cl={HB_SCRIPT_COMMON,0,0,0};
+    hb_unicode_funcs_t *u=hb_unicode_funcs_get_default();
+    size_t i=0; int rtl_possible=1,base=0;
+    while(i<n) {
+        uint32_t cp=literal_scalar(s,&i);
+        hb_script_t script=hb_unicode_script(u,cp);
+        hb_unicode_general_category_t cat=hb_unicode_general_category(u,cp);
+        if(cp>=0x80) cl.nonascii=1;
+        if(literal_control(cp,cat)) cl.escape=1;
+        if(literal_mark(cat)) {
+            if(!base) cl.escape=1; /* orphan mark, including invisible standalone marks */
+            continue;
+        }
+        base=1;
+        if(!literal_letter(cat) || hb_script_get_horizontal_direction(script)!=HB_DIRECTION_RTL)
+            rtl_possible=0;
+        if(script!=HB_SCRIPT_COMMON && script!=HB_SCRIPT_INHERITED) {
+            if(cl.script!=HB_SCRIPT_COMMON && cl.script!=script) rtl_possible=0;
+            cl.script=script;
+        }
+    }
+    cl.rtl=rtl_possible && base;
+    return cl;
+}
+/* Direct island shaping. Try the code face, then regular, then explicit
+ * fallback faces. A missing glyph is never passed to Cairo. */
+static amdt_status literal_direct(const amdt_cairo_fonts *fonts,amdt_style style,
+                                  const char *s,size_t n,int rtl,shaped_span *out)
+{
+    const amdt_cairo_font *primary=select_font(fonts,style);
+    uint32_t i;
+    for(i=0;i<AMDT_CAIRO_FALLBACK_LIMIT+2u;i++) {
+        const amdt_cairo_font *f=i==0?primary:i==1?fonts->regular:fonts->fallbacks[i-2];
+        amdt_hb_run *r=NULL;
+        amdt_status status;
+        uint32_t j=0;
+        int valid=1;
+        if(!f || (i && f==primary) || (i>1 && f==fonts->regular)) continue;
+        status=amdt_hb_shape(f->hb,s,n,rtl?AMDT_HB_RTL:AMDT_HB_LTR,&r);
+        if(status!=AMDT_OK) return status;
+        if(!r->count || r->missing || r->x_advance<=0 || r->x_advance>UINT32_MAX ||
+           r->glyphs[rtl?r->count-1:0].cluster!=0) valid=0;
+        while(valid && j<r->count) {
+            uint32_t cluster=r->glyphs[j].cluster;
+            int64_t advance=0;
+            do {
+                if(r->glyphs[j].y_advance) valid=0;
+                advance+=r->glyphs[j++].x_advance;
+            } while(j<r->count && r->glyphs[j].cluster==cluster);
+            if(advance<0) valid=0;
+        }
+        if(valid) { out->run=r; out->font=f; return AMDT_OK; }
+        amdt_hb_run_free(r);
+    }
+    return AMDT_RENDER_ERROR;
+}
+static amdt_status literal_escape(const amdt_cairo_fonts *fonts,amdt_style style,
+                                  const char *s,size_t n,shaped_span *out)
+{
+    char *label;
+    size_t i=0,len=0,cap;
+    amdt_status status;
+    uint32_t j;
+    /* At most eleven ASCII bytes per scalar. Do not create an unbounded
+     * expansion of a pathological combining sequence; fail atomically. */
+    if(n>AMDT_UNICODE_SPAN_LIMIT) return AMDT_LIMIT;
+    cap=n*11u+1u;
+    if(cap>AMDT_UNICODE_SPAN_LIMIT+1u) cap=AMDT_UNICODE_SPAN_LIMIT+1u;
+    label=malloc(cap);
+    if(!label) return AMDT_OUT_OF_MEMORY;
+    while(i<n) {
+        uint32_t cp=literal_scalar(s,&i);
+        int written=snprintf(label+len,cap-len,"[U+%04lX]",(unsigned long)cp);
+        if(written<0 || (size_t)written>=cap-len) { free(label); return AMDT_LIMIT; }
+        len+=(size_t)written;
+    }
+    status=literal_direct(fonts,style,label,len,0,out); free(label);
+    if(status==AMDT_OK) {
+        for(j=0;j<out->run->count;j++) out->run->glyphs[j].cluster=0;
+        out->escaped=1;
+    }
+    return status;
+}
+/* Exact unit shape is reused for measurement, raster and retained stops. */
+static amdt_status literal_exact(const amdt_cairo_fonts *fonts,amdt_style style,
+                                 const char *s,size_t n,int allow_escape,shaped_span *out)
+{
+    literal_class cl=literal_classify(s,n);
+    amdt_status status=AMDT_RENDER_ERROR;
+    memset(out,0,sizeof(*out));
+    if(!cl.escape) {
+        if(!cl.rtl) {
+            status=shape_span(fonts,style,s,n,out);
+            if(status==AMDT_OK && out->run->count && out->run->x_advance>0) return status;
+            if(status==AMDT_OK) { span_free(out); status=AMDT_RENDER_ERROR; }
+            if(status!=AMDT_RENDER_ERROR) return status;
+        }
+        status=literal_direct(fonts,style,s,n,cl.rtl,out);
+        if(status!=AMDT_RENDER_ERROR) return status;
+    }
+    return allow_escape?literal_escape(fonts,style,s,n,out):AMDT_RENDER_ERROR;
+}
+static size_t literal_grapheme_end(const literal_measure_context *c,size_t p)
+{
+    do { p++; } while(p<c->length && !(c->flags[p-1]&AMDT_U_GRAPHEME));
+    return p;
+}
+static int literal_clusters_valid(const shaped_span *span,const literal_measure_context *c,size_t start)
+{
+    uint32_t i;
+    for(i=0;i<span->run->count;i++) {
+        uint32_t at=span->run->glyphs[i].cluster;
+        if(at && !(c->flags[start+at-1]&AMDT_U_GRAPHEME)) return 0;
+    }
+    return 1;
+}
+/* Layout requests a suffix of one physical line/tab-delimited segment.
+ * Cache its grapheme flags once, then consume consecutive script islands.
+ * If an island is missing a glyph, retry by EGC for the rest of that
+ * candidate only (no quadratic whole-suffix retry). Tabs pass a plain space. */
+static int measure_literal(void *context,const char *s,size_t n,amdt_style style,amdt_metrics *m)
+{
+    literal_measure_context *c=context;
+    shaped_span span={0};
+    size_t start,end,first;
+    amdt_status status;
+    if(!n || n>AMDT_UNICODE_SPAN_LIMIT) { c->error=AMDT_LIMIT; return 0; }
+    if(!c->flags || s!=c->chunk+c->used || n!=c->length-c->used) {
+        literal_class cl=literal_classify(s,n);
+        free(c->flags); c->flags=NULL; c->chunk=NULL; c->length=c->used=c->no_group_end=0;
+        /* Preserve the exact legacy raster and fragment shape when safe.
+         * The legacy profile rejects RTL and mixed scripts itself. */
+        if(!cl.escape && !cl.rtl) {
+            status=shape_span(c->fonts,style,s,n,&span);
+            if(status==AMDT_OK && span.run->count && span.run->x_advance>0) {
+                if(!cl.nonascii) { end=n; goto measured; }
+                c->flags=malloc(n);
+                if(!c->flags) { span_free(&span); c->error=AMDT_OUT_OF_MEMORY; return 0; }
+                status=amdt_unicode_boundaries(s,n,c->flags,n);
+                if(status!=AMDT_OK) { span_free(&span); c->error=status; return 0; }
+                if(literal_clusters_valid(&span,c,0)) {
+                    free(c->flags); c->flags=NULL;
+                    end=n; goto measured;
+                }
+                /* Keep flags and fall through to smaller islands. */
+                span_free(&span); status=AMDT_RENDER_ERROR;
+            }
+            if(status==AMDT_OK) { span_free(&span); status=AMDT_RENDER_ERROR; }
+            if(status!=AMDT_RENDER_ERROR) { c->error=status; return 0; }
+        }
+        if(!c->flags) {
+            c->flags=malloc(n);
+            if(!c->flags) { c->error=AMDT_OUT_OF_MEMORY; return 0; }
+            status=amdt_unicode_boundaries(s,n,c->flags,n);
+            if(status!=AMDT_OK) { c->error=status; return 0; }
+        }
+        c->chunk=s; c->length=n;
+    }
+    start=c->used; first=literal_grapheme_end(c,start); end=first;
+    if(start>=c->no_group_end) {
+        literal_class cl=literal_classify(c->chunk+start,first-start);
+        if(!cl.escape) while(end<c->length) {
+            size_t next=literal_grapheme_end(c,end);
+            literal_class q=literal_classify(c->chunk+end,next-end);
+            if(q.escape || q.rtl!=cl.rtl || q.script!=cl.script) break;
+            end=next;
+        }
+    }
+    status=literal_exact(c->fonts,style,s,end-start,end==first,&span);
+    if(status==AMDT_OK && !literal_clusters_valid(&span,c,start)) {
+        span_free(&span); status=AMDT_RENDER_ERROR;
+    }
+    if(status==AMDT_RENDER_ERROR && end>first) {
+        c->no_group_end=end; end=first;
+        status=literal_exact(c->fonts,style,s,end-start,1,&span);
+    }
+    if(status==AMDT_OK && !literal_clusters_valid(&span,c,start)) {
+        span_free(&span); status=AMDT_RENDER_ERROR;
+    }
+    if(status!=AMDT_OK) { c->error=status; span_free(&span); return 0; }
+    c->used=end; end-=start;
+measured:
+    m->bytes=end; m->advance=(uint32_t)span.run->x_advance;
+    m->ascent=span.run->ascent; m->descent=span.run->descent;
+    span_free(&span); return 1;
+}
+#endif
 
 int amdt_cairo_unicode_breaks_available(void)
 {
@@ -414,6 +663,9 @@ static amdt_status cairo_page_root(const amdt_document *doc,const amdt_cairo_fon
 {
     amdt_cairo_page *page;
     amdt_layout_options options;
+#ifdef AMDT_WITH_BIDI_SHAPING
+    literal_measure_context literal={0};
+#endif
     amdt_hb_run *base=NULL;
     amdt_status status;
     if (!out) return AMDT_INVALID_ARGUMENT;
@@ -434,12 +686,22 @@ static amdt_status cairo_page_root(const amdt_document *doc,const amdt_cairo_fon
     options.table_padding=6u*64u;
     options.code_header_height=28u*64u; options.code_action_width=34u*64u;
     options.measure=measure_span; options.measure_context=&page->fonts;
+#ifdef AMDT_WITH_BIDI_SHAPING
+    if(root!=AMDT_NONE) {
+        page->literal_unicode=1;
+        literal.fonts=&page->fonts; options.measure=measure_literal; options.measure_context=&literal;
+    }
+#endif
 #ifdef AMDT_WITH_UNIBREAK
     options.breaks=cjk_breaks; options.break_context=&page->fonts;
 #endif
     amdt_hb_run_free(base);
     status=root==AMDT_NONE?amdt_layout_build(doc,&options,&page->layout):
                             amdt_layout_build_literal(doc,root,&options,&page->layout);
+#ifdef AMDT_WITH_BIDI_SHAPING
+    free(literal.flags);
+    if(status==AMDT_INVALID_ARGUMENT && literal.error!=AMDT_OK) status=literal.error;
+#endif
     if (status!=AMDT_OK) { amdt_cairo_page_free(page); return status; }
     status=build_syntax(page,root);
     if(status!=AMDT_OK) { amdt_cairo_page_free(page); return status; }
@@ -567,10 +829,21 @@ static amdt_status shape_fragment(const amdt_cairo_page *page,const amdt_fragmen
             return AMDT_INVALID_ARGUMENT;
         s=v.data+f->offset; n=f->length;
     }
+#ifdef AMDT_WITH_BIDI_SHAPING
+    if(page->literal_unicode && !(f->flags&(AMDT_FRAGMENT_TAB|AMDT_FRAGMENT_SPACE)))
+        status=literal_exact(&page->fonts,f->style,s,n,1,span);
+    else
+#endif
     status=shape_span(&page->fonts,f->style,s,n,span);
     if (status!=AMDT_OK) return status;
     run=span->run;
-    if (run->direction!=AMDT_HB_LTR || run->missing ||
+    if (
+#ifdef AMDT_WITH_BIDI_SHAPING
+        (run->direction!=AMDT_HB_LTR && !(page->literal_unicode && run->direction==AMDT_HB_RTL)) ||
+#else
+        run->direction!=AMDT_HB_LTR ||
+#endif
+        run->missing ||
         ((f->flags&AMDT_FRAGMENT_TAB)?
             (run->x_advance<=0 || (uint64_t)f->advance>(uint64_t)run->x_advance*AMDT_DEFAULT_TAB_COLUMNS || !f->advance):
             run->x_advance!=f->advance) || run->ascent!=f->ascent || run->descent!=f->descent) {
@@ -596,7 +869,7 @@ static int cluster_geometry(const amdt_fragment *f,const amdt_hb_run *run)
 {
     uint32_t i=0;
     if(f->flags&(AMDT_FRAGMENT_SPACE|AMDT_FRAGMENT_TAB) || !run->count ||
-       run->glyphs[0].cluster!=0) return 0;
+       run->glyphs[run->direction==AMDT_HB_RTL?run->count-1:0].cluster!=0) return 0;
     while(i<run->count) {
         int64_t advance;
         i=cluster_next(run,i,&advance);
@@ -619,11 +892,14 @@ static void paint_selection(cairo_t *cr,const amdt_line *line,const amdt_fragmen
      * antialiasing seams at fractional advance boundaries. */
     {
         int64_t first=-1,last=0;
+        uint32_t logical_right=logical_end(f);
         while(i<run->count) {
             int64_t advance;
             uint32_t j=cluster_next(run,i,&advance);
             uint32_t a=f->offset+run->glyphs[i].cluster;
-            uint32_t b=j<run->count?f->offset+run->glyphs[j].cluster:logical_end(f);
+            uint32_t b=run->direction==AMDT_HB_RTL?logical_right:
+                       j<run->count?f->offset+run->glyphs[j].cluster:logical_end(f);
+            logical_right=a;
             if(amdt_selection_intersects(range,f->node,a,b)) {
                 if(first<0) first=x;
                 last=x+advance;
@@ -666,6 +942,13 @@ static amdt_status draw_fragment(cairo_t *cr,const amdt_cairo_page *page,
     const unsigned char *colors=NULL;
     double x=px(f->x), baseline=raster_baseline(line);
     if(status!=AMDT_OK) return status;
+#ifdef AMDT_WITH_BIDI_SHAPING
+    if(span.escaped) {
+        cairo_set_source_rgb(cr,1.0,0.89,0.70);
+        cairo_rectangle(cr,x,px(line->y),px(f->advance),px((uint64_t)line->ascent+line->descent));
+        cairo_fill(cr);
+    }
+#endif
     if(options && options->selection) paint_selection(cr,line,f,span.run,options->selection);
     if((!options || options->syntax_highlight) && page->syntax && f->node>=page->syntax_base &&
        f->node-page->syntax_base<page->syntax_count && page->syntax[f->node-page->syntax_base] &&
@@ -673,6 +956,11 @@ static amdt_status draw_fragment(cairo_t *cr,const amdt_cairo_page *page,
         colors=page->syntax[f->node-page->syntax_base]+f->offset;
     if (f->style.flags&AMDT_STYLE_LINK) cairo_set_source_rgb(cr,0.10,0.30,0.70);
     else cairo_set_source_rgb(cr,0.12,0.15,0.19);
+#ifdef AMDT_WITH_BIDI_SHAPING
+    if(span.escaped) {
+        colors=NULL; cairo_set_source_rgb(cr,0.53,0.16,0.05);
+    }
+#endif
     status=(f->flags&AMDT_FRAGMENT_TAB)?AMDT_OK:draw_span(cr,&span,x,baseline,colors);
     if(status!=AMDT_OK) { span_free(&span); return status; }
     if (f->style.flags&AMDT_STYLE_LINK) {
@@ -1443,7 +1731,7 @@ amdt_status amdt_cairo_render_bidi_scope(const amdt_bidi_shape_analysis *a,
 }
 /* Literal-block adapter. Reuse the existing layout, syntax and actual
  * draw_line path, with retained cluster stops for document interaction.
- * Literal HTML remains inert and code retains the legacy LTR policy. */
+ * Literal HTML remains inert; source-order Unicode islands are optional. */
 typedef struct { uint32_t line,x,offset; uint8_t affinities; } literal_stop;
 struct amdt_bidi_literal {
     amdt_cairo_page *page;
@@ -1497,24 +1785,30 @@ static amdt_status literal_fragment(amdt_bidi_literal *l,uint32_t line,const amd
 {
     shaped_span span={0};
     amdt_status s=shape_fragment(l->page,f,&span);
-    uint32_t i=0,x=f->x,end=logical_end(f);
+    uint32_t i=0,x=f->x,end=logical_end(f),logical_right=end;
+    int rtl;
     if(s!=AMDT_OK) return s;
+    rtl=span.run->direction==AMDT_HB_RTL;
+    if(rtl) l->stats.rtl_fragments++;
+    if(span.escaped) l->stats.escaped_fragments++;
     if(span.run->count>max_glyphs-l->stats.glyphs) { span_free(&span); return AMDT_LIMIT; }
     l->stats.glyphs+=span.run->count;
     if(!cluster_geometry(f,span.run)) {
-        s=literal_add(l,line,x,f->offset,AMDT_DISPLAY_AFTER);
-        if(s==AMDT_OK) s=literal_add(l,line,x+f->advance,end,AMDT_DISPLAY_BEFORE);
+        s=literal_add(l,line,x,rtl?end:f->offset,rtl?AMDT_DISPLAY_BEFORE:AMDT_DISPLAY_AFTER);
+        if(s==AMDT_OK) s=literal_add(l,line,x+f->advance,rtl?f->offset:end,
+                                      rtl?AMDT_DISPLAY_AFTER:AMDT_DISPLAY_BEFORE);
     } else {
         while(i<span.run->count) {
             int64_t advance;
             uint32_t j=cluster_next(span.run,i,&advance);
             uint32_t a=f->offset+span.run->glyphs[i].cluster;
-            uint32_t b=j<span.run->count?f->offset+span.run->glyphs[j].cluster:end;
+            uint32_t b=rtl?logical_right:j<span.run->count?f->offset+span.run->glyphs[j].cluster:end;
+            logical_right=a;
             if(a>=b || b>end || advance<0 || advance>UINT32_MAX-x) { s=AMDT_RENDER_ERROR; break; }
-            s=literal_add(l,line,x,a,AMDT_DISPLAY_AFTER);
+            s=literal_add(l,line,x,rtl?b:a,rtl?AMDT_DISPLAY_BEFORE:AMDT_DISPLAY_AFTER);
             if(s!=AMDT_OK) break;
             x+=(uint32_t)advance;
-            s=literal_add(l,line,x,b,AMDT_DISPLAY_BEFORE);
+            s=literal_add(l,line,x,rtl?a:b,rtl?AMDT_DISPLAY_AFTER:AMDT_DISPLAY_BEFORE);
             if(s!=AMDT_OK) break;
             i=j;
         }
@@ -1564,7 +1858,9 @@ amdt_status amdt_bidi_literal_build(const amdt_document *doc,uint32_t block,
             if(line->fragment_count) { s=AMDT_RENDER_ERROR; goto fail; }
             continue;
         }
-        s=literal_add(l,i,line->x,offset,AMDT_DISPLAY_AFTER); if(s!=AMDT_OK) goto fail;
+        if(!line->fragment_count) {
+            s=literal_add(l,i,line->x,offset,AMDT_DISPLAY_AFTER); if(s!=AMDT_OK) goto fail;
+        }
         for(j=0;j<line->fragment_count;j++) {
             const amdt_fragment *f=amdt_layout_fragment(l->page->layout,line->first_fragment+j);
             if(cancel && cancel(context)) { s=AMDT_CANCELLED; goto fail; }

@@ -6,9 +6,10 @@ profile**. No default page/viewer, native AROS class, SDK or graphics
 port is replaced. No native gate is accepted here.
 
 **Subsequent checkpoint:** [literal-block integration](portable-bidi-literal.md)
-now supports code and inert HTML with the original restricted LTR layout,
-syntax, copy controls and cross-entry selection. The rejection described
-below is historical, superseded for supported literal text.
+added code and inert HTML with the original restricted LTR layout,
+syntax, copy controls and cross-entry selection. The later [Unicode literal
+source-inspection profile](portable-unicode-literal.md) adds locally shaped
+RTL letters and visible labels. The rejection described below is historical.
 
 ## Compositor and contracts
 
@@ -138,8 +139,9 @@ CI completed successfully.
 
 1. The [literal-block integration checkpoint](portable-bidi-literal.md)
    reuses existing code/inert HTML layout/raster, tabs, overflow, syntax,
-   selection and copy controls inside the compositor. Full Unicode
-   literal shaping/policy remains open.
+   selection and copy controls inside the compositor. The [Unicode literal
+   checkpoint](portable-unicode-literal.md) adds source-inspection shaping
+   and labels; full UTS #55 policy remains open.
 2. The [controller](portable-bidi-viewer.md) and [vertical/drag-scroll](portable-bidi-vertical-drag.md)
    checkpoints integrate per-instance gestures, keyboard primitives, selection,
    scrolling, reflow and same-document history. Native key/focus/timer binding,

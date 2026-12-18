@@ -103,10 +103,11 @@ GitHub Actions run succeeded.
 - Native key/timer integration for vertical and preferred-X movement and
   drag scrolling (portable primitives now implemented), focus order/link
   traversal and native selection feedback.
-- Full Unicode literal policy, bidi class and line-break corpora,
-  font discovery/color emoji, memory/performance and allocation-failure
-  qualification. The restricted LTR literal profile still fails atomically
-  for unsupported text.
+- The [Unicode literal source-inspection profile](portable-unicode-literal.md)
+  adds local RTL shaping and visible labels. Full language-aware and
+  effect-preserving UTS #55 ordering, inline code, bidi class/line-break
+  corpora, font discovery/color emoji, memory/performance and allocation-
+  failure qualification remain open.
 - Independent native Cairo mutex and Pixman TLS/backend qualification
   and x86-64/m68k tests remain open. No changes to upstream graphics
   libraries; preserve the serialized fallback until proven safe.

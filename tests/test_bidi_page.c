@@ -234,7 +234,8 @@ static void failures_and_empty(void)
     CHECK(amdt_cairo_bidi_page_build(d,&fonts.fonts,200,&o,&p)==AMDT_LIMIT && !p);
     amdt_bidi_page_options_init(&o); o.cancel=cancel; o.cancel_context=&c;
     CHECK(amdt_cairo_bidi_page_build(d,&fonts.fonts,200,&o,&p)==AMDT_CANCELLED && !p);
-    CHECK(amdt_cairo_bidi_page_build(code,&fonts.fonts,200,NULL,&p)!=AMDT_OK && !p);
+    p=page(code,200); CHECK(amdt_cairo_bidi_page_statistics(p).literal_rtl_fragments==1);
+    amdt_cairo_bidi_page_free(p); p=NULL;
     p=page(html,200); CHECK(amdt_cairo_bidi_page_count(p)==1 && amdt_cairo_bidi_page_box(p,0)->literal);
     amdt_cairo_bidi_page_free(p); p=NULL;
     p=page(empty,200);
