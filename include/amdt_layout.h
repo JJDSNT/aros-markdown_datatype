@@ -1,0 +1,89 @@
+#ifndef AMDT_LAYOUT_H
+#define AMDT_LAYOUT_H
+
+#include "amdt.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Internal headless layout interface. Coordinates are nonnegative integer
+ * backend units, not necessarily pixels. Document must outlive its layouts. */
+enum {
+    AMDT_STYLE_EMPHASIS = 1u << 0, AMDT_STYLE_STRONG = 1u << 1,
+    AMDT_STYLE_CODE = 1u << 2, AMDT_STYLE_STRIKE = 1u << 3,
+    AMDT_STYLE_LINK = 1u << 4, AMDT_STYLE_IMAGE_ALT = 1u << 5,
+    AMDT_STYLE_LITERAL_HTML = 1u << 6
+};
+
+typedef struct {
+    uint32_t flags, heading_level;
+} amdt_style;
+
+typedef struct {
+    size_t bytes; /* complete UTF-8 unit(s), never zero or a partial scalar */
+    uint32_t advance, ascent, descent;
+} amdt_metrics;
+
+/* Measure the first indivisible unit in a UTF-8 span, with the given style.
+ * Return nonzero on success. The span ends at the next ASCII whitespace in
+ * ordinary prose, at a literal newline in preformatted blocks, or at the
+ * end of a literal inline-code leaf. Internal style
+ * boundaries also end spans. The provider decides cluster size; it must be
+ * deterministic, consume a complete unit and avoid retaining pointers.
+ * No default byte-width or font implementation is supplied. */
+typedef int (*amdt_measure_fn)(void *context, const char *utf8,
+                                size_t available, amdt_style style,
+                                amdt_metrics *metrics);
+
+typedef struct {
+    uint32_t width, indent, block_gap, min_ascent, min_descent;
+    uint32_t max_lines, max_fragments, max_extent;
+    amdt_measure_fn measure;
+    void *measure_context;
+    int (*cancel)(void *context);
+    void *cancel_context;
+    amdt_allocator allocator;
+} amdt_layout_options;
+
+enum { AMDT_FRAGMENT_SPACE = 1u }; /* render a synthetic ASCII space */
+enum { AMDT_LINE_OVERFLOW = 1u };  /* at least one unsplittable unit exceeds width */
+
+typedef struct {
+    uint32_t node, offset, length; /* node text offset/length; soft break: 0,0 */
+    uint32_t x, advance, ascent, descent;
+    uint32_t link, image; /* semantic IDs or AMDT_NONE: never activated here */
+    uint32_t flags;
+    amdt_style style;
+} amdt_fragment;
+
+typedef struct {
+    uint32_t block, first_fragment, fragment_count;
+    uint32_t x, y, width, ascent, descent, flags;
+    uint32_t item, ordinal; /* first line of list item, if any; ordinal 0 for bullets */
+    uint32_t quote_depth;
+} amdt_line;
+
+typedef struct amdt_layout amdt_layout;
+
+void amdt_layout_options_init(amdt_layout_options *options);
+/* On every failure *out is NULL; prior layouts are untouched. Invalid provider
+ * results (including split UTF-8 scalars) return AMDT_INVALID_ARGUMENT. */
+amdt_status amdt_layout_build(const amdt_document *document,
+                              const amdt_layout_options *options,
+                              amdt_layout **out);
+void amdt_layout_free(amdt_layout *layout);
+uint32_t amdt_layout_line_count(const amdt_layout *layout);
+uint32_t amdt_layout_fragment_count(const amdt_layout *layout);
+uint32_t amdt_layout_width(const amdt_layout *layout); /* actual rightmost advance */
+uint32_t amdt_layout_height(const amdt_layout *layout);
+const amdt_line *amdt_layout_line(const amdt_layout *layout, uint32_t index);
+const amdt_fragment *amdt_layout_fragment(const amdt_layout *layout, uint32_t index);
+/* Advance-box hit test in logical order, not glyph ink or bidi hit testing.
+ * Returns fragment index or AMDT_NONE for gaps, zero-width units, etc. */
+uint32_t amdt_layout_hit(const amdt_layout *layout, uint32_t x, uint32_t y);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

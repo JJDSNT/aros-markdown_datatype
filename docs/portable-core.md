@@ -120,10 +120,10 @@ compiler/runtime and endian qualification.
 
 ## Next gates
 
-1. Add a semantic-to-layout interface and a deterministic, headless measured
-   line-break/reflow proof. Keep font metrics, grapheme segmentation, glyph
-   shaping/bidi and native pixel rendering separate. Do not use byte counts
-   as character widths.
+1. The [headless portable layout checkpoint](portable-layout.md) now provides
+   measured-unit reflow and semantic fragment hit testing. Real font metrics,
+   grapheme segmentation, shaping/bidi, native pixel rendering and full
+   source mapping remain open.
 2. Add broader CommonMark/GFM fixture coverage, source-to-display mapping,
    bounds/robustness and cross-architecture tests.
 3. When the native SDK is accessible, qualify R1 descriptor/BOOPSI integration
