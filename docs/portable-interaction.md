@@ -78,9 +78,9 @@ When the AROS SDK/hosted targets are available:
    blank lines, long code blocks, links and nested tables. Define caret and
    visual selection policy for bidi, fallback fonts and full Unicode.
 2. Bind the normal Copy command to the selected UTF-8 text exporter, and
-   expose a Copy code action for the code block under the pointer (prefer
-   existing consumer/menu conventions; do not assume control of every
-   viewer toolbar). Qualify actual AROS clipboard encoding/interoperability,
+   bind the rendered Copy code button and semantic action intent from the
+   [navigation checkpoint](portable-navigation.md) (also support existing
+   consumer/menu conventions; do not assume control of every viewer toolbar). Qualify actual AROS clipboard encoding/interoperability,
    negative/absent clipboard paths and ownership/lifetime.
 3. Qualify color theme/customization, accessibility, and an on/off control.
    Keep language highlighting optional, support unknown languages without

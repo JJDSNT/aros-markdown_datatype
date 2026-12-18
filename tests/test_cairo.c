@@ -152,7 +152,7 @@ static void fenced_code_pixels_and_tabs(void)
     amdt_cairo_bitmap *x=render(p,w,h,0,0),*y=render(q,w,h,0,0),*crop=render(p,100,h,50,0);
     size_t stride1,stride2;
     const unsigned char *data1=amdt_cairo_bitmap_data(x,&stride1),*data2=amdt_cairo_bitmap_data(y,&stride2);
-    uint32_t i,j,tabs=0,code_lines=0,different=0,max_delta=0;
+    uint32_t i,j,tabs=0,code_lines=0,headers=0,different=0,max_delta=0;
     CHECK(w>160 && w<4096 && stride1==stride2 && h==amdt_cairo_page_height(q));
     CHECK(!memcmp(data1,data2,stride1*h)); /* identical fence output */
     for(i=0;i<amdt_layout_fragment_count(l);++i) {
@@ -160,9 +160,12 @@ static void fenced_code_pixels_and_tabs(void)
         if(f->flags&AMDT_FRAGMENT_TAB) { CHECK(f->advance>0); ++tabs; }
     }
     for(i=0;i<amdt_layout_line_count(l);++i)
-        if(amdt_get_node(a,amdt_layout_line(l,i)->block)->kind==AMDT_CODE_BLOCK) ++code_lines;
-    CHECK(tabs==2 && code_lines==2);
-    CHECK(amdt_layout_line(l,1)->flags&AMDT_LINE_OVERFLOW);
+        if(amdt_get_node(a,amdt_layout_line(l,i)->block)->kind==AMDT_CODE_BLOCK) {
+            if(amdt_layout_line(l,i)->flags&AMDT_LINE_CODE_HEADER) ++headers;
+            else ++code_lines;
+        }
+    CHECK(tabs==2 && code_lines==2 && headers==1);
+    CHECK(amdt_layout_line(l,2)->flags&AMDT_LINE_OVERFLOW);
     /* Cairo may vary edge antialiasing by a few channel levels on a long
      * clipped glyph run. Reject meaningful geometry/ink differences rather
      * than claiming identical rasterization across viewport/host versions. */
@@ -200,9 +203,13 @@ static void syntax_colors_and_toggle(void)
     CHECK(amdt_cairo_render_ex(p,w,h,0,0,&options,&plain)==AMDT_OK && plain);
     {
         const unsigned char *pa=amdt_cairo_bitmap_data(plain,&a),*pb=amdt_cairo_bitmap_data(fallback,&b);
-        CHECK(a==b && !memcmp(pa,pb,a*h));
+        /* Header labels intentionally differ; code body must match. */
+        const amdt_line *header=amdt_layout_line(amdt_cairo_page_layout(p),0);
+        uint32_t body=12+(header->ascent+header->descent)/64;
+        CHECK(header->flags&AMDT_LINE_CODE_HEADER);
+        CHECK(body<h && a==b && !memcmp(pa+a*body,pb+b*body,a*(h-body)));
     }
-    for(y=0;y<h;++y) for(x=0;x<w;++x) {
+    for(y=40;y<h;++y) for(x=0;x<w;++x) {
         uint32_t c=pixel(colored_image,x,y),r=(c>>16)&255u,g=(c>>8)&255u,bl=c&255u;
         if(bl>r+30 && r>g+30) ++purple;
         if(g>r+35 && g>bl+15) ++green;
@@ -282,6 +289,83 @@ static void caret_selection_and_reflow(void)
     amdt_cairo_bitmap_free(selected); amdt_cairo_bitmap_free(plain); amdt_cairo_bitmap_free(small); amdt_cairo_bitmap_free(crop);
     amdt_cairo_page_free(p); amdt_cairo_page_free(narrow); amdt_free(d); amdt_free(other);
 }
+static void code_buttons_and_clicks(void)
+{
+    amdt_document *d=parse("~~~c\nint\tx = 42;\n~~~\n\n```python\n```\n");
+    amdt_cairo_page *p=page(d,420),*tiny=page(d,5);
+    const amdt_layout *l=amdt_cairo_page_layout(p);
+    uint32_t h=amdt_cairo_page_height(p),i,count=0;
+    amdt_cairo_bitmap *im=render(p,420,h,0,0);
+    amdt_action a,b;
+    size_t len;
+    char out[64];
+    for(i=0;i<amdt_layout_line_count(l);++i) {
+        const amdt_line *line=amdt_layout_line(l,i);
+        uint32_t x,y,u,v,ink=0;
+        if(!(line->flags&AMDT_LINE_CODE_HEADER)) continue;
+        CHECK(!line->fragment_count && line->action_width==34u*64);
+        x=12+(line->x+line->width-line->action_width/2)/64;
+        y=12+(line->y+line->ascent/2)/64;
+        CHECK(amdt_cairo_action_at(p,420,h,x,y,0,0,&a)==AMDT_OK &&
+              a.kind==AMDT_ACTION_COPY_CODE && a.node==line->block);
+        CHECK(amdt_cairo_action_at(p,400,h,x-17,y-5,17,5,&b)==AMDT_OK &&
+              b.kind==a.kind && b.node==a.node);
+        a=amdt_action_click(a,b,0);
+        CHECK(amdt_action_copy_code(d,a,out,sizeof(out),&len)==AMDT_OK);
+        CHECK(count==0?!strcmp(out,"int\tx = 42;\n"):!len);
+        CHECK(amdt_action_click(a,b,1).kind==AMDT_ACTION_NONE);
+        CHECK(amdt_cairo_action_at(p,420,h,12,y,0,0,&b)==AMDT_OK && b.kind==AMDT_ACTION_NONE);
+        CHECK(amdt_cairo_action_at(p,420,h,-1,y,0,0,&b)==AMDT_OK && b.kind==AMDT_ACTION_NONE);
+        CHECK(amdt_cairo_action_at(p,420,h,420,y,0,0,&b)==AMDT_OK && b.kind==AMDT_ACTION_NONE);
+        for(v=y-10;v<y+10;++v) for(u=x-12;u<x+12;++u) {
+            uint32_t k=pixel(im,u,v);
+            if(((k>>16)&255)<140 && ((k>>8)&255)<155 && (k&255)<170) ++ink;
+        }
+        CHECK(ink>18); /* actual icon outline, not just a hit region */
+        ++count;
+    }
+    CHECK(count==2 && amdt_layout_width(amdt_cairo_page_layout(tiny))>=34u*64);
+    printf("  %u copy buttons rendered and clicked, including empty code; scroll/margins checked\n",count);
+    amdt_cairo_bitmap_free(im); amdt_cairo_page_free(tiny); amdt_cairo_page_free(p); amdt_free(d);
+}
+static void link_hit_and_navigation(void)
+{
+    amdt_document *d=parse("[Jump to destination](#destino) [web](https://example.org) [blocked](javascript:foo)\n\n"
+                           "Lots of words to reflow the document a number of times in the narrow page. Lots of words.\n\n"
+                           "| Column | Link |\n| --- | --- |\n| text | [documentation](guide.md) |\n\n"
+                           "## Destino\n\nTarget text after heading.");
+    amdt_cairo_page *p=page(d,420),*n=page(d,120);
+    const amdt_layout *l=amdt_cairo_page_layout(p);
+    uint32_t i,j,links=0,external=0,relative=0,blocked=0,h=amdt_cairo_page_height(p),anchor_y=0,narrow_y;
+    amdt_navigation nav,destination={0};
+    amdt_cairo_bitmap *full=render(p,420,h,0,0),*view;
+    for(i=0;i<amdt_layout_line_count(l);++i) {
+        const amdt_line *line=amdt_layout_line(l,i);
+        for(j=0;j<line->fragment_count;++j) {
+            const amdt_fragment *f=amdt_layout_fragment(l,line->first_fragment+j);
+            amdt_action a,b;
+            uint32_t x,y;
+            if(f->link==AMDT_NONE || f->advance<128) continue;
+            x=12+(f->x+f->advance/2)/64; y=12+(line->y+(line->ascent+line->descent)/2)/64;
+            CHECK(amdt_cairo_action_at(p,420,h,x,y,0,0,&a)==AMDT_OK && a.kind==AMDT_ACTION_LINK && a.node==f->link);
+            CHECK(amdt_cairo_action_at(p,420,h,x-5,y-5,5,5,&b)==AMDT_OK && b.node==a.node);
+            CHECK(amdt_action_navigation(d,amdt_action_click(a,b,0),&nav)==AMDT_OK);
+            if(nav.kind==AMDT_NAV_ANCHOR) destination=nav;
+            else if(nav.kind==AMDT_NAV_EXTERNAL) ++external;
+            else if(nav.kind==AMDT_NAV_RELATIVE) ++relative;
+            else if(nav.kind==AMDT_NAV_BLOCKED) ++blocked;
+            ++links;
+        }
+    }
+    CHECK(links>=4 && destination.kind==AMDT_NAV_ANCHOR && external && relative && blocked);
+    CHECK(amdt_cairo_anchor_scroll(p,&destination,&anchor_y) && anchor_y>30 && anchor_y<h);
+    CHECK(amdt_cairo_anchor_scroll(n,&destination,&narrow_y) && narrow_y>anchor_y);
+    view=render(p,420,h-anchor_y,0,anchor_y);
+    for(i=0;i<h-anchor_y;++i) for(j=0;j<420;++j)
+        CHECK(pixel(view,j,i)==pixel(full,j,i+anchor_y));
+    printf("  %u link fragments clickable, anchor scroll %u -> %u after reflow\n",links,anchor_y,narrow_y);
+    amdt_cairo_bitmap_free(full); amdt_cairo_bitmap_free(view); amdt_cairo_page_free(p); amdt_cairo_page_free(n); amdt_free(d);
+}
 static void font_and_profile_failures(void)
 {
     amdt_cairo_font *f=NULL;
@@ -319,7 +403,7 @@ int main(int argc,char **argv)
     font_dir=argv[1]; CHECK(host_fonts_load(font_dir,&fonts)==AMDT_OK);
     RUN(empty_and_bounds); RUN(actual_pixels); RUN(deterministic_crop_and_scroll);
     RUN(width_reflow_and_lifetime); RUN(table_pixels_and_horizontal_scroll); RUN(fenced_code_pixels_and_tabs); RUN(font_and_profile_failures);
-    RUN(isolated_font_lifetime); RUN(syntax_colors_and_toggle); RUN(caret_selection_and_reflow);
+    RUN(isolated_font_lifetime); RUN(syntax_colors_and_toggle); RUN(caret_selection_and_reflow); RUN(code_buttons_and_clicks); RUN(link_hit_and_navigation);
     host_fonts_free(&fonts);
     cairo_debug_reset_static_data(); /* process-local test cleanup only */
     printf("%u Cairo renderer test groups passed\n",groups);

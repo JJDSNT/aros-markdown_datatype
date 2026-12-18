@@ -128,3 +128,6 @@ the product's feature promises.
   clipboard integration, native descriptor/class, bitmap bridge,
   hosted x86-64 and real big-endian m68k, Cairo mutex and Pixman TLS
   remain independent open gates. No native gate is marked complete.
+
+See the [navigation checkpoint](portable-navigation.md) for subsequent
+fixture and regression evidence; the above dimensions/hash are historical.

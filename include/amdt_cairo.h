@@ -3,7 +3,7 @@
 
 /* Optional serialized renderer proof. No Cairo or FreeType types are exposed.
  * The default portable core still does not link graphics dependencies. */
-#include "amdt_selection.h"
+#include "amdt_action.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -58,6 +58,16 @@ amdt_status amdt_cairo_render_ex(const amdt_cairo_page *page,uint32_t width,uint
  * No caret exists in an entirely empty document. */
 amdt_status amdt_cairo_caret_at(const amdt_cairo_page *page,int32_t x,int32_t y,
                                uint32_t scroll_x,uint32_t scroll_y,amdt_caret *out);
+/* Exact clickable control/link hit in a rendered viewport. Outside
+ * the viewport, blank regions or scroll padding return NONE. No side effect.
+ * Pass the same viewport dimensions/scroll used to render the image. */
+amdt_status amdt_cairo_action_at(const amdt_cairo_page *page,uint32_t viewport_width,
+                                uint32_t viewport_height,int32_t x,int32_t y,
+                                uint32_t scroll_x,uint32_t scroll_y,amdt_action *out);
+/* Convert a resolved same-document anchor to a scroll offset in pixels.
+ * Caller clamps to its viewport/scroll range. */
+int amdt_cairo_anchor_scroll(const amdt_cairo_page *page,const amdt_navigation *navigation,
+                             uint32_t *scroll_y);
 void amdt_cairo_bitmap_free(amdt_cairo_bitmap *bitmap);
 uint32_t amdt_cairo_bitmap_width(const amdt_cairo_bitmap *bitmap);
 uint32_t amdt_cairo_bitmap_height(const amdt_cairo_bitmap *bitmap);

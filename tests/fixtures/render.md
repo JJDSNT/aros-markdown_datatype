@@ -9,6 +9,7 @@ Um documento nativo, sem navegador. **Texto em negrito**, *itálico* e ~~riscado
 - Títulos e parágrafos
 - Listas e citações
 - [Documentação do projeto](https://github.com/JJDSNT/aros-markdown_datatype)
+- [Ir para blocos de código](#blocos-de-c%C3%B3digo)
 
 1. Analisar o Markdown
 2. Organizar o documento
@@ -25,10 +26,10 @@ Um documento nativo, sem navegador. **Texto em negrito**, *itálico* e ~~riscado
 | Etapa | Resultado | Testes |
 | :--- | :---: | ---: |
 | Modelo semântico | Host OK | 20 |
-| Layout portátil | Host OK | 18 |
-| Seleção, cópia e sintaxe | Host OK | 6 |
+| Layout portátil | Host OK | 19 |
+| Seleção, cópia e navegação | Host OK | 8 |
 | Composição de glifos | Host OK | 6 |
-| Renderização Cairo | Host OK | 10 |
+| Renderização Cairo | Host OK | 12 |
 | Integração AROS | **Pendente** | — |
 
 | Recurso | Descrição |
@@ -64,5 +65,7 @@ console.log(mensagem); // Exibir mensagem
 ~~~
 
 ~~~json
-{"status": true, "testes": 60}
+{"status": true, "testes": 65}
 ~~~
+
+[Voltar ao início](#)

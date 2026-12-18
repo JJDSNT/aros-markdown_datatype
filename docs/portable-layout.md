@@ -128,3 +128,6 @@ semantic selection). Then extend
 table/marker geometry and implement clipping/drawing. Native R1/R2, Cairo
 mutexes and Pixman TLS (C1a–C1c), x86-64 and big-endian m68k qualification
 remain explicitly open. No AROS binary was produced.
+
+The [navigation checkpoint](portable-navigation.md) adds optional code
+header geometry and strict action hit regions, distinct from caret snapping.

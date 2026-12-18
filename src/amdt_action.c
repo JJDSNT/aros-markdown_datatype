@@ -1,0 +1,216 @@
+#include "amdt_action.h"
+#include <string.h>
+
+#define ANCHOR_LIMIT 1024u
+static amdt_action none(void)
+{
+    amdt_action a={NULL,AMDT_NONE,AMDT_ACTION_NONE};
+    return a;
+}
+amdt_action amdt_action_for_node(const amdt_document *d,uint32_t id)
+{
+    amdt_action a=none();
+    const amdt_node *n=amdt_get_node(d,id);
+    if(!n) return a;
+    if(n->kind==AMDT_LINK) a.kind=AMDT_ACTION_LINK;
+    else if(n->kind==AMDT_CODE_BLOCK) a.kind=AMDT_ACTION_COPY_CODE;
+    else return a;
+    a.document=d; a.node=id;
+    return a;
+}
+amdt_action amdt_action_at(const amdt_layout *l,uint32_t x,uint32_t y)
+{
+    uint32_t lo=0,hi=amdt_layout_line_count(l);
+    const amdt_document *doc=amdt_layout_document(l);
+    const amdt_line *line;
+    const amdt_fragment *f;
+    if(!doc) return none();
+    while(lo<hi) {
+        uint32_t mid=lo+(hi-lo)/2;
+        if(amdt_layout_line(l,mid)->y<=y) lo=mid+1;
+        else hi=mid;
+    }
+    if(!lo) return none();
+    line=amdt_layout_line(l,lo-1);
+    if((uint64_t)y>=(uint64_t)line->y+line->ascent+line->descent) return none();
+    if((line->flags&AMDT_LINE_CODE_HEADER) && line->action_width &&
+       x>=(uint64_t)line->x+line->width-line->action_width &&
+       x<(uint64_t)line->x+line->width)
+        return amdt_action_for_node(doc,line->block);
+    f=amdt_layout_fragment(l,amdt_layout_hit(l,x,y));
+    if(f && f->link!=AMDT_NONE) return amdt_action_for_node(doc,f->link);
+    return none();
+}
+static int valid(amdt_action a)
+{
+    amdt_action b=amdt_action_for_node(a.document,a.node);
+    return a.kind!=AMDT_ACTION_NONE && a.kind==b.kind;
+}
+amdt_action amdt_action_click(amdt_action a,amdt_action b,int dragged)
+{
+    if(dragged || !valid(a) || a.kind!=b.kind || a.document!=b.document || a.node!=b.node)
+        return none();
+    return a;
+}
+amdt_status amdt_action_copy_code(const amdt_document *d,amdt_action a,
+                                 char *buf,size_t cap,size_t *len)
+{
+    if(len) *len=0;
+    if(!d || a.document!=d || a.kind!=AMDT_ACTION_COPY_CODE || !valid(a))
+        return AMDT_INVALID_ARGUMENT;
+    return amdt_code_copy(d,a.node,buf,cap,len);
+}
+static unsigned char lower(unsigned char c)
+{ return c>='A'&&c<='Z'?(unsigned char)(c+'a'-'A'):c; }
+static int begins(amdt_view v,const char *prefix)
+{
+    size_t i,n=strlen(prefix);
+    if(v.length<n) return 0;
+    for(i=0;i<n;++i) if(lower((unsigned char)v.data[i])!=(unsigned char)prefix[i]) return 0;
+    return 1;
+}
+static int hex(unsigned char c)
+{
+    c=lower(c);
+    if(c>='0'&&c<='9') return c-'0';
+    if(c>='a'&&c<='f') return c-'a'+10;
+    return -1;
+}
+/* No control bytes, spaces, backslashes, malformed percent escapes or
+ * escaped control bytes. Encoded spaces are allowed for host resolution. */
+static int target_chars(amdt_view v)
+{
+    size_t i;
+    for(i=0;i<v.length;++i) {
+        unsigned char c=(unsigned char)v.data[i];
+        if(c<=32 || c==127 || c=='\\' || c=='"' || c=='\'' || c=='<' || c=='>' || c=='`') return 0;
+        if(c=='%') {
+            int a,b;
+            if(v.length-i<3 || (a=hex((unsigned char)v.data[i+1]))<0 ||
+                (b=hex((unsigned char)v.data[i+2]))<0) return 0;
+            c=(unsigned char)(16*a+b);
+            if(c<32 || c==127 || c=='\\' || c=='"' || c=='\'' || c=='<' || c=='>' || c=='`') return 0;
+            i+=2;
+        }
+    }
+    return 1;
+}
+static int external_http(amdt_view v,size_t start)
+{
+    size_t i=start;
+    /* Candidate only: nonempty authority and no userinfo. Full host/port
+     * parsing, browser choice, permissions and user confirmation are native. */
+    while(i<v.length && v.data[i]!='/' && v.data[i]!='?' && v.data[i]!='#') {
+        if(v.data[i]=='@' || v.data[i]=='%') return 0;
+        ++i;
+    }
+    return i>start;
+}
+static int decode_fragment(amdt_view v,char *out,size_t *length)
+{
+    size_t i,j=0;
+    for(i=1;i<v.length;++i) {
+        unsigned char c=(unsigned char)v.data[i];
+        if(j>=ANCHOR_LIMIT) return 0;
+        if(c=='%') {
+            /* target_chars already validated the entire input. */
+            c=(unsigned char)(16*hex((unsigned char)v.data[i+1])+hex((unsigned char)v.data[i+2]));
+            i+=2;
+        }
+        out[j++]=(char)c;
+    }
+    *length=j;
+    return 1;
+}
+static int space(unsigned char c)
+{ return c==' '||c=='\t'||c=='\r'||c=='\n'||c=='\f'||c=='\v'; }
+/* Collect heading text from its contiguous preorder subtree. No allocation,
+ * no arbitrary HTML anchors, no script execution. UTF-8 stays intact;
+ * non-ASCII case folding is intentionally deferred to Unicode support. */
+static int heading_slug(const amdt_document *d,uint32_t id,char *out,size_t *length)
+{
+    const amdt_node *root=amdt_get_node(d,id);
+    uint32_t next=id+1,stop=root->next_sibling;
+    size_t used=0;
+    int gap=0;
+    /* Last child of a parent may not have a next sibling. Find the first
+     * following node of an ancestor, otherwise end of document. */
+    while(stop==AMDT_NONE) {
+        if(root->parent==AMDT_NONE) { stop=amdt_node_count(d); break; }
+        root=amdt_get_node(d,root->parent); stop=root->next_sibling;
+    }
+    for(;next<stop;++next) {
+        const amdt_node *n=amdt_get_node(d,next);
+        amdt_view v;
+        size_t i;
+        if(n->kind==AMDT_SOFT_BREAK || n->kind==AMDT_HARD_BREAK) { gap=used!=0; continue; }
+        if(n->kind!=AMDT_TEXT && n->kind!=AMDT_CODE_TEXT) continue;
+        v=amdt_string(d,n->text);
+        for(i=0;i<v.length;++i) {
+            unsigned char c=lower((unsigned char)v.data[i]);
+            if(space(c)) { gap=used!=0; continue; }
+            if(!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c>=128)) continue;
+            if(gap) {
+                if(used>=ANCHOR_LIMIT) return 0;
+                out[used++]='-'; gap=0;
+            }
+            if(used>=ANCHOR_LIMIT) return 0;
+            out[used++]=(char)c;
+        }
+    }
+    *length=used; return 1;
+}
+amdt_status amdt_action_navigation(const amdt_document *d,amdt_action a,amdt_navigation *out)
+{
+    amdt_view v;
+    size_t i;
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    memset(out,0,sizeof(*out)); out->anchor=AMDT_NONE;
+    if(!d || a.document!=d || a.kind!=AMDT_ACTION_LINK || !valid(a)) return AMDT_INVALID_ARGUMENT;
+    v=amdt_string(d,amdt_get_node(d,a.node)->target); out->target=v; out->document=d;
+    if(!v.length || !target_chars(v)) return AMDT_OK;
+    if(v.data[0]=='#') {
+        char target[ANCHOR_LIMIT],slug[ANCHOR_LIMIT];
+        size_t n,m;
+        uint32_t j;
+        if(v.length==1) { out->kind=AMDT_NAV_ANCHOR; out->anchor=0; return AMDT_OK; }
+        out->kind=AMDT_NAV_MISSING_ANCHOR;
+        if(!decode_fragment(v,target,&n)) return AMDT_OK;
+        for(j=1;j<amdt_node_count(d);++j)
+            if(amdt_get_node(d,j)->kind==AMDT_HEADING && heading_slug(d,j,slug,&m) &&
+               m==n && !memcmp(target,slug,n)) {
+                out->kind=AMDT_NAV_ANCHOR; out->anchor=j; break;
+            }
+        return AMDT_OK;
+    }
+    if(begins(v,"http://")) { if(external_http(v,7)) out->kind=AMDT_NAV_EXTERNAL; return AMDT_OK; }
+    if(begins(v,"https://")) { if(external_http(v,8)) out->kind=AMDT_NAV_EXTERNAL; return AMDT_OK; }
+    if(begins(v,"mailto:")) { if(v.length>7 && v.data[7]!='?' && v.data[7]!='#') out->kind=AMDT_NAV_EXTERNAL; return AMDT_OK; }
+    /* Reject absolute/network paths, unknown explicit schemes and encoded
+     * scheme separators in the first path component. Other relative targets
+     * still require a native base/document resolver and access policy. */
+    if(v.data[0]=='/') return AMDT_OK;
+    for(i=0;i<v.length && v.data[i]!='/' && v.data[i]!='?' && v.data[i]!='#';++i) {
+        if(v.data[i]==':') return AMDT_OK;
+        if(v.data[i]=='%' && i+2<v.length) {
+            unsigned char c=(unsigned char)(16*hex((unsigned char)v.data[i+1])+hex((unsigned char)v.data[i+2]));
+            if(c==':' || c=='/' || c=='\\') return AMDT_OK;
+        }
+    }
+    out->kind=AMDT_NAV_RELATIVE;
+    return AMDT_OK;
+}
+int amdt_action_anchor_y(const amdt_layout *l,const amdt_navigation *nav,uint32_t *y)
+{
+    uint32_t i;
+    if(!l || !nav || !y || nav->kind!=AMDT_NAV_ANCHOR ||
+       nav->document!=amdt_layout_document(l)) return 0;
+    if(nav->anchor==0) { *y=0; return 1; }
+    { const amdt_node *n=amdt_get_node(nav->document,nav->anchor);
+      if(!n || n->kind!=AMDT_HEADING) return 0; }
+    for(i=0;i<amdt_layout_line_count(l);++i) {
+        const amdt_line *line=amdt_layout_line(l,i);
+        if(line->block==nav->anchor) { *y=line->y; return 1; }
+    }
+    return 0;
+}

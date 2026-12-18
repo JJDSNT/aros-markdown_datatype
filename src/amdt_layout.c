@@ -7,6 +7,7 @@
 
 struct amdt_layout {
     amdt_allocator alloc;
+    const amdt_document *doc;
     amdt_line *lines;
     amdt_fragment *fragments;
     amdt_cell_box *cells;
@@ -73,6 +74,7 @@ void amdt_layout_free(amdt_layout *l)
     a.release(a.context, l);
 }
 
+const amdt_document *amdt_layout_document(const amdt_layout *l) { return l ? l->doc : NULL; }
 uint32_t amdt_layout_line_count(const amdt_layout *l) { return l ? (uint32_t)l->line_count : 0; }
 uint32_t amdt_layout_fragment_count(const amdt_layout *l) { return l ? (uint32_t)l->fragment_count : 0; }
 uint32_t amdt_layout_cell_count(const amdt_layout *l) { return l ? (uint32_t)l->cell_count : 0; }
@@ -172,6 +174,8 @@ static void reset_line(builder *b, uint32_t block)
     b->line_started = 0;
 }
 
+static int finish_line(builder *b);
+
 static int begin(builder *b, uint32_t block, context ctx, int literal)
 {
     amdt_layout *l = b->layout;
@@ -180,6 +184,16 @@ static int begin(builder *b, uint32_t block, context ctx, int literal)
     b->active = 1; b->literal = literal; b->block_context = ctx;
     b->literal_code = amdt_get_node(b->doc,block)->kind==AMDT_CODE_BLOCK;
     reset_line(b, block);
+    if (b->literal_code && b->opt.code_header_height) {
+        uint32_t w=b->opt.width-b->line.x;
+        if (w<b->opt.code_action_width) w=b->opt.code_action_width;
+        if (!add_coord(b,b->line.x,w,&b->right)) return 0;
+        b->line.flags|=AMDT_LINE_CODE_HEADER;
+        b->line.ascent=b->opt.code_header_height;
+        b->line.descent=0;
+        b->line.action_width=b->opt.code_action_width;
+        if (!finish_line(b)) return 0;
+    }
     return 1;
 }
 
@@ -257,7 +271,8 @@ static int end_block(builder *b)
     /* A terminal newline in a literal block already closed its last line. */
     if ((b->line_started || !b->literal ||
          b->layout->line_count == 0 ||
-         b->layout->lines[b->layout->line_count-1].block != b->line.block) &&
+         b->layout->lines[b->layout->line_count-1].block != b->line.block ||
+         (b->layout->lines[b->layout->line_count-1].flags&AMDT_LINE_CODE_HEADER)) &&
         !finish_line(b)) return 0;
     b->active = 0; b->has_gap = 0;
     return 1;
@@ -412,7 +427,7 @@ static int cell_layout(builder *b,uint32_t id,uint32_t width,context ctx,
     c.doc=b->doc; c.opt=b->opt; c.opt.width=width; c.opt.block_gap=0;
     c.layout=a.allocate(a.context,sizeof(*c.layout));
     if (!c.layout) return fail(b,AMDT_OUT_OF_MEMORY);
-    memset(c.layout,0,sizeof(*c.layout)); c.layout->alloc=a;
+    memset(c.layout,0,sizeof(*c.layout)); c.layout->alloc=a; c.layout->doc=b->doc;
     ctx.indent=ctx.quotes=0; ctx.mark=NULL;
     if (!walk(&c,id,ctx,id,depth) || !end_block(&c)) {
         amdt_layout_free(c.layout);
@@ -694,6 +709,8 @@ amdt_status amdt_layout_build(const amdt_document *doc, const amdt_layout_option
     if (!doc || !o || !o->measure || !o->width || o->width > o->max_extent ||
         !o->max_lines || !o->max_fragments || !o->max_extent ||
         !o->max_table_columns || !o->max_table_cells || !o->tab_columns || o->tab_columns>64 ||
+        (!!o->code_header_height != !!o->code_action_width) ||
+        o->code_header_height>o->max_extent || o->code_action_width>o->max_extent ||
         !(o->min_ascent || o->min_descent) ||
         (uint64_t)o->min_ascent + o->min_descent > o->max_extent)
         return AMDT_INVALID_ARGUMENT;
@@ -708,7 +725,7 @@ amdt_status amdt_layout_build(const amdt_document *doc, const amdt_layout_option
     b.layout = a.allocate(a.context, sizeof(*b.layout));
     if (!b.layout) return AMDT_OUT_OF_MEMORY;
     memset(b.layout, 0, sizeof(*b.layout));
-    b.layout->alloc = a;
+    b.layout->alloc = a; b.layout->doc=doc;
     if (!walk(&b, 0, ctx, 0, 0) || !end_block(&b)) {
         amdt_layout_free(b.layout);
     } else {

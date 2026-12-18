@@ -135,3 +135,7 @@ Cairo ARGB32-to-RastPort bridge with actual pixel tests, and complete the
 portable Unicode/layout gaps. The planned Cairo mutex and Pixman TLS
 workstreams are still open. This serialized profile does not advance C1a,
 C1b or C1c, nor establish native x86-64 or big-endian m68k compatibility.
+
+The [navigation checkpoint](portable-navigation.md) adds real copy-icon
+rendering, exact link/button hits and anchor scroll resolution. Native
+input, clipboard and external opener dispatch remain unqualified.

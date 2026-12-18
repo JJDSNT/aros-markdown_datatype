@@ -1,4 +1,4 @@
-#include "amdt_layout.h"
+#include "amdt_action.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,8 +48,22 @@ static void invariants(const amdt_document *d, const amdt_layout *l, const amdt_
     for (i=0; i<amdt_layout_line_count(l); ++i) {
         const amdt_line *line = amdt_layout_line(l,i);
         uint32_t x = line->x;
-        CHECK(line->first_fragment == k && line->y >= bottom &&
-              line->ascent >= o->min_ascent && line->descent >= o->min_descent);
+        CHECK(line->first_fragment == k && line->y >= bottom);
+        if(line->flags&AMDT_LINE_CODE_HEADER) {
+            CHECK(amdt_get_node(d,line->block)->kind==AMDT_CODE_BLOCK &&
+                  !line->fragment_count && line->ascent==o->code_header_height &&
+                  !line->descent && line->action_width==o->code_action_width &&
+                  line->width>=line->action_width);
+            CHECK(amdt_layout_hit(l,line->x,line->y)==AMDT_NONE);
+            CHECK(amdt_action_at(l,line->x+line->width-1,line->y).kind==AMDT_ACTION_COPY_CODE);
+            CHECK(amdt_action_at(l,line->x+line->width,line->y).kind==AMDT_ACTION_NONE);
+            x=line->x+line->width;
+            CHECK(!!(line->flags&AMDT_LINE_OVERFLOW)==(x>o->width));
+            if(x>rightmost) rightmost=x;
+            bottom=line->y+line->ascent;
+            continue;
+        }
+        CHECK(line->ascent >= o->min_ascent && line->descent >= o->min_descent && !line->action_width);
         CHECK(amdt_get_node(d,line->block));
         CHECK(line->x < o->width);
         if (line->item != AMDT_NONE) CHECK(amdt_get_node(d,line->item)->kind == AMDT_LIST_ITEM);
@@ -447,11 +461,35 @@ static void long_word_and_deep_nesting(void)
     CHECK(amdt_layout_build(d,&o,&l)==AMDT_LIMIT && l==NULL);
     amdt_free(d); free(s);
 }
+static void code_header_geometry(void)
+{
+    amdt_document *d=parse("~~~c\na\n~~~\n\n```\n```");
+    amdt_layout_options o=options(25);
+    amdt_layout *base=build(d,o),*l,*tiny,*bad=NULL;
+    const amdt_line *header;
+    amdt_action a;
+    CHECK(amdt_layout_line_count(base)==2);
+    o.code_header_height=8; o.code_action_width=10;
+    l=build(d,o); CHECK(amdt_layout_line_count(l)==4);
+    CHECK(amdt_layout_fragment_count(l)==amdt_layout_fragment_count(base));
+    header=amdt_layout_line(l,0);
+    CHECK(header->flags&AMDT_LINE_CODE_HEADER);
+    CHECK(amdt_action_at(l,header->width-11,header->y).kind==AMDT_ACTION_NONE);
+    a=amdt_action_at(l,header->width-10,header->y);
+    CHECK(a.kind==AMDT_ACTION_COPY_CODE && a.document==d);
+    CHECK(amdt_action_at(l,header->width-10,header->y+header->ascent).kind==AMDT_ACTION_NONE);
+    o.width=1; tiny=build(d,o);
+    CHECK(amdt_layout_line(tiny,0)->flags&AMDT_LINE_OVERFLOW);
+    CHECK(amdt_layout_width(tiny)>=10);
+    o.code_action_width=0;
+    CHECK(amdt_layout_build(d,&o,&bad)==AMDT_INVALID_ARGUMENT && !bad);
+    amdt_layout_free(base); amdt_layout_free(l); amdt_layout_free(tiny); amdt_free(d);
+}
 int main(void)
 {
     unsigned count=0;
     RUN(words_and_reflow); RUN(styles_and_word_boundaries); RUN(utf8_clusters_and_tiny_window);
-    RUN(breaks_and_literals); RUN(code_tabs_and_horizontal_overflow); RUN(inline_code_tabs); RUN(list_quote_rule); RUN(table_columns_align); RUN(table_wrap_overflow_empty); RUN(table_limits);
+    RUN(breaks_and_literals); RUN(code_tabs_and_horizontal_overflow); RUN(inline_code_tabs); RUN(code_header_geometry); RUN(list_quote_rule); RUN(table_columns_align); RUN(table_wrap_overflow_empty); RUN(table_limits);
     RUN(empty_document); RUN(invalid_provider_and_zero_width);
     RUN(limits_cancel_and_existing_layout); RUN(allocation_failures); RUN(table_allocation_and_cancel); RUN(table_stress); RUN(stress_reflow); RUN(long_word_and_deep_nesting);
     printf("%u layout groups passed\n",count);

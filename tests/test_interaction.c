@@ -1,4 +1,4 @@
-#include "amdt_selection.h"
+#include "amdt_action.h"
 #include "amdt_syntax.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -129,10 +129,76 @@ static void lexer_bounds(void)
             for(j=0;j<i;++j) CHECK(out[j+1]<=AMDT_TOKEN_DIRECTIVE);
         }
 }
+static void link_policy(void)
+{
+    static const struct {const char *href; amdt_navigation_kind kind;} cases[]={
+        {"https://example.org/a",AMDT_NAV_EXTERNAL},
+        {"HTTP://example.org",AMDT_NAV_EXTERNAL},
+        {"http://[::1]/",AMDT_NAV_EXTERNAL},
+        {"mailto:jaime@example.org",AMDT_NAV_EXTERNAL},
+        {"guide.md#topic",AMDT_NAV_RELATIVE},
+        {"../docs/guide.md",AMDT_NAV_RELATIVE},
+        {"guide%20name.md",AMDT_NAV_RELATIVE},
+        {"javascript:alert(1)",AMDT_NAV_BLOCKED},
+        {"JaVaScRiPt:alert(1)",AMDT_NAV_BLOCKED},
+        {"data:text/html,hello",AMDT_NAV_BLOCKED},
+        {"file:///tmp/file",AMDT_NAV_BLOCKED},
+        {"SYS:Docs/test.md",AMDT_NAV_BLOCKED},
+        {"//example.org/a",AMDT_NAV_BLOCKED},
+        {"/etc/passwd",AMDT_NAV_BLOCKED},
+        {"https://",AMDT_NAV_BLOCKED},
+        {"https://user@example.org",AMDT_NAV_BLOCKED},
+        {"https://example.org/%0d%0a",AMDT_NAV_BLOCKED},
+        {"https://example.org/%22",AMDT_NAV_BLOCKED},
+        {"https://example.org/%5c",AMDT_NAV_BLOCKED},
+        {"https://example.org/%xx",AMDT_NAV_BLOCKED},
+        {"java%73cript%3Aalert",AMDT_NAV_BLOCKED},
+        {"mailto:?subject=x",AMDT_NAV_BLOCKED},
+        {"#missing",AMDT_NAV_MISSING_ANCHOR},
+        {"#",AMDT_NAV_ANCHOR},
+    };
+    unsigned i;
+    for(i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
+        char md[200]; amdt_document *d; amdt_navigation nav; amdt_action a;
+        snprintf(md,sizeof(md),"[click](<%s>)",cases[i].href);
+        d=parse(md);
+        a=amdt_action_for_node(d,find(d,AMDT_LINK,NULL,0));
+        CHECK(a.kind==AMDT_ACTION_LINK);
+        CHECK(amdt_action_navigation(d,a,&nav)==AMDT_OK);
+        if(nav.kind!=cases[i].kind) fprintf(stderr,"route for %s: %d expected %d\n",cases[i].href,nav.kind,cases[i].kind);
+        CHECK(nav.kind==cases[i].kind);
+        CHECK(nav.target.length==strlen(cases[i].href));
+        CHECK(!memcmp(nav.target.data,cases[i].href,nav.target.length));
+        amdt_free(d);
+    }
+}
+static void anchors_and_clicks(void)
+{
+    amdt_document *d=parse("[go](#a%C3%A7%C3%A3o-e-caf%C3%A9) [top](#) [bad](#other)\n\n## Ação e **Café!**\n\n## Ação e Café!\n\n~~~c\nx\n~~~");
+    amdt_document *other=parse("[go](#other)");
+    uint32_t l=find(d,AMDT_LINK,NULL,0),h=find(d,AMDT_HEADING,NULL,0),
+             code=find(d,AMDT_CODE_BLOCK,NULL,0);
+    amdt_action a=amdt_action_for_node(d,l),b=amdt_action_for_node(d,find(d,AMDT_LINK,NULL,l+1)),
+                c=amdt_action_for_node(d,code);
+    amdt_navigation nav;
+    char out[16];size_t len;
+    CHECK(amdt_action_click(a,a,0).kind==AMDT_ACTION_LINK);
+    CHECK(amdt_action_click(a,a,1).kind==AMDT_ACTION_NONE);
+    CHECK(amdt_action_click(a,b,0).kind==AMDT_ACTION_NONE);
+    CHECK(amdt_action_click(a,amdt_action_for_node(other,find(other,AMDT_LINK,NULL,0)),0).kind==AMDT_ACTION_NONE);
+    CHECK(amdt_action_navigation(d,a,&nav)==AMDT_OK && nav.kind==AMDT_NAV_ANCHOR && nav.anchor==h);
+    CHECK(amdt_action_navigation(d,b,&nav)==AMDT_OK && nav.kind==AMDT_NAV_ANCHOR && nav.anchor==0);
+    CHECK(amdt_action_navigation(other,a,&nav)==AMDT_INVALID_ARGUMENT);
+    CHECK(amdt_action_navigation(d,c,&nav)==AMDT_INVALID_ARGUMENT);
+    CHECK(amdt_action_copy_code(d,c,out,sizeof(out),&len)==AMDT_OK && len==2 && !strcmp(out,"x\n"));
+    CHECK(amdt_action_copy_code(other,c,out,sizeof(out),&len)==AMDT_INVALID_ARGUMENT);
+    CHECK(amdt_action_copy_code(d,a,out,sizeof(out),&len)==AMDT_INVALID_ARGUMENT);
+    amdt_free(other); amdt_free(d);
+}
 int main(void)
 {
     unsigned groups=0;
     RUN(semantic_selection); RUN(code_copy); RUN(table_copy); RUN(lexical_profiles);
-    RUN(lexical_checks); RUN(lexer_bounds);
-    printf("%u selection/copy/syntax groups passed\n",groups); return 0;
+    RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(anchors_and_clicks);
+    printf("%u selection/copy/syntax/action groups passed\n",groups); return 0;
 }

@@ -42,6 +42,7 @@ typedef struct {
     uint32_t width, indent, block_gap, min_ascent, min_descent;
     uint32_t max_lines, max_fragments, max_extent;
     uint32_t table_padding, max_table_columns, max_table_cells;
+    uint32_t code_header_height, code_action_width; /* both zero = no header, otherwise layout units */
     uint32_t tab_columns; /* 1..64 measured spaces, default 4 */
     amdt_measure_fn measure;
     void *measure_context;
@@ -51,7 +52,7 @@ typedef struct {
 } amdt_layout_options;
 
 enum { AMDT_FRAGMENT_SPACE = 1u, AMDT_FRAGMENT_TAB = 2u }; /* tab: blank advance, original byte retained */
-enum { AMDT_LINE_OVERFLOW = 1u, AMDT_LINE_TABLE = 2u }; /* table band may overflow */
+enum { AMDT_LINE_OVERFLOW = 1u, AMDT_LINE_TABLE = 2u, AMDT_LINE_CODE_HEADER = 4u }; /* table band may overflow */
 enum { AMDT_CELL_HEADER = 1u };
 
 typedef struct {
@@ -68,6 +69,7 @@ typedef struct {
     uint32_t x, y, width, ascent, descent, flags;
     uint32_t item, ordinal; /* first line of list item, if any; ordinal 0 for bullets */
     uint32_t quote_depth;
+    uint32_t action_width; /* copy-control width at right edge of code header */
 } amdt_line;
 
 typedef struct {
@@ -85,6 +87,7 @@ amdt_status amdt_layout_build(const amdt_document *document,
                               const amdt_layout_options *options,
                               amdt_layout **out);
 void amdt_layout_free(amdt_layout *layout);
+const amdt_document *amdt_layout_document(const amdt_layout *layout);
 uint32_t amdt_layout_line_count(const amdt_layout *layout);
 uint32_t amdt_layout_fragment_count(const amdt_layout *layout);
 uint32_t amdt_layout_cell_count(const amdt_layout *layout);

@@ -66,3 +66,6 @@ No changes to upstream MD4C, Cairo or Pixman were required by this
 checkpoint. Native AROS x86-64 and big-endian m68k, the native class and
 bitmap bridge, and the Cairo mutex/Pixman task-local-storage gates remain
 open.
+
+The [navigation checkpoint](portable-navigation.md) adds the rendered
+code header and copy control, using the semantic code-byte exporter.

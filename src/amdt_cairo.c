@@ -189,6 +189,7 @@ amdt_status amdt_cairo_page_build(const amdt_document *doc,const amdt_cairo_font
     options.min_ascent=base->ascent; options.min_descent=base->descent;
     options.max_fragments=RENDER_FRAGMENT_LIMIT; options.max_lines=RENDER_LINE_LIMIT;
     options.table_padding=6u*64u;
+    options.code_header_height=28u*64u; options.code_action_width=34u*64u;
     options.measure=amdt_hb_measure; options.measure_context=&mc;
     amdt_hb_run_free(base);
     status=amdt_layout_build(doc,&options,&page->layout);
@@ -430,6 +431,58 @@ static amdt_status draw_marker(cairo_t *cr,const amdt_cairo_page *page,const amd
     return status;
 }
 
+/* Header/button hit rectangle is in immutable layout units. Draw a
+ * compact overlapping-pages icon inside it; no text/ink overlaps code. */
+static amdt_status draw_code_header(cairo_t *cr,const amdt_cairo_page *page,
+                                   const amdt_line *line,const amdt_node *block)
+{
+    double x=px(line->x),y=px(line->y),w=px(line->width);
+    double h=px((uint64_t)line->ascent+line->descent),button=px(line->action_width);
+    double bx=x+w-button+5,by=y+3;
+    amdt_view label=amdt_string(page->doc,block->target);
+    const amdt_cairo_font *font=page->fonts.regular;
+    amdt_hb_run *run=NULL;
+    amdt_status status=AMDT_OK;
+    size_t i;
+    cairo_set_source_rgb(cr,0.89,0.92,0.95);
+    cairo_rectangle(cr,x,y,w,h); cairo_fill(cr);
+    cairo_set_source_rgb(cr,0.78,0.82,0.87);
+    cairo_rectangle(cr,x,y+h-1,w,1); cairo_fill(cr);
+
+    /* Display a short safe language identifier if it fits. No font fallback
+     * or shaping errors are introduced by arbitrary info strings. */
+    if(label.length && label.length<=32 && w>button+16) {
+        for(i=0;i<label.length;++i) {
+            unsigned char c=(unsigned char)label.data[i];
+            if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||
+                 c=='_'||c=='-'||c=='+'||c=='.'||c=='#')) break;
+        }
+        if(i==label.length) {
+            status=amdt_hb_shape(font->hb,label.data,label.length,AMDT_HB_LTR,&run);
+            if(status==AMDT_OK && !run->missing && px(run->x_advance)<=w-button-16 &&
+               px((uint64_t)run->ascent+run->descent)<=h-4) {
+                double baseline=y+(h-px((uint64_t)run->ascent+run->descent))/2+px(run->ascent);
+                cairo_set_source_rgb(cr,0.30,0.36,0.43);
+                status=draw_run(cr,font,run,x+8,baseline,NULL);
+            }
+            amdt_hb_run_free(run);
+            if(status!=AMDT_OK) return status;
+        }
+    }
+    /* The full 34x28 action zone includes a 24x22 visible button. */
+    cairo_set_source_rgb(cr,0.99,0.99,1);
+    cairo_rectangle(cr,bx+0.5,by+0.5,button-11,h-7); cairo_fill_preserve(cr);
+    cairo_set_source_rgb(cr,0.66,0.72,0.79);
+    cairo_set_line_width(cr,1); cairo_stroke(cr);
+    cairo_set_source_rgb(cr,0.27,0.35,0.44);
+    cairo_set_line_width(cr,1.35);
+    cairo_rectangle(cr,bx+6,by+4,9,11); cairo_stroke(cr);
+    cairo_set_source_rgb(cr,0.99,0.99,1);
+    cairo_rectangle(cr,bx+10,by+7,9,11); cairo_fill_preserve(cr);
+    cairo_set_source_rgb(cr,0.27,0.35,0.44); cairo_stroke(cr);
+    return cstatus(cairo_status(cr));
+}
+
 static amdt_status draw_line(cairo_t *cr,const amdt_cairo_page *page,const amdt_line *line,
                              const amdt_cairo_render_options *options)
 {
@@ -458,6 +511,7 @@ static amdt_status draw_line(cairo_t *cr,const amdt_cairo_page *page,const amdt_
     }
     status=draw_marker(cr,page,line);
     if (status!=AMDT_OK) return status;
+    if(line->flags&AMDT_LINE_CODE_HEADER) return draw_code_header(cr,page,line,block);
     for (i=0;i<line->fragment_count;++i) {
         const amdt_fragment *f=amdt_layout_fragment(page->layout,line->first_fragment+i);
         if (!f) return AMDT_INVALID_ARGUMENT;
@@ -605,6 +659,31 @@ amdt_status amdt_cairo_caret_at(const amdt_cairo_page *page,int32_t x,int32_t y,
     }
     amdt_hb_run_free(run);
     return AMDT_OK;
+}
+
+amdt_status amdt_cairo_action_at(const amdt_cairo_page *page,uint32_t width,uint32_t height,
+                                int32_t x,int32_t y,uint32_t scroll_x,uint32_t scroll_y,
+                                amdt_action *out)
+{
+    int64_t dx,dy;
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    *out=amdt_action_for_node(NULL,AMDT_NONE);
+    if(!page || !width || !height) return AMDT_INVALID_ARGUMENT;
+    if(width>IMAGE_LIMIT || height>IMAGE_LIMIT ||
+       scroll_x>0x3fffffffu/64u || scroll_y>0x3fffffffu/64u) return AMDT_LIMIT;
+    if(x<0 || y<0 || (uint32_t)x>=width || (uint32_t)y>=height) return AMDT_OK;
+    dx=((int64_t)x+scroll_x-page->padding)*64;
+    dy=((int64_t)y+scroll_y-page->padding)*64;
+    if(dx<0 || dy<0 || dx>0x3fffffffu || dy>0x3fffffffu) return AMDT_OK;
+    *out=amdt_action_at(page->layout,(uint32_t)dx,(uint32_t)dy);
+    return AMDT_OK;
+}
+
+int amdt_cairo_anchor_scroll(const amdt_cairo_page *page,const amdt_navigation *nav,uint32_t *y)
+{
+    uint32_t logical;
+    if(!page || !y || !amdt_action_anchor_y(page->layout,nav,&logical)) return 0;
+    *y=nav->anchor?logical/64u+page->padding:0u; return 1;
 }
 
 void amdt_cairo_bitmap_free(amdt_cairo_bitmap *b)
