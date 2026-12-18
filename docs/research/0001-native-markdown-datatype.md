@@ -3,6 +3,8 @@
 Date: 2026-12-18  
 Status: source audit and host parser smoke probe; architecture proposals, not native implementation or qualification.
 
+Follow-up: [Research 0002 — Cairo, charset.library and Unicode text rendering](0002-cairo-charset-unicode.md) expands R3/R5 with C1–C5 qualification gates and identifies Cairo as the leading *rich* renderer candidate. This does not replace the initial line-list proof or mark any native gate complete.
+
 ## 1. Scope
 
 Deliver a genuine native `markdown.datatype` recognized by the AROS DataTypes system. It should be usable in MultiView and any suitable DataTypes consumer. First target: read-only documents, with correct scrolling/resizing and selection/copy. No browser, HTML temporary file, separate application, network requirement or relationship to Sapience.
