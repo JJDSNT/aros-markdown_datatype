@@ -129,9 +129,9 @@ No AROS binary or cross-architecture execution was produced.
 
 ## Next gate
 
-Prove a renderer which submits the positioned glyphs to Cairo with the exact
-corresponding FreeType/Cairo face and agreed scale, and verifies representative
-pixels/baselines/clipping. Do not pass HarfBuzz glyph IDs to an independently
-selected toy Cairo font. Decide how to retain shaped runs and segment/break
-mixed-script text, then qualify the native font/Unicode services, Cairo
-mutex and Pixman TLS changes on hosted x86-64 and big-endian m68k.
+The [first Cairo rendering checkpoint](portable-rendering.md) now submits
+positioned glyphs with the exact corresponding FreeType/Cairo face and scale,
+validates real viewport pixels and generates a host PNG. Next: retain shaped
+runs, segment/break mixed-script text and qualify the native font/Unicode
+services, Cairo mutex and Pixman TLS changes on hosted x86-64 and big-endian
+m68k.

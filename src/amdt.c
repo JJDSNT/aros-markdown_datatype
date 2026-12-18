@@ -72,7 +72,7 @@ const char *amdt_status_name(amdt_status s)
 {
     static const char *const names[] = {
         "ok", "invalid argument", "invalid UTF-8", "resource limit",
-        "out of memory", "cancelled", "parser error"
+        "out of memory", "cancelled", "parser error", "render error"
     };
     return (unsigned)s < sizeof(names)/sizeof(*names) ? names[s] : "unknown status";
 }

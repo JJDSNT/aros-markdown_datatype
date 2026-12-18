@@ -41,17 +41,24 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install host HarfBuzz headers and test fonts
+      - name: Install host shaping and rendering headers and test fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y libharfbuzz-dev fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
+          sudo apt-get install -y libharfbuzz-dev libcairo2-dev libfreetype6-dev fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
       - name: Fetch exact MD4C dependency
         run: make deps
       - name: Test OpenType shaping and real-font layout
         run: make test-hb
-      - name: Sanitize optional adapter
+      - name: Qualify Cairo viewport and generate sample PNG
+        run: make test-cairo render-demo
+      - name: Upload rendered Markdown sample
+        uses: actions/upload-artifact@v4
+        with:
+          name: markdown-render-preview
+          path: build/markdown-preview.png
+      - name: Sanitize optional adapters
         env:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: halt_on_error=1
         run: |
-          make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-hb
+          make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-hb test-cairo render-demo

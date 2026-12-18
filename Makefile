@@ -55,7 +55,7 @@ sanitize:
 	$(MAKE) BUILD=$(BUILD)/sanitize MD4C_DIR="$(MD4C_DIR)" CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test
 
 clean:
-	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-hb"
+	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/markdown-preview.png"
 
 # Optional host OpenType qualification; default build remains dependency-free
 # except for the pinned MD4C sources. Override flags for alternative SDKs.
@@ -76,3 +76,24 @@ $(BUILD)/test-hb: tests/test_hb.c $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
 
 test-hb: $(BUILD)/test-hb
 	$(BUILD)/test-hb "$(HB_FONT_LATIN)" "$(HB_FONT_BOLD)" "$(HB_FONT_CJK)" "$(HB_FONT_INDIC)" "$(HB_FONT_EMOJI)"
+
+# Optional serialized image renderer. Core and HarfBuzz-only targets unchanged.
+CAIRO_CFLAGS ?= $(shell pkg-config --cflags cairo freetype2)
+CAIRO_LIBS ?= $(shell pkg-config --libs cairo freetype2)
+CAIRO_FONT_DIR ?= /usr/share/fonts/truetype/dejavu
+
+.PHONY: test-cairo render-demo
+$(BUILD)/amdt_cairo.o: src/amdt_cairo.c include/amdt_cairo.h include/amdt_hb.h include/amdt_layout.h include/amdt.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(HB_CFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+
+$(BUILD)/amdt-render: tools/amdt-render.c tools/host_fonts.h $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
+
+render-demo: $(BUILD)/amdt-render
+	$(BUILD)/amdt-render tests/fixtures/render.md $(BUILD)/markdown-preview.png 620 "$(CAIRO_FONT_DIR)"
+
+$(BUILD)/test-cairo: tests/test_cairo.c tools/host_fonts.h $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
+
+test-cairo: $(BUILD)/test-cairo
+	$(BUILD)/test-cairo "$(CAIRO_FONT_DIR)"

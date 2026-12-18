@@ -1,0 +1,59 @@
+#ifndef AMDT_CAIRO_H
+#define AMDT_CAIRO_H
+
+/* Optional serialized renderer proof. No Cairo or FreeType types are exposed.
+ * The default portable core still does not link graphics dependencies. */
+#include "amdt_layout.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct amdt_cairo_font amdt_cairo_font;
+typedef struct amdt_cairo_page amdt_cairo_page;
+typedef struct amdt_cairo_bitmap amdt_cairo_bitmap;
+
+typedef struct {
+    const amdt_cairo_font *regular, *bold, *italic, *bold_italic, *mono;
+    const amdt_cairo_font *headings[6];
+} amdt_cairo_fonts;
+
+/* Copy bytes for both HarfBuzz and FreeType. The same scalable face and
+ * integer pixel size supply measurement and drawing. No file/font discovery. */
+amdt_status amdt_cairo_font_create(const void *bytes, size_t length, uint32_t face_index,
+                                  uint32_t pixel_size, amdt_cairo_font **out);
+void amdt_cairo_font_free(amdt_cairo_font *font);
+
+/* Borrow doc and fonts until page_free. Fonts are immutable pairs;
+ * regular is required, missing variants use regular/bold as applicable.
+ * The portfolio is copied; the font objects themselves stay borrowed.
+ * Width is outer page width in pixels, 1..4096. The content inset is
+ * min(12, width/4) pixels. Returned layout uses content-relative 1/64-pixel units.
+ * Preserves the conservative LTR/missing-glyph restrictions of amdt_hb_measure. */
+amdt_status amdt_cairo_page_build(const amdt_document *doc, const amdt_cairo_fonts *fonts,
+                                 uint32_t width, amdt_cairo_page **out);
+void amdt_cairo_page_free(amdt_cairo_page *page);
+const amdt_layout *amdt_cairo_page_layout(const amdt_cairo_page *page);
+uint32_t amdt_cairo_page_height(const amdt_cairo_page *page); /* natural outer height in pixels */
+
+/* Render a white, opaque ARGB32 image viewport. Width/height: 1..4096 pixels.
+ * Scroll offsets are integer document pixels (nonnegative).
+ * All-or-nothing: *out is NULL on failure. Serialized use only for now. */
+amdt_status amdt_cairo_render(const amdt_cairo_page *page, uint32_t width, uint32_t height,
+                             uint32_t scroll_x, uint32_t scroll_y,
+                             amdt_cairo_bitmap **out);
+void amdt_cairo_bitmap_free(amdt_cairo_bitmap *bitmap);
+uint32_t amdt_cairo_bitmap_width(const amdt_cairo_bitmap *bitmap);
+uint32_t amdt_cairo_bitmap_height(const amdt_cairo_bitmap *bitmap);
+/* Borrowed native-endian premultiplied ARGB32 rows; stride in bytes. */
+const unsigned char *amdt_cairo_bitmap_data(const amdt_cairo_bitmap *bitmap, size_t *stride);
+/* Canonical AARRGGBB word, independently of target byte order. */
+amdt_status amdt_cairo_bitmap_pixel(const amdt_cairo_bitmap *bitmap, uint32_t x, uint32_t y,
+                                   uint32_t *argb);
+/* Optional host PNG output. Fails if Cairo lacks PNG support. */
+amdt_status amdt_cairo_bitmap_png(const amdt_cairo_bitmap *bitmap, const char *path);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
