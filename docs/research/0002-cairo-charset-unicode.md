@@ -151,6 +151,8 @@ Two implementation candidates:
 
 ### C1b — Enable Pixman task-local storage (open)
 
+**Research 0003:** [Exact-release audit, AROS feasibility findings and P0–P5 qualification plan](0003-pixman-tls-concurrency.md). In addition to cache isolation, this gate now explicitly includes safe initialization/publication of Pixman's global dispatch chain (constructor disabled in the existing port), checked failure fallback that bypasses the cache, and residency/foreign-task lifecycle. Compiler emulated TLS is wired into the AROS collector but runtime suitability remains unproven; compare it with the native task-resource path before choosing.
+
 Independently audit the upstream Pixman 0.46.4 TLS selection, storage lifetimes and fast-path cache. Compare compiler-provided TLS, AROS-compatible pthread key APIs (including first use and task-exit cleanup), and native per-task storage if available to the relevant static/resident consumers. Verify the chosen mechanism on each ABI rather than assuming that host TLS works in an AROS library; do not merely remove `PIXMAN_NO_TLS`. An alternative cache design with explicit synchronization may be evaluated if true task-local storage is not feasible, but is a separate documented scope decision, not acceptance of the TLS gate. Preserve existing pixel and endian behavior, avoid cross-task cache contamination and avoid leaks or stale task-identity reuse.
 
 ### Native acceptance gates
