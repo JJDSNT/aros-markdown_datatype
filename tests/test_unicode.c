@@ -97,12 +97,12 @@ static size_t encode(uint32_t cp,char *out)
     out[0]=(char)(0xf0|(cp>>18)); out[1]=(char)(0x80|((cp>>12)&63));
     out[2]=(char)(0x80|((cp>>6)&63)); out[3]=(char)(0x80|(cp&63)); return 4;
 }
-static void grapheme_corpus(const char *path)
+static void grapheme_corpus(const char *path,int candidate15,int candidate17)
 {
     FILE *fp=fopen(path,"rb");
     char line[8192],utf8[1024];
     unsigned char expected[1024],flags[1024];
-    unsigned cases=0,failures=0,lineno=0;
+    unsigned cases=0,failures=0,lineno=0,known=0;
     CHECK(fp);
     while(fgets(line,sizeof(line),fp)) {
         char *comment,*token,*end;
@@ -131,20 +131,29 @@ static void grapheme_corpus(const char *path)
         ++cases;
         for(i=0;i<n;++i) if(!!(flags[i]&AMDT_U_GRAPHEME)!=expected[i]) {
             fprintf(stderr,"GraphemeBreakTest line %u: byte %zu (expected %u)\n",lineno,i,expected[i]);
-            ++failures; break;
+            /* Unicode 17 no longer includes U+2701 in Extended_Pictographic;
+             * the older U+2701 ZWJ U+2701 sample now breaks after ZWJ. */
+            if(candidate15 && lineno==1199u && i==5u && expected[i]==0u &&
+               (flags[i]&AMDT_U_GRAPHEME)) ++known;
+            else ++failures;
+
         }
     }
     CHECK(!ferror(fp)); fclose(fp);
-    printf("  Unicode 15.1 grapheme corpus: %u/%u cases matched\n",cases-failures,cases);
-    CHECK(cases==1187 && !failures);
+    printf("  Unicode %s grapheme corpus: %u cases, %u known version differences, %u unexpected boundaries\n",
+           candidate17?"17.0":"15.1",cases,known,failures);
+    CHECK(cases==(candidate17?766u:1187u) && known==(candidate15?1u:0u) && !failures);
+
 }
 
 int main(int argc,char **argv)
 {
     unsigned groups=0;
-    CHECK(argc==2);
+    int candidate15=argc==3 && !strcmp(argv[2],"--candidate-15.1");
+    int candidate17=argc==3 && !strcmp(argv[2],"--candidate-17");
+    CHECK(argc==2 || candidate15 || candidate17);
     RUN(cjk_punctuation); RUN(grapheme_boundaries); RUN(line_whitespace_and_mandatory); RUN(validation_and_bounds);
-    grapheme_corpus(argv[1]); ++groups;
+    grapheme_corpus(argv[1],candidate15,candidate17); ++groups;
     printf("%u Unicode boundary test groups passed\n",groups);
     return 0;
 }

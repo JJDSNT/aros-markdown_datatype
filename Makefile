@@ -90,7 +90,7 @@ test-conformance: check-conformance-deps $(BUILD)/amdt-dump $(BUILD)/md4c-refere
 	$(PYTHON) tests/test_conformance.py $(BUILD)/amdt-dump --spec-dir "$(SPEC_DIR)" --reference $(BUILD)/md4c-reference --display $(BUILD)/test-display --report $(BUILD)/conformance.json
 
 clean:
-	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-display" "$(BUILD)/test-display-unicode" "$(BUILD)/test-bidi" "$(BUILD)/test-bidi-shape" "$(BUILD)/test-bidi-wrap" "$(BUILD)/test-bidi-geometry" "$(BUILD)/test-bidi-page" "$(BUILD)/test-bidi-literal" "$(BUILD)/test-bidi-viewer" "$(BUILD)/markdown-bidi-viewer.png" "$(BUILD)/markdown-bidi-literal.png" "$(BUILD)/markdown-bidi-unicode-literal.png" "$(BUILD)/markdown-bidi-page.png" "$(BUILD)/markdown-bidi-selection.png" "$(BUILD)/markdown-bidi-line.png" "$(BUILD)/markdown-bidi-wrap.png" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-linebreak" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
+	rm -f "$(BUILD)/.unibreak-version" "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-display" "$(BUILD)/test-display-unicode" "$(BUILD)/test-bidi" "$(BUILD)/test-bidi-shape" "$(BUILD)/test-bidi-wrap" "$(BUILD)/test-bidi-geometry" "$(BUILD)/test-bidi-page" "$(BUILD)/test-bidi-literal" "$(BUILD)/test-bidi-viewer" "$(BUILD)/markdown-bidi-viewer.png" "$(BUILD)/markdown-bidi-literal.png" "$(BUILD)/markdown-bidi-unicode-literal.png" "$(BUILD)/markdown-bidi-page.png" "$(BUILD)/markdown-bidi-selection.png" "$(BUILD)/markdown-bidi-line.png" "$(BUILD)/markdown-bidi-wrap.png" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-linebreak" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
 
 # Optional host OpenType qualification; default build remains dependency-free
 # except for the pinned MD4C sources. Override flags for alternative SDKs.
@@ -113,7 +113,15 @@ test-hb: $(BUILD)/test-hb
 	$(BUILD)/test-hb "$(HB_FONT_LATIN)" "$(HB_FONT_BOLD)" "$(HB_FONT_CJK)" "$(HB_FONT_INDIC)" "$(HB_FONT_EMOJI)"
 
 # Optional pinned Unicode segmentation adapter (no default core dependency).
-UNIBREAK_DIR ?= build/deps/unibreak
+UNIBREAK_VERSION ?= 6.1
+UNIBREAK_BASELINE_DIR ?= build/deps/unibreak
+ifeq ($(UNIBREAK_VERSION),6.1)
+UNIBREAK_DIR ?= $(UNIBREAK_BASELINE_DIR)
+else ifeq ($(UNIBREAK_VERSION),8.0.1)
+UNIBREAK_DIR ?= build/deps/unibreak-8.0.1
+else
+$(error Unsupported UNIBREAK_VERSION $(UNIBREAK_VERSION))
+endif
 UNICODE_BREAKS ?= 0
 UNIBREAK_NAMES = unibreakbase unibreakdef linebreak linebreakdata linebreakdef eastasianwidthdef emojidef graphemebreak
 UNIBREAK_OBJS = $(addprefix $(BUILD)/ub-,$(addsuffix .o,$(UNIBREAK_NAMES)))
@@ -122,10 +130,17 @@ UNICODE_OBJS = $(BUILD)/amdt_unicode.o $(UNIBREAK_OBJS)
 
 .PHONY: unicode-deps check-unicode-deps test-unicode
 unicode-deps:
-	$(PYTHON) tools/fetch_unibreak.py --dir "$(UNIBREAK_DIR)"
+	$(PYTHON) tools/fetch_unibreak.py --version "$(UNIBREAK_VERSION)" --dir "$(UNIBREAK_DIR)"
 
-check-unicode-deps:
-	$(PYTHON) tools/fetch_unibreak.py --check --dir "$(UNIBREAK_DIR)"
+check-unicode-deps: | $(BUILD)
+	$(PYTHON) tools/fetch_unibreak.py --version "$(UNIBREAK_VERSION)" --check --dir "$(UNIBREAK_DIR)"
+	@if test -f "$(BUILD)/.unibreak-version"; then \
+	  test "$$(cat "$(BUILD)/.unibreak-version")" = "$(UNIBREAK_VERSION)" || { echo "Use a separate BUILD directory for each libunibreak revision" >&2; exit 1; }; \
+	else \
+	  if test "$(UNIBREAK_VERSION)" != 6.1 && { test -e "$(BUILD)/amdt_unicode.o" || test -e "$(BUILD)/ub-linebreak.o"; }; then \
+	    echo "Use a fresh BUILD directory for the libunibreak candidate" >&2; exit 1; fi; \
+	  printf '%s\n' "$(UNIBREAK_VERSION)" > "$(BUILD)/.unibreak-version"; \
+	fi
 
 $(BUILD)/ub-%.o: $(UNIBREAK_DIR)/%.c $(UNIBREAK_INPUTS) | $(BUILD) check-unicode-deps
 	$(CC) $(CPPFLAGS) -I$(UNIBREAK_DIR) $(CFLAGS) $(DEP_WARN) -c $< -o $@
@@ -143,7 +158,13 @@ $(BUILD)/test-display-unicode: tests/test_display_unicode.c $(BUILD)/amdt_displa
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_display_unicode.o $(UNICODE_OBJS) $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
 
 test-unicode: $(BUILD)/test-unicode $(BUILD)/test-display-unicode
+ifeq ($(UNIBREAK_VERSION),8.0.1)
+	$(PYTHON) tools/fetch_unibreak.py --version 6.1 --dir "$(UNIBREAK_BASELINE_DIR)" --check
+	$(BUILD)/test-unicode "$(UNIBREAK_DIR)/GraphemeBreakTest.txt" --candidate-17
+	$(BUILD)/test-unicode "$(UNIBREAK_BASELINE_DIR)/GraphemeBreakTest.txt" --candidate-15.1
+else
 	$(BUILD)/test-unicode "$(UNIBREAK_DIR)/GraphemeBreakTest.txt"
+endif
 	$(BUILD)/test-display-unicode
 
 .PHONY: test-itemize
@@ -233,7 +254,12 @@ $(BUILD)/test-linebreak: tests/test_linebreak.c $(UNICODE_OBJS)
 	$(CC) $(CPPFLAGS) -I$(UNIBREAK_DIR) $(CFLAGS) $(CORE_WARN) $< $(UNICODE_OBJS) $(LDFLAGS) $(LDLIBS) -o $@
 
 test-linebreak: $(BUILD)/test-linebreak check-unicode-corpus-deps
+ifeq ($(UNIBREAK_VERSION),8.0.1)
+	$(BUILD)/test-linebreak "$(UCD_CORPUS_DIR)/LineBreakTest.txt" tests/linebreak-8.0.1-15.1-known.txt --candidate-15.1
+	$(BUILD)/test-linebreak "$(UNIBREAK_DIR)/LineBreakTest.txt" tests/linebreak-8.0.1-17-known.txt --candidate-17
+else
 	$(BUILD)/test-linebreak "$(UCD_CORPUS_DIR)/LineBreakTest.txt" tests/linebreak-15.1-known.txt
+endif
 
 test-unicode-conformance: test-bidi test-bidi-class test-unicode test-linebreak
 

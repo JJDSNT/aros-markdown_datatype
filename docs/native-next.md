@@ -74,9 +74,15 @@ remains independent of Sapience, Bellatrix and other application projects.
   770,241/770,241 expanded class-based BidiTest cases; LineBreakTest 15.1
   exact known-difference gate (771 raw differences, strict probe fixes 119)
   and grapheme-safe adapter invariants. No production behavior change.
+- [x] [Independent libunibreak 8.0.1 candidate](portable-unibreak-candidate.md):
+  155 vs 771 raw differences against the same historical line corpus;
+  19,338/19,338 strict-CJ and 766/766 grapheme Unicode 17 cases,
+  full optional renderer regression and eight identical fixture PNGs.
+  Both pins remain independently selectable; default unchanged.
 - [ ] Complete bidi allocation-failure, memory/time and native
-  compiler/provider qualification; evaluate coherent Unicode line/grapheme
-  provider upgrade and explicit tailoring against pinned corpora.
+  compiler/provider qualification; decide coherent Unicode version across
+  segmentation, bidi and script/font properties, and scope-level tailoring
+  before promoting the qualified 8.0.1 candidate.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
   itemization/line-breaking (resolve audited line-break gaps, language/punctuation
   tailoring), font discovery/style matching and emoji/color fallback.

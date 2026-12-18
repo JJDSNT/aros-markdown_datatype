@@ -70,6 +70,15 @@ jobs:
         run: make bidi-deps
       - name: Qualify directed shaping, exact line fitting, mixed-direction geometry and page raster
         run: make BUILD=build/bidi-shape test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
+      - name: Fetch independent libunibreak 8.0.1 candidate
+        run: make UNIBREAK_VERSION=8.0.1 unicode-deps
+      - name: Qualify candidate Unicode 17 and compare historical Unicode 15.1 and renderer
+        run: |
+          make BUILD=build/unicode8 UNIBREAK_VERSION=8.0.1 UNICODE_BREAKS=1 test-unicode-conformance test-itemize test-cairo render-demo test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
+          for image in build/bidi-shape/markdown-bidi-*.png; do
+            cmp "$image" "build/unicode8/${image##*/}"
+          done
+          cmp build/unicode/markdown-preview.png build/unicode8/markdown-preview.png
       - name: Upload experimental bidi line sample
         uses: actions/upload-artifact@v4
         with:
@@ -118,3 +127,4 @@ jobs:
           make BUILD=build/sanitize CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-hb test-cairo render-demo
           make BUILD=build/sanitize-unicode UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode test-linebreak test-itemize test-cairo render-demo
           make BUILD=build/sanitize-bidi-shape CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer
+          make BUILD=build/sanitize-unicode8 UNIBREAK_VERSION=8.0.1 UNICODE_BREAKS=1 CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test-unicode-conformance test-itemize test-cairo render-demo test-bidi-shape test-bidi-wrap test-bidi-geometry test-bidi-page test-bidi-literal test-bidi-viewer

@@ -32,6 +32,8 @@ See the [portable core contract, test evidence and remaining gates](docs/portabl
 
 The [complementary Unicode conformance checkpoint](docs/portable-unicode-conformance.md) now qualifies 770,241/770,241 expanded Unicode 15.1 class-based bidi cases in addition to the 91,707 character cases and 1,187 grapheme cases. The first complete LineBreakTest audit records 771 exact raw-provider boundary differences against Unicode 15.1 (libunibreak 6.1 supplies 15.0 line data); the strict CJ probe fixes 119 without changing production behavior. Run `make unicode-corpus-deps` and `make BUILD=build/ucd test-unicode-conformance` after the three optional/core dependency fetches. CI gates the known differences rather than claiming complete UAX #14 conformance.
 
+The [libunibreak 8.0.1 upgrade candidate](docs/portable-unibreak-candidate.md) is independently selectable via `UNIBREAK_VERSION=8.0.1` and a fresh `BUILD` directory. On the same Unicode 15.1 line corpus, raw differences fall from 771 to 155; the candidate also passes 19,338/19,338 Unicode 17 line cases in the diagnostic strict-CJ profile and 766/766 Unicode 17 grapheme cases. Normal and sanitized optional renderer tests pass, and eight reference images match the 6.1 build. The current 6.1/default language-neutral runtime configuration remains unchanged pending version/tailoring and native qualification.
+
 ## Planned graphics-port hardening
 
 - Enable Cairo mutex support on AROS (native Exec backend is the leading candidate).

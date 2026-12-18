@@ -30,18 +30,24 @@ static int allowed(unsigned char raw)
 int main(int argc,char **argv)
 {
     FILE *f,*baseline=NULL;
-    char line[65536],utf8[CAP],raw[CAP],strict[CAP],graph[CAP],record[128],saved[128];
-    unsigned char flags[CAP],expected[CAP],trailing[CAP];
+    char line[65536],utf8[CAP],record[128],saved[128];
+    unsigned char expected[CAP],trailing[CAP];
     unsigned lineno=0,cases=0,raw_cases=0,raw_diffs=0,profile_cases=0,profile_diffs=0;
     unsigned suppressed=0,opportunities=0,internal=0,baseline_diffs=0;
     unsigned strict_cases=0,strict_diffs=0,strict_fixed=0,strict_added=0;
-    int checking;
-    CHECK(argc==3);
+    const char *profile;
+    int checking,candidate15,candidate17;
+    CHECK(argc==3 || argc==4);
+    profile=argc==4?argv[3]:"--baseline-15.1";
+    candidate15=!strcmp(profile,"--candidate-15.1");
+    candidate17=!strcmp(profile,"--candidate-17");
+    CHECK(candidate15 || candidate17 || !strcmp(profile,"--baseline-15.1"));
     f=fopen(argv[1],"r"); CHECK(f);
     checking=strcmp(argv[2],"--report")!=0;
     if(checking) { baseline=fopen(argv[2],"r"); CHECK(baseline); }
     while(fgets(line,sizeof(line),f)) {
-        char *p,*token,*end;
+        char *p,*token,*end,*raw,*strict,*graph;
+        unsigned char *flags;
         size_t n=0,i,scalar=0;
         int raw_bad=0,profile_bad=0,strict_bad=0;
         lineno++;
@@ -62,12 +68,18 @@ int main(int argc,char **argv)
             trailing[n-1]=1;
         }
         CHECK(n && expected[n-1]); cases++;
+        /* Exact-size allocations make ASan catch writes beyond the supplied
+         * span, including upstream deferred quote/decimal fixups. */
+        raw=malloc(n); strict=malloc(n); graph=malloc(n); flags=malloc(n);
+        CHECK(raw && strict && graph && flags);
+        memset(raw,0xa5,n); memset(strict,0xa5,n);
+        memset(graph,0xa5,n); memset(flags,0xa5,n);
         set_linebreaks_utf8((const utf8_t *)utf8,n,NULL,raw);
         /* Isolate the provider's strict CJ treatment from its language-neutral
          * default: a diagnostic only, never fed into the AMDT adapter. */
         set_linebreaks_utf8((const utf8_t *)utf8,n,"-strict",strict);
         set_graphemebreaks_utf8((const utf8_t *)utf8,n,NULL,graph);
-        CHECK(amdt_unicode_boundaries(utf8,n,flags,sizeof(flags))==AMDT_OK);
+        CHECK(amdt_unicode_boundaries(utf8,n,flags,n)==AMDT_OK);
         for(i=0;i<n;i++) {
             unsigned char exact=0;
             int is_graph=graph[i]==GRAPHEMEBREAK_BREAK;
@@ -120,23 +132,36 @@ int main(int argc,char **argv)
             }
         }
         raw_cases+=(unsigned)raw_bad; profile_cases+=(unsigned)profile_bad; strict_cases+=(unsigned)strict_bad;
+        free(raw); free(strict); free(graph); free(flags);
     }
     CHECK(!ferror(f)); fclose(f);
     if(baseline) {
         if(fgets(saved,sizeof(saved),baseline)) { fprintf(stderr,"Missing expected difference: %s",saved); baseline_diffs++; }
         CHECK(!ferror(baseline)); fclose(baseline);
     }
-    fprintf(stderr,"LineBreakTest 15.1: %u cases, %u internal scalar boundaries, %u expected opportunities\n",cases,internal,opportunities);
+    fprintf(stderr,"LineBreakTest %s: %u cases, %u internal scalar boundaries, %u expected opportunities\n",candidate17?"17.0":"15.1",cases,internal,opportunities);
     fprintf(stderr,"Raw provider: %u/%u cases matched; %u differing boundaries in %u cases\n",cases-raw_cases,cases,raw_diffs,raw_cases);
     fprintf(stderr,"Strict CJ probe: %u/%u cases matched; %u differing boundaries (%u fixed, %u added)\n",
             cases-strict_cases,cases,strict_diffs,strict_fixed,strict_added);
     fprintf(stderr,"Grapheme-safe profile: %u/%u cases matched; %u differing boundaries in %u cases; %u expected opportunities suppressed inside graphemes\n",
             cases-profile_cases,cases,profile_diffs,profile_cases,suppressed);
-    CHECK(cases==10274u && internal==22476u && opportunities==6864u && !baseline_diffs);
+    CHECK(!baseline_diffs);
+    if(candidate17) CHECK(cases==19338u && internal==41149u && opportunities==12639u);
+    else CHECK(cases==10274u && internal==22476u && opportunities==6864u);
     if(checking) {
-        CHECK(raw_diffs==771u && raw_cases==740u);
-        CHECK(strict_diffs==652u && strict_cases==636u && strict_fixed==119u && strict_added==0u);
-        CHECK(profile_diffs==618u && profile_cases==589u && suppressed==696u);
+        if(candidate17) {
+            CHECK(raw_diffs==157u && raw_cases==142u);
+            CHECK(strict_diffs==0u && strict_cases==0u && strict_fixed==157u && strict_added==0u);
+            CHECK(profile_diffs==157u && profile_cases==142u && suppressed==1388u);
+        } else if(candidate15) {
+            CHECK(raw_diffs==155u && raw_cases==139u);
+            CHECK(strict_diffs==36u && strict_cases==35u && strict_fixed==119u && strict_added==0u);
+            CHECK(profile_diffs==151u && profile_cases==135u && suppressed==696u);
+        } else {
+            CHECK(raw_diffs==771u && raw_cases==740u);
+            CHECK(strict_diffs==652u && strict_cases==636u && strict_fixed==119u && strict_added==0u);
+            CHECK(profile_diffs==618u && profile_cases==589u && suppressed==696u);
+        }
         fprintf(stderr,"Exact known raw differences reproduced; adapter invariants passed. Not full UAX #14 conformance.\n");
     }
     return 0;

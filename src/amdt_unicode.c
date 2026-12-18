@@ -37,7 +37,7 @@ amdt_status amdt_unicode_boundaries(const char *s,size_t n,unsigned char *flags,
     if(!valid_utf8((const unsigned char *)s,n)) return AMDT_INVALID_UTF8;
     graph=malloc(n);
     if(!graph) return AMDT_OUT_OF_MEMORY;
-    /* Pinned 6.1 initializers are compatibility no-ops; no per-call
+    /* Both pinned providers use compatibility no-op initializers; no per-call
      * mutable global initialization. Both routines write byte-index maps. */
     set_linebreaks_utf8((const utf8_t *)s,n,NULL,(char *)flags);
     set_graphemebreaks_utf8((const utf8_t *)s,n,NULL,graph);

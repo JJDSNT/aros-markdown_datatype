@@ -1,5 +1,9 @@
 # Complementary Unicode conformance and line-break audit
 
+> Follow-up: [libunibreak 8.0.1 candidate audit](portable-unibreak-candidate.md)
+> compares both versions with the same 15.1 corpus and the candidate with
+> Unicode 17. The 6.1 baseline and default profile below remain unchanged.
+
 Date: 2026-12-18. Host-only checkpoint. No production dependency, adapter
 behavior or upstream port changed. This closes the class-corpus test task,
 not native Unicode acceptance or full UAX #14 conformance.
