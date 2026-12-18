@@ -74,8 +74,9 @@ coalesce within one parent; style spans and break nodes are never flattened
 across boundaries. The string arena stores offsets/lengths, not NUL-terminated
 strings or persistent machine pointers. The original source mapping beyond
 the task marker is **not implemented**: transformed entities and callback text
-cannot safely be reverse-mapped from pointer subtraction. Exact source ranges
-for selection, logical-order clipboard and link hit testing remain layout work.
+cannot safely be reverse-mapped from pointer subtraction. Exact source ranges remain unimplemented. The later
+[interaction checkpoint](portable-interaction.md) adds logical semantic
+selection and UTF-8 extraction; native clipboard integration is still open.
 
 **Security profile:** preserve CommonMark raw HTML grammar and carry raw HTML
 as inert HTML_BLOCK/HTML_TEXT nodes, rather than parse/reinterpret it as markup.

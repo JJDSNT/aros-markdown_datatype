@@ -26,8 +26,9 @@ Um documento nativo, sem navegador. **Texto em negrito**, *itálico* e ~~riscado
 | :--- | :---: | ---: |
 | Modelo semântico | Host OK | 19 |
 | Layout portátil | Host OK | 18 |
+| Seleção, cópia e sintaxe | Host OK | 6 |
 | Composição de glifos | Host OK | 6 |
-| Renderização Cairo | Host OK | 8 |
+| Renderização Cairo | Host OK | 10 |
 | Integração AROS | **Pendente** | — |
 
 | Recurso | Descrição |
@@ -56,3 +57,12 @@ int	length = 20;
 ```python
 print("Código com crases")
 ```
+
+~~~javascript
+const mensagem = "Olá, AROS";
+console.log(mensagem); // Exibir mensagem
+~~~
+
+~~~json
+{"status": true, "testes": 59}
+~~~

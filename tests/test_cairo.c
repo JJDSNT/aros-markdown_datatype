@@ -181,6 +181,107 @@ static void fenced_code_pixels_and_tabs(void)
     amdt_cairo_bitmap_free(crop); amdt_cairo_bitmap_free(y); amdt_cairo_bitmap_free(x);
     amdt_cairo_page_free(q); amdt_cairo_page_free(p); amdt_free(b); amdt_free(a);
 }
+static void syntax_colors_and_toggle(void)
+{
+    const char *code="int count = 42; // note\nchar *s = \"hello\";\n";
+    char md[256],unknown[256];
+    amdt_document *d,*u;
+    amdt_cairo_page *p,*q;
+    amdt_cairo_bitmap *colored_image,*plain=NULL,*fallback;
+    amdt_cairo_render_options options={NULL,0};
+    uint32_t w=360,h,x,y,purple=0,green=0,brown=0;
+    size_t a,b;
+    snprintf(md,sizeof(md),"~~~c\n%s~~~\n",code);
+    snprintf(unknown,sizeof(unknown),"~~~unknown\n%s~~~\n",code);
+    d=parse(md); u=parse(unknown); p=page(d,w); q=page(u,w);
+    h=amdt_cairo_page_height(p);
+    CHECK(h==amdt_cairo_page_height(q));
+    colored_image=render(p,w,h,0,0); fallback=render(q,w,h,0,0);
+    CHECK(amdt_cairo_render_ex(p,w,h,0,0,&options,&plain)==AMDT_OK && plain);
+    {
+        const unsigned char *pa=amdt_cairo_bitmap_data(plain,&a),*pb=amdt_cairo_bitmap_data(fallback,&b);
+        CHECK(a==b && !memcmp(pa,pb,a*h));
+    }
+    for(y=0;y<h;++y) for(x=0;x<w;++x) {
+        uint32_t c=pixel(colored_image,x,y),r=(c>>16)&255u,g=(c>>8)&255u,bl=c&255u;
+        if(bl>r+30 && r>g+30) ++purple;
+        if(g>r+35 && g>bl+15) ++green;
+        if(r>g+40 && g>bl+15) ++brown;
+    }
+    CHECK(purple>10 && green>10 && brown>5);
+    printf("  syntax-colored pixels: %u keyword, %u string, %u number\n",purple,green,brown);
+    amdt_cairo_bitmap_free(colored_image); amdt_cairo_bitmap_free(fallback); amdt_cairo_bitmap_free(plain);
+    amdt_cairo_page_free(p); amdt_cairo_page_free(q); amdt_free(d); amdt_free(u);
+}
+static void caret_selection_and_reflow(void)
+{
+    amdt_document *d=parse("office café á **negrito** texto comprido para reflow.");
+    amdt_document *other=parse("office café á **negrito** texto comprido para reflow.");
+    amdt_cairo_page *p=page(d,400),*narrow=page(d,100);
+    const amdt_layout *l=amdt_cairo_page_layout(p);
+    const amdt_fragment *first=amdt_layout_fragment(l,0),*second=NULL,*accent=NULL;
+    const amdt_line *line=amdt_layout_line(l,0);
+    amdt_caret a,b,c;
+    amdt_selection range,foreign;
+    amdt_cairo_render_options opt={&range,1};
+    amdt_cairo_bitmap *selected=NULL,*plain,*small=NULL,*crop=NULL,*bad=NULL;
+    uint32_t i,x,y,h=amdt_cairo_page_height(p),last=0,blue=0;
+    char copy[128]; size_t len;
+    CHECK(first && line && first->length==6);
+    for(i=0;i<amdt_layout_fragment_count(l);++i) {
+        const amdt_fragment *f=amdt_layout_fragment(l,i);
+        if(f->node==first->node && f->offset==7) second=f;
+        if(f->node==first->node && f->offset==13) accent=f;
+    }
+    CHECK(second && accent && accent->length==3);
+    /* Sweep through 'office': monotone cluster boundaries and no caret
+     * within the ffi ligature (DejaVu Sans). Compare scrolled hit mapping. */
+    for(x=12;x<12+(first->advance+63)/64;++x) {
+        CHECK(amdt_cairo_caret_at(p,(int32_t)x,15,0,0,&a)==AMDT_OK);
+        CHECK(a.node==first->node && a.offset>=last && a.offset<=6);
+        CHECK(a.offset!=2 && a.offset!=3); last=a.offset;
+        CHECK(amdt_cairo_caret_at(p,(int32_t)x-5,13,5,2,&c)==AMDT_OK);
+        CHECK(a.node==c.node && a.offset==c.offset);
+    }
+    for(x=12+(accent->x+63)/64;x<12+(accent->x+accent->advance)/64;++x) {
+        CHECK(amdt_cairo_caret_at(p,(int32_t)x,15,0,0,&a)==AMDT_OK);
+        CHECK(a.node==accent->node && (a.offset==13||a.offset==16));
+    }
+    /* Choose 'café' with carets snapped to exact visual edges. */
+    CHECK(amdt_cairo_caret_at(p,12+(second->x+31)/64,15,0,0,&a)==AMDT_OK);
+    CHECK(amdt_cairo_caret_at(p,12+(second->x+second->advance+31)/64,15,0,0,&b)==AMDT_OK);
+    CHECK(a.offset==7 && b.offset==12);
+    CHECK(amdt_selection_init(d,b,a,&range)==AMDT_OK);
+    CHECK(amdt_selection_copy(d,&range,copy,sizeof(copy),&len)==AMDT_OK && len==5 && !strcmp(copy,"café"));
+    CHECK(amdt_cairo_render_ex(p,400,h,0,0,&opt,&selected)==AMDT_OK);
+    CHECK(amdt_cairo_render_ex(narrow,100,amdt_cairo_page_height(narrow),0,0,&opt,&small)==AMDT_OK);
+    CHECK(amdt_cairo_render_ex(p,150,h,35,0,&opt,&crop)==AMDT_OK);
+    plain=render(p,400,h,0,0);
+    for(y=0;y<h;++y) for(x=0;x<400;++x) {
+        uint32_t k=pixel(selected,x,y);
+        if(k!=pixel(plain,x,y)) {
+            CHECK(x>=12+second->x/64 && x<=12+(second->x+second->advance+63)/64);
+            ++blue;
+        }
+    }
+    CHECK(blue>100);
+    {
+        uint32_t tint=0;
+        for(y=0;y<amdt_cairo_bitmap_height(small);++y)
+            for(x=0;x<100;++x) {
+                uint32_t k=pixel(small,x,y),r=(k>>16)&255u,g=(k>>8)&255u,bl=k&255u;
+                if(r>=180 && r<=195 && g>=210 && g<=221 && bl>=245) ++tint;
+            }
+        CHECK(tint>50); /* selected pixels survived reflow */
+    }
+    for(y=0;y<h;++y) for(x=0;x<150;++x) CHECK(pixel(crop,x,y)==pixel(selected,x+35,y));
+    CHECK(amdt_selection_init(other,a,b,&foreign)==AMDT_OK);
+    opt.selection=&foreign;
+    CHECK(amdt_cairo_render_ex(p,400,h,0,0,&opt,&bad)==AMDT_INVALID_ARGUMENT && !bad);
+    printf("  selected %zu UTF-8 bytes; %u changed pixels; scroll/reflow retained range\n",len,blue);
+    amdt_cairo_bitmap_free(selected); amdt_cairo_bitmap_free(plain); amdt_cairo_bitmap_free(small); amdt_cairo_bitmap_free(crop);
+    amdt_cairo_page_free(p); amdt_cairo_page_free(narrow); amdt_free(d); amdt_free(other);
+}
 static void font_and_profile_failures(void)
 {
     amdt_cairo_font *f=NULL;
@@ -218,7 +319,7 @@ int main(int argc,char **argv)
     font_dir=argv[1]; CHECK(host_fonts_load(font_dir,&fonts)==AMDT_OK);
     RUN(empty_and_bounds); RUN(actual_pixels); RUN(deterministic_crop_and_scroll);
     RUN(width_reflow_and_lifetime); RUN(table_pixels_and_horizontal_scroll); RUN(fenced_code_pixels_and_tabs); RUN(font_and_profile_failures);
-    RUN(isolated_font_lifetime);
+    RUN(isolated_font_lifetime); RUN(syntax_colors_and_toggle); RUN(caret_selection_and_reflow);
     host_fonts_free(&fonts);
     cairo_debug_reset_static_data(); /* process-local test cleanup only */
     printf("%u Cairo renderer test groups passed\n",groups);

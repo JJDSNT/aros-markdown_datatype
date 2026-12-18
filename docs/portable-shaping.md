@@ -63,8 +63,10 @@ span (an ASCII-whitespace-delimited styled word, or a literal span)
 as an indivisible unit. This prevents shaping only the suffix after a
 ligature or contextual break. A renderer can reshape that same fragment
 using the same style/font selection to generate glyphs; glyph arrays are
-not yet retained in the layout cache. Drawing, selection and actual
-glyph-ink hit testing have not been implemented.
+not yet retained in the layout cache. The subsequent
+[Cairo renderer](portable-rendering.md) and
+[interaction checkpoint](portable-interaction.md) implement drawing and
+LTR cluster-boundary selection; actual glyph-ink hit testing remains open.
 
 The standalone API demonstrates real RTL script shaping but does not do
 paragraph bidi, script segmentation or language tailoring. The measured

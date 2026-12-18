@@ -67,7 +67,9 @@ with binary searches over lines and fragments. It uses the full line height,
 not glyph ink; spaces are hit-testable, zero-advance fragments are not.
 The ID/offset map is to semantic text only. As explained in the parser
 checkpoint, a complete mapping back to original source byte ranges is not
-available, and this is not a selection/caret or URL activation API.
+available, and this is not itself a selection/caret or URL activation API.
+The [interaction checkpoint](portable-interaction.md) adds logical ranges
+and Cairo cluster-boundary caret positioning above this geometry.
 
 ## Robustness and resource model
 
@@ -120,7 +122,9 @@ The [optional real-font shaping checkpoint](portable-shaping.md) now qualifies
 HarfBuzz with Latin, CJK, combining characters, Arabic, Indic and emoji fixtures
 and an intentionally restricted LTR measurement adapter. Next: preserve
 positioned glyph runs, itemize/reflow complex scripts and represent
-source/display ranges and selection. Then extend
+source/display ranges and full bidi selection (the later
+[interaction checkpoint](portable-interaction.md) implements initial LTR
+semantic selection). Then extend
 table/marker geometry and implement clipping/drawing. Native R1/R2, Cairo
 mutexes and Pixman TLS (C1a–C1c), x86-64 and big-endian m68k qualification
 remain explicitly open. No AROS binary was produced.

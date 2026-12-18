@@ -3,7 +3,7 @@
 
 /* Optional serialized renderer proof. No Cairo or FreeType types are exposed.
  * The default portable core still does not link graphics dependencies. */
-#include "amdt_layout.h"
+#include "amdt_selection.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -42,6 +42,22 @@ uint32_t amdt_cairo_page_height(const amdt_cairo_page *page); /* natural outer h
 amdt_status amdt_cairo_render(const amdt_cairo_page *page, uint32_t width, uint32_t height,
                              uint32_t scroll_x, uint32_t scroll_y,
                              amdt_cairo_bitmap **out);
+/* Extended renderer: optional range and syntax coloring switch. Selection
+ * is logical, validated against the page's document. NULL options = syntax on
+ * and no selection. The original render entry point uses that default. */
+typedef struct {
+    const amdt_selection *selection;
+    int syntax_highlight;
+} amdt_cairo_render_options;
+amdt_status amdt_cairo_render_ex(const amdt_cairo_page *page,uint32_t width,uint32_t height,
+                                 uint32_t scroll_x,uint32_t scroll_y,
+                                 const amdt_cairo_render_options *options,
+                                 amdt_cairo_bitmap **out);
+/* Nearest selectable cluster boundary in viewport pixels, including scroll.
+ * Snaps across blanks to the nearest nonempty line/fragment. LTR profile only.
+ * No caret exists in an entirely empty document. */
+amdt_status amdt_cairo_caret_at(const amdt_cairo_page *page,int32_t x,int32_t y,
+                               uint32_t scroll_x,uint32_t scroll_y,amdt_caret *out);
 void amdt_cairo_bitmap_free(amdt_cairo_bitmap *bitmap);
 uint32_t amdt_cairo_bitmap_width(const amdt_cairo_bitmap *bitmap);
 uint32_t amdt_cairo_bitmap_height(const amdt_cairo_bitmap *bitmap);

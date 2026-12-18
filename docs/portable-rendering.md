@@ -92,8 +92,10 @@ scripts within measured spans, RTL paragraph rendering, directional controls,
 raw tabs and missing glyphs. The later [code checkpoint](portable-code.md)
 handles literal tabs before shaping and preserves long code lines. The
 separate HB run API can shape isolated RTL
-spans; full bidi itemization, safe breaks, visual selection, font fallback
-and Unicode line/grapheme breaking still need implementation.
+spans; full bidi itemization, safe breaks, font fallback and Unicode
+line/grapheme breaking still need implementation. The later
+[interaction checkpoint](portable-interaction.md) supports cluster-based
+LTR selection but not full bidi visual selection.
 
 ## Evidence (initial renderer checkpoint; later table/fixture results are in [portable-tables.md](portable-tables.md))
 

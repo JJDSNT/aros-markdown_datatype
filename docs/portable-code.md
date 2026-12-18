@@ -16,8 +16,10 @@ This advances the portable R2/R5 portions; it is not native acceptance.
   are not code fences. Code contents are literal, not recursively parsed
   as Markdown or executed. The original source buffer remains unchanged;
   MD4C may expand indentation tabs when deriving semantic code text.
-- The language identifier is retained, but syntax highlighting is not
-  implemented. These tests do not constitute full CommonMark/GFM conformance.
+- The language identifier is retained. The subsequent
+  [interaction checkpoint](portable-interaction.md) adds lexical highlighting
+  for recognized languages and plain-text code copying. These tests do not
+  constitute full CommonMark/GFM conformance.
 
 ## Layout and rendering policy
 

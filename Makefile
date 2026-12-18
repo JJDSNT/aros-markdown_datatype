@@ -8,7 +8,7 @@ CPPFLAGS += -Iinclude -I$(MD4C_DIR) -DMD4C_USE_UTF8
 CFLAGS ?= -O2 -g
 CORE_WARN = -std=c99 -Wall -Wextra -Wpedantic -Werror
 DEP_WARN = -std=c99
-OBJS = $(BUILD)/amdt.o $(BUILD)/amdt_layout.o $(BUILD)/md4c.o $(BUILD)/entity.o
+OBJS = $(BUILD)/amdt.o $(BUILD)/amdt_layout.o $(BUILD)/amdt_selection.o $(BUILD)/amdt_syntax.o $(BUILD)/md4c.o $(BUILD)/entity.o
 
 .PHONY: all deps check-deps test sanitize clean
 all: $(BUILD)/libamdt.a $(BUILD)/amdt-dump
@@ -26,6 +26,12 @@ $(BUILD)/amdt.o: src/amdt.c include/amdt.h $(MD4C_DIR)/md4c.h $(MD4C_DIR)/entity
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
 $(BUILD)/amdt_layout.o: src/amdt_layout.c include/amdt_layout.h include/amdt.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+
+$(BUILD)/amdt_selection.o: src/amdt_selection.c include/amdt_selection.h include/amdt_layout.h include/amdt.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+
+$(BUILD)/amdt_syntax.o: src/amdt_syntax.c include/amdt_syntax.h include/amdt.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
 $(BUILD)/md4c.o: $(MD4C_DIR)/md4c.c $(MD4C_DIR)/md4c.h | $(BUILD) check-deps
@@ -46,16 +52,20 @@ $(BUILD)/test-amdt: tests/test_amdt.c $(BUILD)/libamdt.a
 $(BUILD)/test-layout: tests/test_layout.c $(BUILD)/libamdt.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
 
-test: $(BUILD)/test-amdt $(BUILD)/test-layout $(BUILD)/amdt-dump
+$(BUILD)/test-interaction: tests/test_interaction.c $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
+
+test: $(BUILD)/test-amdt $(BUILD)/test-layout $(BUILD)/test-interaction $(BUILD)/amdt-dump
 	$(BUILD)/test-amdt
 	$(BUILD)/test-layout
+	$(BUILD)/test-interaction
 	$(PYTHON) tests/test_dump.py $(BUILD)/amdt-dump
 
 sanitize:
 	$(MAKE) BUILD=$(BUILD)/sanitize MD4C_DIR="$(MD4C_DIR)" CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined" test
 
 clean:
-	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/markdown-preview.png"
+	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/markdown-preview.png"
 
 # Optional host OpenType qualification; default build remains dependency-free
 # except for the pinned MD4C sources. Override flags for alternative SDKs.
@@ -83,7 +93,7 @@ CAIRO_LIBS ?= $(shell pkg-config --libs cairo freetype2)
 CAIRO_FONT_DIR ?= /usr/share/fonts/truetype/dejavu
 
 .PHONY: test-cairo render-demo
-$(BUILD)/amdt_cairo.o: src/amdt_cairo.c include/amdt_cairo.h include/amdt_hb.h include/amdt_layout.h include/amdt.h | $(BUILD)
+$(BUILD)/amdt_cairo.o: src/amdt_cairo.c include/amdt_cairo.h include/amdt_selection.h include/amdt_syntax.h include/amdt_hb.h include/amdt_layout.h include/amdt.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(HB_CFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
 $(BUILD)/amdt-render: tools/amdt-render.c tools/host_fonts.h $(BUILD)/amdt_cairo.o $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
