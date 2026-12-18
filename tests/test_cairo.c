@@ -141,6 +141,46 @@ static void table_pixels_and_horizontal_scroll(void)
     printf("  table natural minimum %u px at 160 px page; %u horizontal crop pixels match\n",width,120*height);
     amdt_cairo_bitmap_free(crop); amdt_cairo_bitmap_free(full); amdt_cairo_page_free(p); amdt_free(d);
 }
+static void fenced_code_pixels_and_tabs(void)
+{
+    const char *tilde="~~~c\nint\talpha = 1;\n// long source line with a horizontal scroll requirement\n~~~\n\n`a\tb`";
+    const char *backtick="```c\nint\talpha = 1;\n// long source line with a horizontal scroll requirement\n```\n\n`a\tb`";
+    amdt_document *a=parse(tilde),*b=parse(backtick);
+    amdt_cairo_page *p=page(a,160),*q=page(b,160);
+    const amdt_layout *l=amdt_cairo_page_layout(p);
+    uint32_t w=(amdt_layout_width(l)+63)/64+24,h=amdt_cairo_page_height(p);
+    amdt_cairo_bitmap *x=render(p,w,h,0,0),*y=render(q,w,h,0,0),*crop=render(p,100,h,50,0);
+    size_t stride1,stride2;
+    const unsigned char *data1=amdt_cairo_bitmap_data(x,&stride1),*data2=amdt_cairo_bitmap_data(y,&stride2);
+    uint32_t i,j,tabs=0,code_lines=0,different=0,max_delta=0;
+    CHECK(w>160 && w<4096 && stride1==stride2 && h==amdt_cairo_page_height(q));
+    CHECK(!memcmp(data1,data2,stride1*h)); /* identical fence output */
+    for(i=0;i<amdt_layout_fragment_count(l);++i) {
+        const amdt_fragment *f=amdt_layout_fragment(l,i);
+        if(f->flags&AMDT_FRAGMENT_TAB) { CHECK(f->advance>0); ++tabs; }
+    }
+    for(i=0;i<amdt_layout_line_count(l);++i)
+        if(amdt_get_node(a,amdt_layout_line(l,i)->block)->kind==AMDT_CODE_BLOCK) ++code_lines;
+    CHECK(tabs==2 && code_lines==2);
+    CHECK(amdt_layout_line(l,1)->flags&AMDT_LINE_OVERFLOW);
+    /* Cairo may vary edge antialiasing by a few channel levels on a long
+     * clipped glyph run. Reject meaningful geometry/ink differences rather
+     * than claiming identical rasterization across viewport/host versions. */
+    for(j=0;j<h;++j) for(i=0;i<100;++i) {
+        uint32_t u=pixel(crop,i,j),v=pixel(x,i+50,j),shift;
+        if(u!=v) ++different;
+        for(shift=0;shift<24;shift+=8) {
+            unsigned a8=(u>>shift)&255u,b8=(v>>shift)&255u;
+            unsigned delta=a8>b8?a8-b8:b8-a8;
+            if(delta>max_delta) max_delta=delta;
+        }
+    }
+    CHECK(different<=100*h/100 && max_delta<=16);
+    printf("  equivalent fence pixels: %u x %u; %u tab fragments; crop %u/%u exact, max channel delta %u\n",
+           w,h,tabs,100*h-different,100*h,max_delta);
+    amdt_cairo_bitmap_free(crop); amdt_cairo_bitmap_free(y); amdt_cairo_bitmap_free(x);
+    amdt_cairo_page_free(q); amdt_cairo_page_free(p); amdt_free(b); amdt_free(a);
+}
 static void font_and_profile_failures(void)
 {
     amdt_cairo_font *f=NULL;
@@ -177,7 +217,7 @@ int main(int argc,char **argv)
     if(argc!=2) { fprintf(stderr,"usage: %s dejavu-font-dir\n",argv[0]); return 2; }
     font_dir=argv[1]; CHECK(host_fonts_load(font_dir,&fonts)==AMDT_OK);
     RUN(empty_and_bounds); RUN(actual_pixels); RUN(deterministic_crop_and_scroll);
-    RUN(width_reflow_and_lifetime); RUN(table_pixels_and_horizontal_scroll); RUN(font_and_profile_failures);
+    RUN(width_reflow_and_lifetime); RUN(table_pixels_and_horizontal_scroll); RUN(fenced_code_pixels_and_tabs); RUN(font_and_profile_failures);
     RUN(isolated_font_lifetime);
     host_fonts_free(&fonts);
     cairo_debug_reset_static_data(); /* process-local test cleanup only */

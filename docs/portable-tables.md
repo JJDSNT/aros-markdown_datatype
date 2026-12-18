@@ -103,7 +103,8 @@ environment as the preceding checkpoint.
   remains identical. Local ASan/UBSan passed for all four test targets and
   the demo (LeakSanitizer disabled locally due to the recorded host
   restriction; the existing GitHub Actions retains leak checks).
-- Reproducible fixture: `make render-demo` now produces a 620x874-pixel
+- Historical fixture (before the [code checkpoint](portable-code.md)):
+  `make render-demo` produced a 620x874-pixel
   image with 31 line bands and 215 measured fragments. Local PNG SHA-256:
   `63d2ce4f3e60d1fabcd7901dcd2b2baccc38d0f38655b81d96aaeeeecab8f20d`.
   The CI render artifact is generated rather than checked into Git.

@@ -24,10 +24,10 @@ Um documento nativo, sem navegador. **Texto em negrito**, *itálico* e ~~riscado
 
 | Etapa | Resultado | Testes |
 | :--- | :---: | ---: |
-| Modelo semântico | Host OK | 17 |
-| Layout portátil | Host OK | 16 |
+| Modelo semântico | Host OK | 19 |
+| Layout portátil | Host OK | 18 |
 | Composição de glifos | Host OK | 6 |
-| Renderização Cairo | Host OK | 7 |
+| Renderização Cairo | Host OK | 8 |
 | Integração AROS | **Pendente** | — |
 
 | Recurso | Descrição |
@@ -42,4 +42,17 @@ office, AV, fi, fl, á, á — composição com fontes reais.
 ```c
 amdt_document *doc = NULL;
 amdt_parse(text, length, &options, &doc);
+```
+
+## Blocos de código
+
+Cercas com til e com crase são equivalentes e preservam a linguagem.
+
+~~~c
+int	count = 1;
+int	length = 20;
+~~~
+
+```python
+print("Código com crases")
 ```

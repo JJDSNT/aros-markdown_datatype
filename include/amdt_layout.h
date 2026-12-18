@@ -36,10 +36,13 @@ typedef int (*amdt_measure_fn)(void *context, const char *utf8,
                                 size_t available, amdt_style style,
                                 amdt_metrics *metrics);
 
+#define AMDT_DEFAULT_TAB_COLUMNS 4u
+
 typedef struct {
     uint32_t width, indent, block_gap, min_ascent, min_descent;
     uint32_t max_lines, max_fragments, max_extent;
     uint32_t table_padding, max_table_columns, max_table_cells;
+    uint32_t tab_columns; /* 1..64 measured spaces, default 4 */
     amdt_measure_fn measure;
     void *measure_context;
     int (*cancel)(void *context);
@@ -47,7 +50,7 @@ typedef struct {
     amdt_allocator allocator;
 } amdt_layout_options;
 
-enum { AMDT_FRAGMENT_SPACE = 1u }; /* render a synthetic ASCII space */
+enum { AMDT_FRAGMENT_SPACE = 1u, AMDT_FRAGMENT_TAB = 2u }; /* tab: blank advance, original byte retained */
 enum { AMDT_LINE_OVERFLOW = 1u, AMDT_LINE_TABLE = 2u }; /* table band may overflow */
 enum { AMDT_CELL_HEADER = 1u };
 

@@ -229,7 +229,11 @@ static amdt_status draw_fragment(cairo_t *cr,const amdt_cairo_page *page,
     double x=px(f->x), baseline=raster_baseline(line);
     if (!node || !font) return AMDT_INVALID_ARGUMENT;
     v=amdt_string(page->doc,node->text);
-    if (f->flags&AMDT_FRAGMENT_SPACE) { s=" "; n=1; }
+    if (f->flags&AMDT_FRAGMENT_TAB) {
+        if (!v.data || f->offset>=v.length || f->length!=1 || v.data[f->offset]!='\t')
+            return AMDT_INVALID_ARGUMENT;
+        s=" "; n=1;
+    } else if (f->flags&AMDT_FRAGMENT_SPACE) { s=" "; n=1; }
     else {
         if (!v.data || f->offset>v.length || f->length>v.length-f->offset)
             return AMDT_INVALID_ARGUMENT;
@@ -239,12 +243,14 @@ static amdt_status draw_fragment(cairo_t *cr,const amdt_cairo_page *page,
     if (status!=AMDT_OK) return status;
     /* Fail transactionally if layout and drawing selected different metrics. */
     if (run->direction!=AMDT_HB_LTR || run->missing ||
-        run->x_advance!=f->advance || run->ascent!=f->ascent || run->descent!=f->descent) {
+        ((f->flags&AMDT_FRAGMENT_TAB)?
+            (run->x_advance<=0 || (uint64_t)f->advance>(uint64_t)run->x_advance*AMDT_DEFAULT_TAB_COLUMNS || !f->advance):
+            run->x_advance!=f->advance) || run->ascent!=f->ascent || run->descent!=f->descent) {
         amdt_hb_run_free(run); return AMDT_RENDER_ERROR;
     }
     if (f->style.flags&AMDT_STYLE_LINK) cairo_set_source_rgb(cr,0.10,0.30,0.70);
     else cairo_set_source_rgb(cr,0.12,0.15,0.19);
-    status=draw_run(cr,font,run,x,baseline);
+    status=(f->flags&AMDT_FRAGMENT_TAB)?AMDT_OK:draw_run(cr,font,run,x,baseline);
     amdt_hb_run_free(run);
     if (status!=AMDT_OK) return status;
     if (f->style.flags&AMDT_STYLE_LINK) {
@@ -293,7 +299,9 @@ static amdt_status draw_line(cairo_t *cr,const amdt_cairo_page *page,const amdt_
     if (!block) return AMDT_INVALID_ARGUMENT;
     if (block->kind==AMDT_CODE_BLOCK || block->kind==AMDT_HTML_BLOCK) {
         cairo_set_source_rgb(cr,0.94,0.95,0.96);
-        cairo_rectangle(cr,x,y,page->width>x?page->width-x:0,height);
+        double w=page->width>x?page->width-x:0;
+        if (w<px(line->width)) w=px(line->width);
+        cairo_rectangle(cr,x,y,w,height);
         cairo_fill(cr);
     }
     if (line->quote_depth) {

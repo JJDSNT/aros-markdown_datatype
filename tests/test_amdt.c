@@ -172,6 +172,41 @@ static void code_and_breaks(void)
     CHECK(code->marker == '`');
     amdt_free(d);
 }
+static void fenced_code_variants(void)
+{
+    const char *src="~~~c extra\n```\n~~\n~~~\n\n```python\n~~~\n```\n";
+    int gfm;
+    for(gfm=0;gfm<=1;++gfm) {
+        amdt_document *d=parse(src,gfm);
+        const amdt_node *a=need(d,AMDT_CODE_BLOCK,0),*b=need(d,AMDT_CODE_BLOCK,1);
+        CHECK(a->marker=='~' && b->marker=='`' && !nth(d,AMDT_CODE_BLOCK,2));
+        CHECK(eq(amdt_string(d,a->target),"c") && eq(amdt_string(d,a->info),"c extra"));
+        CHECK(eq(amdt_string(d,b->target),"python"));
+        CHECK(eq(child_text(d,a),"```\n~~\n") && eq(child_text(d,b),"~~~\n"));
+        amdt_free(d);
+        d=parse("~~~~text\n~~~\n~~~~~\n",gfm);
+        a=need(d,AMDT_CODE_BLOCK,0);
+        CHECK(a->marker=='~' && eq(child_text(d,a),"~~~\n")); amdt_free(d);
+        d=parse("  ~~~c\n  one\n    two\n  ~~~\n",gfm);
+        CHECK(eq(child_text(d,need(d,AMDT_CODE_BLOCK,0)),"one\n  two\n")); amdt_free(d);
+    }
+}
+static void fence_eof_indent_and_quotes(void)
+{
+    amdt_document *d=parse("~~~java\nline\n",1);
+    CHECK(eq(child_text(d,need(d,AMDT_CODE_BLOCK,0)),"line\n"));
+    amdt_free(d);
+    d=parse("    indented\n",1);
+    CHECK(!need(d,AMDT_CODE_BLOCK,0)->marker &&
+          eq(child_text(d,need(d,AMDT_CODE_BLOCK,0)),"indented\n"));
+    amdt_free(d);
+    d=parse("'''\nplain\n'''\n\n‘’’\nplain\n‘’’\n",1);
+    CHECK(!nth(d,AMDT_CODE_BLOCK,0) && nth(d,AMDT_PARAGRAPH,1));
+    amdt_free(d);
+    d=parse("~~~c\nA\tB\n~~~\n",1);
+    CHECK(eq(child_text(d,need(d,AMDT_CODE_BLOCK,0)),"A\tB\n"));
+    amdt_free(d);
+}
 static void html_inert(void)
 {
     amdt_document *d = parse("<script>example()</script>\n\ntext <b>literal</b>\n", 0);
@@ -321,7 +356,7 @@ int main(void)
     unsigned count = 0;
     RUN(empty); RUN(headings_emphasis); RUN(setext_and_nested_lists);
     RUN(tasks_and_bom); RUN(table_and_strike); RUN(links_and_images);
-    RUN(reference_link_and_extensions); RUN(entities); RUN(code_and_breaks);
+    RUN(reference_link_and_extensions); RUN(entities); RUN(code_and_breaks); RUN(fenced_code_variants); RUN(fence_eof_indent_and_quotes);
     RUN(html_inert); RUN(preserve_source); RUN(malformed_utf8); RUN(limits);
     RUN(cancellation_checks); RUN(allocation_failures); RUN(separate_documents);
     RUN(fuzz_ascii);

@@ -89,7 +89,9 @@ profile has a 100,000 fragment/line limit, 4096x4096 image limit (at most
 input. No cancellation preemption or total internal-library memory bound
 is claimed. It inherits the conservative shaping profile: reject mixed
 scripts within measured spans, RTL paragraph rendering, directional controls,
-tabs and missing glyphs. The separate HB run API can shape isolated RTL
+raw tabs and missing glyphs. The later [code checkpoint](portable-code.md)
+handles literal tabs before shaping and preserves long code lines. The
+separate HB run API can shape isolated RTL
 spans; full bidi itemization, safe breaks, visual selection, font fallback
 and Unicode line/grapheme breaking still need implementation.
 

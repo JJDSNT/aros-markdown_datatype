@@ -35,7 +35,7 @@ typedef struct {
     size_t word_count, word_cap;
     uint64_t word_width;
     amdt_fragment gap;
-    int has_gap, active, literal;
+    int has_gap, active, literal, literal_code;
     amdt_line line;
     context block_context;
     uint32_t right;
@@ -59,6 +59,7 @@ void amdt_layout_options_init(amdt_layout_options *o)
     o->max_fragments = 500000;
     o->max_extent = 0x3fffffffu;
     o->table_padding = 4; o->max_table_columns = 64; o->max_table_cells = 20000;
+    o->tab_columns = AMDT_DEFAULT_TAB_COLUMNS;
 }
 
 void amdt_layout_free(amdt_layout *l)
@@ -177,6 +178,7 @@ static int begin(builder *b, uint32_t block, context ctx, int literal)
     if (l->line_count && !add_coord(b, l->height, b->opt.block_gap, &l->height))
         return 0;
     b->active = 1; b->literal = literal; b->block_context = ctx;
+    b->literal_code = amdt_get_node(b->doc,block)->kind==AMDT_CODE_BLOCK;
     reset_line(b, block);
     return 1;
 }
@@ -311,6 +313,31 @@ static int append_word(builder *b, amdt_fragment f)
     return 1;
 }
 
+/* Tabs in literal blocks advance to a measured-space stop relative to the
+ * current line origin. Inline code uses a fixed-width blank so pending word
+ * reflow does not depend on the previous line's horizontal position. */
+static int literal_tab(builder *b,uint32_t id,uint32_t offset,context ctx)
+{
+    amdt_fragment f;
+    size_t used;
+    uint32_t stop;
+    if (!measure(b,id,offset," ",1,ctx,AMDT_FRAGMENT_TAB,&f,&used)) return 0;
+    if (!f.advance) return fail(b,AMDT_INVALID_ARGUMENT);
+    if (f.advance>b->opt.max_extent/b->opt.tab_columns) return fail(b,AMDT_LIMIT);
+    stop=f.advance*b->opt.tab_columns;
+    if (!b->literal) {
+        f.advance=stop;
+        return append_word(b,f);
+    }
+    f.advance=stop-(b->right-b->line.x)%stop;
+    if (!b->literal_code && b->line_started &&
+        (uint64_t)b->right+f.advance>b->opt.width) {
+        if (!finish_line(b)) return 0;
+        f.advance=stop;
+    }
+    return emit(b,f);
+}
+
 static int text_node(builder *b, uint32_t id, const amdt_node *n, context ctx)
 {
     amdt_view v = amdt_string(b->doc, n->text);
@@ -323,12 +350,15 @@ static int text_node(builder *b, uint32_t id, const amdt_node *n, context ctx)
             if (!finish_line(b)) return 0;
             if (v.data[pos] == '\r' && pos+1 < v.length && v.data[pos+1] == '\n') ++pos;
             ++pos;
+        } else if (pre && v.data[pos]=='\t') {
+            if (!literal_tab(b,id,(uint32_t)pos,ctx)) return 0;
+            ++pos;
         } else if (!pre && ascii_space((unsigned char)v.data[pos])) {
             if (!space(b, id, (uint32_t)pos, 1, ctx)) return 0;
             ++pos;
         } else {
             end = pos+1;
-            while (end < v.length &&
+            while (end < v.length && !(pre && v.data[end]=='\t') &&
                    !(b->literal ? (v.data[end] == '\n' || v.data[end] == '\r')
                     : !pre && ascii_space((unsigned char)v.data[end]))) {
                 if (!(end & 4095u) && !poll(b)) return 0;
@@ -338,7 +368,7 @@ static int text_node(builder *b, uint32_t id, const amdt_node *n, context ctx)
                 if (!measure(b, id, (uint32_t)pos, v.data+pos, end-pos, ctx, 0, &f, &used))
                     return 0;
                 if (b->literal) {
-                    if (b->line_started && (uint64_t)b->right + f.advance > b->opt.width &&
+                    if (!b->literal_code && b->line_started && (uint64_t)b->right + f.advance > b->opt.width &&
                         !finish_line(b)) return 0;
                     if (!emit(b, f)) return 0;
                 } else if (!append_word(b, f)) return 0;
@@ -663,7 +693,7 @@ amdt_status amdt_layout_build(const amdt_document *doc, const amdt_layout_option
     *out = NULL;
     if (!doc || !o || !o->measure || !o->width || o->width > o->max_extent ||
         !o->max_lines || !o->max_fragments || !o->max_extent ||
-        !o->max_table_columns || !o->max_table_cells ||
+        !o->max_table_columns || !o->max_table_cells || !o->tab_columns || o->tab_columns>64 ||
         !(o->min_ascent || o->min_descent) ||
         (uint64_t)o->min_ascent + o->min_descent > o->max_extent)
         return AMDT_INVALID_ARGUMENT;

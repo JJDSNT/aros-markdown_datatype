@@ -69,12 +69,14 @@ glyph-ink hit testing have not been implemented.
 The standalone API demonstrates real RTL script shaping but does not do
 paragraph bidi, script segmentation or language tailoring. The measured
 layout deliberately rejects RTL, mixed-script spans, bidi controls, missing
-glyphs and tabs, rather than emitting misleading geometry. This is a
+glyphs and raw tabs, rather than emitting misleading geometry. The
+[code checkpoint](portable-code.md) handles literal tabs as blank layout
+geometry before reaching the shaping adapter. This is a
 conservative per-span check; direction is not computed for the paragraph.
 Very long words and CJK text without ASCII spaces can overflow instead of
 being split. Even LTR text may need a richer run model for proper wrapping
 and contextual shaping across markup boundaries. Full UAX #9, #14, #29,
-positioned run caching, safe-break/reshape, font fallback, tab stops, neutral
+positioned run caching, safe-break/reshape, font fallback, neutral
 and mixed-direction segmentation are still open, including selection/caret
 mapping back to original Markdown.
 

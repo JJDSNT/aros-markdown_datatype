@@ -46,9 +46,11 @@ opportunities, hard breaks terminate a line, and leading/trailing
 collapsed whitespace is omitted. Overlong words break only at provider
 unit boundaries. A single wider-than-viewport unit is emitted with an
 overflow flag; even width one completes. No byte is cut inside a UTF-8 scalar.
-Code blocks preserve literal spaces, tabs and newlines (tab advance is the
-provider's policy, not tab-stop expansion); inline code preserves spaces
-within its leaf. Raw HTML is still inert literal text, never interpreted.
+Code blocks preserve literal spaces, tabs and newlines. The later
+[code checkpoint](portable-code.md) supersedes the original tab policy
+and wrapping: measured tab stops and horizontally overflowing code lines
+are supported. Inline code preserves spaces within its leaf. Raw HTML is
+still inert literal text, never interpreted.
 
 The layout carries heading metrics, block identity, quote depth and
 indentation, list item IDs (including task state through the semantic node)

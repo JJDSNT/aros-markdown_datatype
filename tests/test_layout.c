@@ -168,6 +168,36 @@ static void breaks_and_literals(void)
     CHECK(amdt_layout_hit(l,1,15)==AMDT_NONE);
     amdt_layout_free(l); amdt_free(d);
 }
+static void code_tabs_and_horizontal_overflow(void)
+{
+    amdt_document *d=parse("~~~c\nA\tB\tC\n\nxx\tZ\n~~~\n");
+    amdt_layout_options o=options(6);
+    amdt_layout *l=build(d,o),*wide=build(d,options(100));
+    const amdt_fragment *a=amdt_layout_fragment(l,1),*b=amdt_layout_fragment(l,3);
+    CHECK(amdt_layout_line_count(l)==3 && amdt_layout_line_count(wide)==3);
+    CHECK(amdt_layout_width(l)==19 && amdt_layout_width(wide)==19);
+    CHECK(amdt_layout_line(l,0)->flags&AMDT_LINE_OVERFLOW);
+    CHECK(a->flags==AMDT_FRAGMENT_TAB && a->x==3 && a->advance==5 && a->length==1);
+    CHECK(b->flags==AMDT_FRAGMENT_TAB && b->x==11 && b->advance==5);
+    CHECK(amdt_layout_hit(l,4,0)==1);
+    expect_line(d,l,0,"A\tB\tC"); expect_line(d,l,1,""); expect_line(d,l,2,"xx\tZ");
+    amdt_layout_free(l); amdt_layout_free(wide);
+    o=options(100); o.tab_columns=8;
+    l=build(d,o); CHECK(amdt_layout_fragment(l,1)->advance==13 && amdt_layout_width(l)==35);
+    amdt_layout_free(l); o.tab_columns=0;
+    CHECK(amdt_layout_build(d,&o,&l)==AMDT_INVALID_ARGUMENT && !l);
+    o.tab_columns=65; CHECK(amdt_layout_build(d,&o,&l)==AMDT_INVALID_ARGUMENT && !l);
+    amdt_free(d);
+}
+static void inline_code_tabs(void)
+{
+    amdt_document *d=parse("`a\tb`");
+    amdt_layout *l=build(d,options(50));
+    const amdt_fragment *t=amdt_layout_fragment(l,1);
+    CHECK(t->flags==AMDT_FRAGMENT_TAB && t->advance==8 && t->x==3);
+    CHECK(t->style.flags&AMDT_STYLE_CODE);
+    expect_line(d,l,0,"a\tb"); amdt_layout_free(l); amdt_free(d);
+}
 static void list_quote_rule(void)
 {
     amdt_document *d=parse("> 3. first item\n>    - [x] nested\n> 4. second\n\n---");
@@ -421,7 +451,7 @@ int main(void)
 {
     unsigned count=0;
     RUN(words_and_reflow); RUN(styles_and_word_boundaries); RUN(utf8_clusters_and_tiny_window);
-    RUN(breaks_and_literals); RUN(list_quote_rule); RUN(table_columns_align); RUN(table_wrap_overflow_empty); RUN(table_limits);
+    RUN(breaks_and_literals); RUN(code_tabs_and_horizontal_overflow); RUN(inline_code_tabs); RUN(list_quote_rule); RUN(table_columns_align); RUN(table_wrap_overflow_empty); RUN(table_limits);
     RUN(empty_document); RUN(invalid_provider_and_zero_width);
     RUN(limits_cancel_and_existing_layout); RUN(allocation_failures); RUN(table_allocation_and_cancel); RUN(table_stress); RUN(stress_reflow); RUN(long_word_and_deep_nesting);
     printf("%u layout groups passed\n",count);
