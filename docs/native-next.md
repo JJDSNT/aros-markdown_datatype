@@ -52,17 +52,21 @@ remains independent of Sapience, Bellatrix and other application projects.
   retained prose/heading/list-group and table-cell layouts, quotes/rules,
   column expansion/alignment, scrolled viewport/link intents, anchor Y,
   cross-scope logical copy/selection and reflow restoration; 5 groups.
-  Separate profile rejects code/HTML blocks atomically until integrated.
+  Initial profile rejected code/HTML; extended by the next checkpoint.
+- [x] [Literal-block integration](portable-bidi-literal.md): shared original
+  code/HTML subtree layout and raster, fence/tab/overflow semantics,
+  syntax switch, code copy button/action including empty blocks, exact
+  semantic literal caret restoration and cross-entry copy; 5 groups.
+  Restricted LTR literal shaping only; full Unicode literal policy open.
 - [ ] Complete class-based BidiTest, allocation-failure, memory/time
   and native compiler/provider qualification for bidi.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
   itemization/line-breaking (full line-break corpus, language/punctuation
-  tailoring, integration of existing literal-block layout/rendering into
-  the new retained bidi document compositor, and actual click/drag/keyboard
+  tailoring, full Unicode literal policy, and actual click/drag/keyboard
   gestures/history), font discovery/style matching and emoji/color fallback.
-  Restricted mixed LTR spans and code controls work in the existing page
-  profile; the experimental bidi page composes prose/lists/tables but rejects
-  code/HTML blocks. Complete bidi page support remains open. Compare native charset.library and
+  The experimental bidi page composes prose/lists/tables and reuses the
+  restricted LTR literal code/HTML profile with syntax and copy controls.
+  Complete bidi page support remains open. Compare native charset.library and
   utf8proc.library before choosing production segmentation provider;
   qualify optional libunibreak on each native architecture if retained.
 - [ ] Optimize remaining interactive costs (visible shaped-run cache

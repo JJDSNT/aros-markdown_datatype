@@ -221,7 +221,7 @@ typedef struct { uint32_t calls,limit; } cancellation;
 static int cancel(void *ctx) { cancellation *c=ctx; return ++c->calls>=c->limit; }
 static void failures_and_empty(void)
 {
-    amdt_document *d=parse("hello\n\nשלום\n\nمرحبا\n"),*code=parse("abc\n\n~~~c\nint a;\n~~~\n");
+    amdt_document *d=parse("hello\n\nשלום\n\nمرحبا\n"),*code=parse("abc\n\n~~~c\nשלום\n~~~\n");
     amdt_document *empty=parse(""),*html=parse("<div>unsafe</div>\n");
     amdt_bidi_page_options o; amdt_cairo_bidi_page *p=(amdt_cairo_bidi_page *)1;
     amdt_bidi_page_position pos; amdt_cairo_bitmap *b=NULL;
@@ -234,8 +234,9 @@ static void failures_and_empty(void)
     CHECK(amdt_cairo_bidi_page_build(d,&fonts.fonts,200,&o,&p)==AMDT_LIMIT && !p);
     amdt_bidi_page_options_init(&o); o.cancel=cancel; o.cancel_context=&c;
     CHECK(amdt_cairo_bidi_page_build(d,&fonts.fonts,200,&o,&p)==AMDT_CANCELLED && !p);
-    CHECK(amdt_cairo_bidi_page_build(code,&fonts.fonts,200,NULL,&p)==AMDT_RENDER_ERROR && !p);
-    CHECK(amdt_cairo_bidi_page_build(html,&fonts.fonts,200,NULL,&p)==AMDT_RENDER_ERROR && !p);
+    CHECK(amdt_cairo_bidi_page_build(code,&fonts.fonts,200,NULL,&p)!=AMDT_OK && !p);
+    p=page(html,200); CHECK(amdt_cairo_bidi_page_count(p)==1 && amdt_cairo_bidi_page_box(p,0)->literal);
+    amdt_cairo_bidi_page_free(p); p=NULL;
     p=page(empty,200);
     CHECK(!amdt_cairo_bidi_page_count(p) && amdt_cairo_bidi_page_width(p)==200);
     CHECK(amdt_cairo_bidi_page_caret_at(p,0,0,0,0,&pos)==AMDT_INVALID_ARGUMENT);

@@ -6,7 +6,8 @@ extern "C" {
 #endif
 /* Experimental retained document compositor. Separate from the existing
  * page/viewer ABI. Prose, headings, list groups, quotes, rules, GFM cells.
- * Code/HTML blocks fail atomically rather than being omitted or misdrawn.
+ * Code/HTML blocks reuse the restricted LTR literal layout; unsupported
+ * literal shaping fails atomically rather than omitting content.
  * The immutable document and font objects must outlive the page; the
  * portfolio is copied. Serialized use, no native ABI or side effects. */
 #define AMDT_BIDI_PAGE_SCOPE_LIMIT 2048u
@@ -15,9 +16,12 @@ extern "C" {
 #define AMDT_BIDI_PAGE_PROBE_LIMIT 65536u
 #define AMDT_BIDI_PAGE_BYTE_BUDGET (64u*1024u*1024u)
 #define AMDT_BIDI_PAGE_EXTENT_LIMIT (1u<<20)
+#define AMDT_BIDI_PAGE_LITERAL_BYTE_LIMIT (2u*1024u*1024u)
+#define AMDT_BIDI_PAGE_LITERAL_FRAGMENT_LIMIT 100000u
 typedef struct amdt_cairo_bidi_page amdt_cairo_bidi_page;
 typedef struct {
     uint32_t max_scopes,max_lines,max_glyphs,max_probes,max_probe_bytes;
+    uint32_t max_literal_bytes,max_literal_fragments;
     int (*cancel)(void *context);
     void *cancel_context;
 } amdt_bidi_page_options;
@@ -28,13 +32,15 @@ typedef struct {
     uint32_t cell_x,cell_y,cell_width,cell_height; /* width=0 outside table */
     const amdt_display *display;
     const amdt_bidi_geometry *geometry;
+    const amdt_layout *literal; /* non-NULL for code/HTML; display/geometry NULL */
 } amdt_bidi_page_box;
 typedef struct {
     uint32_t scope;
-    amdt_bidi_visual_position position;
+    amdt_bidi_visual_position position; /* stop index in this entry, including literal stops */
 } amdt_bidi_page_position;
 typedef struct {
     uint32_t scopes,lines,glyphs,probes,probe_bytes;
+    uint32_t literal_blocks,literal_bytes,literal_fragments;
 } amdt_bidi_page_stats; /* cumulative fit work, including provisional table pass */
 void amdt_bidi_page_options_init(amdt_bidi_page_options *);
 amdt_status amdt_cairo_bidi_page_build(const amdt_document *,const amdt_cairo_fonts *,
@@ -53,13 +59,29 @@ amdt_status amdt_cairo_bidi_page_render(const amdt_cairo_bidi_page *,uint32_t wi
                                         uint32_t scroll_x,uint32_t scroll_y,
                                         const amdt_selection *,const amdt_bidi_page_position *,
                                         amdt_cairo_bitmap **);
+/* NULL options use syntax highlighting with no selection/caret.
+ * Original render entry point retains syntax-on defaults. */
+typedef struct {
+    const amdt_selection *selection;
+    const amdt_bidi_page_position *caret;
+    int syntax_highlight;
+} amdt_bidi_page_render_options;
+amdt_status amdt_cairo_bidi_page_render_ex(const amdt_cairo_bidi_page *,uint32_t width,uint32_t height,
+                                           uint32_t scroll_x,uint32_t scroll_y,
+                                           const amdt_bidi_page_render_options *,amdt_cairo_bitmap **);
 amdt_status amdt_cairo_bidi_page_caret_at(const amdt_cairo_bidi_page *,int32_t x,int32_t y,
                                           uint32_t scroll_x,uint32_t scroll_y,amdt_bidi_page_position *);
 amdt_action amdt_cairo_bidi_page_action_at(const amdt_cairo_bidi_page *,uint32_t width,uint32_t height,
                                           int32_t x,int32_t y,uint32_t scroll_x,uint32_t scroll_y);
 amdt_status amdt_cairo_bidi_page_selection(const amdt_cairo_bidi_page *,amdt_bidi_page_position,
                                            amdt_bidi_page_position,amdt_selection *);
-/* Reflow-stable scope identity + logical display offset/affinity (first
+/* Retrieve the original leaf position, and restore it after reflow.
+ * Exact represented scalar/cluster edges only, with requested affinity.
+ * Literal block endpoints use this API rather than display offsets. */
+amdt_status amdt_cairo_bidi_page_semantic(const amdt_cairo_bidi_page *,amdt_bidi_page_position,amdt_caret *);
+amdt_status amdt_cairo_bidi_page_find_semantic(const amdt_cairo_bidi_page *,amdt_caret,amdt_display_affinity,
+                                               amdt_bidi_page_position *);
+/* Reflow-stable prose scope identity + logical display offset/affinity (first
  * matching stop; enumerate alternatives via the scope geometry). */
 amdt_status amdt_cairo_bidi_page_find(const amdt_cairo_bidi_page *,uint32_t block,uint32_t group,
                                       uint32_t offset,amdt_display_affinity,amdt_bidi_page_position *);

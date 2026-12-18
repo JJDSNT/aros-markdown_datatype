@@ -17,6 +17,7 @@ typedef struct {
     amdt_bidi_page_box box;
     amdt_display *display;
     amdt_cairo_bidi_scope *scope;
+    amdt_bidi_literal *literal;
     uint32_t fit;
 } entry;
 typedef enum { DEC_RULE,DEC_QUOTE,DEC_MARKER } decor_kind;
@@ -54,6 +55,7 @@ void amdt_bidi_page_options_init(amdt_bidi_page_options *o)
     memset(o,0,sizeof(*o)); o->max_scopes=AMDT_BIDI_PAGE_SCOPE_LIMIT;
     o->max_lines=AMDT_BIDI_PAGE_LINE_LIMIT; o->max_glyphs=AMDT_BIDI_PAGE_GLYPH_LIMIT;
     o->max_probes=AMDT_BIDI_PAGE_PROBE_LIMIT; o->max_probe_bytes=AMDT_BIDI_PAGE_BYTE_BUDGET;
+    o->max_literal_bytes=AMDT_BIDI_PAGE_LITERAL_BYTE_LIMIT; o->max_literal_fragments=AMDT_BIDI_PAGE_LITERAL_FRAGMENT_LIMIT;
 }
 void amdt_cairo_bidi_page_free(amdt_cairo_bidi_page *p)
 {
@@ -61,6 +63,7 @@ void amdt_cairo_bidi_page_free(amdt_cairo_bidi_page *p)
     if(!p) return;
     for(i=0;i<p->count;i++) {
         amdt_cairo_bidi_scope_free(p->entries[i].scope);
+        amdt_bidi_literal_free(p->entries[i].literal);
         amdt_display_free(p->entries[i].display);
     }
     free(p->entries); free(p->decorations); free(p);
@@ -152,6 +155,32 @@ static amdt_status flow_scope(amdt_cairo_bidi_page *p,uint32_t block,uint32_t gr
     entry *e;
     if(s!=AMDT_OK) return s;
     e=&p->entries[p->count-1]; e->box.x=x; e->box.y=*y;
+    s=extent(p,x,e->box.width,*y,e->box.height+GAP);
+    if(s==AMDT_OK) *y+=e->box.height+GAP;
+    return s;
+}
+static amdt_status flow_literal(amdt_cairo_bidi_page *p,uint32_t block,uint32_t x,uint32_t *y)
+{
+    entry *e;
+    amdt_bidi_literal_stats work;
+    amdt_status s;
+    if(cancelled(p)) return AMDT_CANCELLED;
+    s=reserve_entry(p,&e); if(s!=AMDT_OK) return s;
+    e->box.block=block; e->box.group=AMDT_NONE; e->box.x=x; e->box.y=*y;
+    e->fit=available(p,x);
+    s=amdt_bidi_literal_build(p->doc,block,&p->fonts,e->fit,
+        p->opt.max_literal_bytes-p->stats.literal_bytes,
+        p->opt.max_lines-p->stats.lines,
+        p->opt.max_literal_fragments-p->stats.literal_fragments,
+        p->opt.max_glyphs-p->stats.glyphs,p->opt.cancel,p->opt.cancel_context,&e->literal);
+    if(s!=AMDT_OK) return s;
+    work=amdt_bidi_literal_work(e->literal);
+    e->box.literal=amdt_bidi_literal_layout(e->literal);
+    e->box.width=max(e->fit,ceil_px(amdt_layout_width(e->box.literal)));
+    e->box.height=max(1,ceil_px(amdt_layout_height(e->box.literal)));
+    p->stats.lines+=work.lines; p->stats.glyphs+=work.glyphs;
+    p->stats.literal_bytes+=work.bytes; p->stats.literal_fragments+=work.fragments;
+    p->stats.scopes++; p->stats.literal_blocks++;
     s=extent(p,x,e->box.width,*y,e->box.height+GAP);
     if(s==AMDT_OK) *y+=e->box.height+GAP;
     return s;
@@ -292,10 +321,11 @@ static amdt_status flow(amdt_cairo_bidi_page *p,uint32_t id,uint32_t x,uint32_t 
     case AMDT_UNORDERED_LIST: case AMDT_ORDERED_LIST:
         return list(p,id,x,y,depth);
     case AMDT_TABLE: return table(p,id,x,y);
+    case AMDT_CODE_BLOCK: case AMDT_HTML_BLOCK: return flow_literal(p,id,x,y);
     case AMDT_RULE:
         d.kind=DEC_RULE; d.x=x; d.y=*y+5; d.width=available(p,x); d.height=1;
         s=decoration(p,d); if(s==AMDT_OK) *y+=GAP+6; return s;
-    default: return AMDT_RENDER_ERROR; /* no silent skipping, including code/HTML */
+    default: return AMDT_RENDER_ERROR; /* no silent skipping */
     }
 }
 amdt_status amdt_cairo_bidi_page_build(const amdt_document *doc,const amdt_cairo_fonts *fonts,
@@ -314,7 +344,9 @@ amdt_status amdt_cairo_bidi_page_build(const amdt_document *doc,const amdt_cairo
     if(!p->opt.max_scopes || !p->opt.max_lines || !p->opt.max_glyphs || !p->opt.max_probes || !p->opt.max_probe_bytes ||
        p->opt.max_scopes>AMDT_BIDI_PAGE_SCOPE_LIMIT || p->opt.max_lines>AMDT_BIDI_PAGE_LINE_LIMIT ||
        p->opt.max_glyphs>AMDT_BIDI_PAGE_GLYPH_LIMIT || p->opt.max_probes>AMDT_BIDI_PAGE_PROBE_LIMIT ||
-       p->opt.max_probe_bytes>AMDT_BIDI_PAGE_BYTE_BUDGET) { amdt_cairo_bidi_page_free(p); return AMDT_INVALID_ARGUMENT; }
+       p->opt.max_probe_bytes>AMDT_BIDI_PAGE_BYTE_BUDGET ||
+       !p->opt.max_literal_bytes || p->opt.max_literal_bytes>AMDT_BIDI_PAGE_LITERAL_BYTE_LIMIT ||
+       !p->opt.max_literal_fragments || p->opt.max_literal_fragments>AMDT_BIDI_PAGE_LITERAL_FRAGMENT_LIMIT) { amdt_cairo_bidi_page_free(p); return AMDT_INVALID_ARGUMENT; }
     p->doc=doc; p->fonts=*fonts; inset=min(12,width/4); y=inset; p->right=width-inset; p->width=p->right;
     s=cancelled(p)?AMDT_CANCELLED:children(p,0,inset,&y,0);
     if(s==AMDT_OK) {
@@ -325,9 +357,10 @@ amdt_status amdt_cairo_bidi_page_build(const amdt_document *doc,const amdt_cairo
     return s;
 }
 
-static amdt_status semantic(const amdt_cairo_bidi_page *p,amdt_bidi_page_position pos,amdt_caret *out)
+amdt_status amdt_cairo_bidi_page_semantic(const amdt_cairo_bidi_page *p,amdt_bidi_page_position pos,amdt_caret *out)
 {
     if(!p || pos.scope>=p->count) return AMDT_INVALID_ARGUMENT;
+    if(p->entries[pos.scope].literal) return amdt_bidi_literal_semantic(p->entries[pos.scope].literal,pos.position,out);
     return amdt_bidi_geometry_semantic(p->entries[pos.scope].box.geometry,pos.position,out);
 }
 amdt_status amdt_cairo_bidi_page_selection(const amdt_cairo_bidi_page *p,amdt_bidi_page_position a,
@@ -336,10 +369,10 @@ amdt_status amdt_cairo_bidi_page_selection(const amdt_cairo_bidi_page *p,amdt_bi
     amdt_caret first,last;
     amdt_status s;
     if(!p || !out || a.scope>=p->count || b.scope>=p->count) return AMDT_INVALID_ARGUMENT;
-    if(a.scope==b.scope)
+    if(a.scope==b.scope && !p->entries[a.scope].literal)
         return amdt_bidi_geometry_selection(p->entries[a.scope].box.geometry,a.position,b.position,out);
-    s=semantic(p,a,&first); if(s!=AMDT_OK) return s;
-    s=semantic(p,b,&last); if(s!=AMDT_OK) return s;
+    s=amdt_cairo_bidi_page_semantic(p,a,&first); if(s!=AMDT_OK) return s;
+    s=amdt_cairo_bidi_page_semantic(p,b,&last); if(s!=AMDT_OK) return s;
     return amdt_selection_init(p->doc,first,last,out);
 }
 amdt_status amdt_cairo_bidi_page_find(const amdt_cairo_bidi_page *p,uint32_t block,uint32_t group,
@@ -353,6 +386,35 @@ amdt_status amdt_cairo_bidi_page_find(const amdt_cairo_bidi_page *p,uint32_t blo
         stop=amdt_bidi_geometry_find(b->geometry,offset,affinity,0);
         if(stop==AMDT_NONE) return AMDT_INVALID_ARGUMENT;
         *out=(amdt_bidi_page_position){i,{stop,affinity}}; return AMDT_OK;
+    }
+    return AMDT_INVALID_ARGUMENT;
+}
+amdt_status amdt_cairo_bidi_page_find_semantic(const amdt_cairo_bidi_page *p,amdt_caret caret,
+                                               amdt_display_affinity affinity,amdt_bidi_page_position *out)
+{
+    uint32_t i,stop;
+    if(!p || !out) return AMDT_INVALID_ARGUMENT;
+    for(i=0;i<p->count;i++) {
+        const entry *e=&p->entries[i];
+        if(e->literal) stop=amdt_bidi_literal_find(e->literal,caret,affinity);
+        else {
+            uint32_t offset,first=0;
+            stop=AMDT_NONE;
+            if(amdt_display_from_semantic(e->display,caret,affinity,&offset)==AMDT_OK) {
+                /* Only exact semantic endpoints qualify, not an omitted
+                 * whitespace or an interior scalar of a shaped cluster. */
+                while((stop=amdt_bidi_geometry_find(e->box.geometry,offset,affinity,first))!=AMDT_NONE) {
+                    amdt_caret mapped;
+                    amdt_bidi_visual_position v={stop,affinity};
+                    if(amdt_bidi_geometry_semantic(e->box.geometry,v,&mapped)==AMDT_OK &&
+                       mapped.node==caret.node && mapped.offset==caret.offset) break;
+                    first=stop+1;
+                }
+            }
+        }
+        if(stop!=AMDT_NONE) {
+            *out=(amdt_bidi_page_position){i,{stop,affinity}}; return AMDT_OK;
+        }
     }
     return AMDT_INVALID_ARGUMENT;
 }
@@ -380,14 +442,17 @@ amdt_status amdt_cairo_bidi_page_caret_at(const amdt_cairo_bidi_page *p,int32_t 
     for(i=0;i<p->count;i++) {
         const amdt_bidi_page_box *b=&p->entries[i].box;
         uint64_t d;
-        if(!amdt_bidi_geometry_stop_count(b->geometry)) continue;
+        if(p->entries[i].literal?!amdt_bidi_literal_stop_count(p->entries[i].literal):
+           !amdt_bidi_geometry_stop_count(b->geometry)) continue;
         if(b->cell_width)
             d=distance(px,b->cell_x,b->cell_width)+distance(py,b->cell_y,b->cell_height);
         else d=distance(px,b->x,b->width)+distance(py,b->y,b->height);
         if(d<closest) { closest=d; best=i; }
     }
     if(best==AMDT_NONE) return AMDT_INVALID_ARGUMENT;
-    s=amdt_bidi_geometry_caret_at(p->entries[best].box.geometry,
+    if(p->entries[best].literal) s=amdt_bidi_literal_hit(p->entries[best].literal,
+        (px-p->entries[best].box.x)*64,(py-p->entries[best].box.y)*64,&position);
+    else s=amdt_bidi_geometry_caret_at(p->entries[best].box.geometry,
         (px-p->entries[best].box.x)*64,(py-p->entries[best].box.y)*64,&position);
     if(s==AMDT_OK) *out=(amdt_bidi_page_position){best,position};
     return s;
@@ -404,6 +469,7 @@ amdt_action amdt_cairo_bidi_page_action_at(const amdt_cairo_bidi_page *p,uint32_
         const amdt_bidi_page_box *b=&p->entries[i].box;
         uint32_t link;
         if(!contains(px,py,b->x,b->y,b->width,b->height)) continue;
+        if(b->literal) return amdt_action_at(b->literal,(uint32_t)((px-b->x)*64),(uint32_t)((py-b->y)*64));
         link=amdt_bidi_geometry_link_at(b->geometry,(px-b->x)*64,(py-b->y)*64);
         if(link!=AMDT_NONE) return amdt_action_for_node(p->doc,link);
     }
@@ -446,19 +512,21 @@ static amdt_status project_range(const amdt_bidi_page_box *b,const amdt_selectio
     }
     return AMDT_OK;
 }
-amdt_status amdt_cairo_bidi_page_render(const amdt_cairo_bidi_page *p,uint32_t width,uint32_t height,
-                                        uint32_t sx,uint32_t sy,const amdt_selection *selection,
-                                        const amdt_bidi_page_position *caret,amdt_cairo_bitmap **out)
+amdt_status amdt_cairo_bidi_page_render_ex(const amdt_cairo_bidi_page *p,uint32_t width,uint32_t height,
+                                           uint32_t sx,uint32_t sy,const amdt_bidi_page_render_options *render,
+                                           amdt_cairo_bitmap **out)
 {
     amdt_cairo_bitmap *b=NULL;
     cairo_t *cr=NULL;
     amdt_status s,finish;
     uint32_t i;
     amdt_caret dummy;
+    const amdt_selection *selection=render?render->selection:NULL;
+    const amdt_bidi_page_position *caret=render?render->caret:NULL;
     if(!out) return AMDT_INVALID_ARGUMENT;
     *out=NULL;
     if(!p || (selection && !amdt_selection_valid(p->doc,selection)) ||
-       (caret && semantic(p,*caret,&dummy)!=AMDT_OK)) return AMDT_INVALID_ARGUMENT;
+       (caret && amdt_cairo_bidi_page_semantic(p,*caret,&dummy)!=AMDT_OK)) return AMDT_INVALID_ARGUMENT;
     if(sx>PAGE_LIMIT || sy>PAGE_LIMIT) return AMDT_LIMIT;
     s=amdt_bidi_canvas_create(width,height,&b,&cr); if(s!=AMDT_OK) return s;
     cairo_translate(cr,-(double)sx,-(double)sy);
@@ -493,6 +561,13 @@ amdt_status amdt_cairo_bidi_page_render(const amdt_cairo_bidi_page *p,uint32_t w
         const amdt_bidi_page_box *box=&e->box;
         amdt_cairo_bidi_scope_render_options options={0};
         amdt_bidi_display_range range;
+        if(e->literal) {
+            amdt_cairo_render_options literal_options={selection,render?render->syntax_highlight:1};
+            s=amdt_bidi_literal_paint(e->literal,cr,box->x,box->y,&literal_options,
+                                     caret && caret->scope==i?&caret->position:NULL);
+            if(s!=AMDT_OK) goto done;
+            continue;
+        }
         if(selection) {
             s=project_range(box,selection,&range); if(s!=AMDT_OK) goto done;
             if(range.start<range.end) options.selection=&range;
@@ -511,4 +586,13 @@ done:
     finish=amdt_bidi_canvas_finish(cr); if(s==AMDT_OK) s=finish;
     if(s==AMDT_OK) *out=b; else amdt_cairo_bitmap_free(b);
     return s;
+}
+
+
+amdt_status amdt_cairo_bidi_page_render(const amdt_cairo_bidi_page *p,uint32_t width,uint32_t height,
+                                        uint32_t sx,uint32_t sy,const amdt_selection *selection,
+                                        const amdt_bidi_page_position *caret,amdt_cairo_bitmap **out)
+{
+    amdt_bidi_page_render_options options={selection,caret,1};
+    return amdt_cairo_bidi_page_render_ex(p,width,height,sx,sy,&options,out);
 }

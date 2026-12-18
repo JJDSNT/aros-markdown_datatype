@@ -46,6 +46,7 @@ struct amdt_cairo_page {
     amdt_cairo_fonts fonts;
     amdt_layout *layout;
     unsigned char **syntax; /* immutable per-code-leaf byte classes */
+    uint32_t syntax_base,syntax_count; /* compact range for subtree layouts */
     ink_extent *ink; /* best-effort page-local vertical index */
     uint32_t width, padding;
 };
@@ -370,13 +371,18 @@ static amdt_status cjk_breaks(void *context,const char *s,size_t n,amdt_style st
 
 /* One linear lexical pass per recognized code leaf. MD4C/model coalesces
  * contiguous code text, including literal newlines. Bound extra storage. */
-static amdt_status build_syntax(amdt_cairo_page *page)
+static amdt_status build_syntax(amdt_cairo_page *page,uint32_t root)
 {
-    uint32_t i,count=amdt_node_count(page->doc);
+    uint32_t i,first=0,count=amdt_node_count(page->doc);
+    if(root!=AMDT_NONE) {
+        const amdt_node *block=amdt_get_node(page->doc,root);
+        if(block->kind!=AMDT_CODE_BLOCK || block->first_child==AMDT_NONE) return AMDT_OK;
+        first=block->first_child; count=block->last_child-first+1;
+    }
     size_t used=0;
     const size_t limit=16u*1024u*1024u;
     for(i=0;i<count;++i) {
-        const amdt_node *n=amdt_get_node(page->doc,i),*block;
+        const amdt_node *n=amdt_get_node(page->doc,first+i),*block;
         amdt_language lang;
         amdt_view v;
         if(n->kind!=AMDT_CODE_TEXT) continue;
@@ -391,6 +397,7 @@ static amdt_status build_syntax(amdt_cairo_page *page)
             used=(size_t)count*sizeof(*page->syntax);
             page->syntax=calloc(count,sizeof(*page->syntax));
             if(!page->syntax) return AMDT_OUT_OF_MEMORY;
+            page->syntax_base=first; page->syntax_count=count;
         }
         if(v.length>limit-used) return AMDT_LIMIT;
         page->syntax[i]=malloc(v.length);
@@ -401,8 +408,9 @@ static amdt_status build_syntax(amdt_cairo_page *page)
     return AMDT_OK;
 }
 
-amdt_status amdt_cairo_page_build(const amdt_document *doc,const amdt_cairo_fonts *fonts,
-                                 uint32_t width,amdt_cairo_page **out)
+static amdt_status cairo_page_root(const amdt_document *doc,const amdt_cairo_fonts *fonts,
+                                    uint32_t width,uint32_t root,uint32_t max_lines,uint32_t max_fragments,
+                                    int (*cancel)(void *),void *context,amdt_cairo_page **out)
 {
     amdt_cairo_page *page;
     amdt_layout_options options;
@@ -417,11 +425,12 @@ amdt_status amdt_cairo_page_build(const amdt_document *doc,const amdt_cairo_font
     page=calloc(1,sizeof(*page));
     if (!page) { amdt_hb_run_free(base); return AMDT_OUT_OF_MEMORY; }
     page->doc=doc; page->fonts=*fonts;
-    page->padding=width/4<12?width/4:12; page->width=width-2*page->padding;
+    page->padding=root==AMDT_NONE?(width/4<12?width/4:12):0; page->width=width-2*page->padding;
     amdt_layout_options_init(&options);
     options.width=page->width*64u; options.indent=28u*64u; options.block_gap=7u*64u;
     options.min_ascent=base->ascent; options.min_descent=base->descent;
-    options.max_fragments=RENDER_FRAGMENT_LIMIT; options.max_lines=RENDER_LINE_LIMIT;
+    options.max_fragments=max_fragments; options.max_lines=max_lines;
+    options.cancel=cancel; options.cancel_context=context;
     options.table_padding=6u*64u;
     options.code_header_height=28u*64u; options.code_action_width=34u*64u;
     options.measure=measure_span; options.measure_context=&page->fonts;
@@ -429,12 +438,19 @@ amdt_status amdt_cairo_page_build(const amdt_document *doc,const amdt_cairo_font
     options.breaks=cjk_breaks; options.break_context=&page->fonts;
 #endif
     amdt_hb_run_free(base);
-    status=amdt_layout_build(doc,&options,&page->layout);
+    status=root==AMDT_NONE?amdt_layout_build(doc,&options,&page->layout):
+                            amdt_layout_build_literal(doc,root,&options,&page->layout);
     if (status!=AMDT_OK) { amdt_cairo_page_free(page); return status; }
-    status=build_syntax(page);
+    status=build_syntax(page,root);
     if(status!=AMDT_OK) { amdt_cairo_page_free(page); return status; }
     *out=page;
     return AMDT_OK;
+}
+
+amdt_status amdt_cairo_page_build(const amdt_document *doc,const amdt_cairo_fonts *fonts,
+                                 uint32_t width,amdt_cairo_page **out)
+{
+    return cairo_page_root(doc,fonts,width,AMDT_NONE,RENDER_LINE_LIMIT,RENDER_FRAGMENT_LIMIT,NULL,NULL,out);
 }
 
 void amdt_cairo_page_free(amdt_cairo_page *page)
@@ -442,7 +458,7 @@ void amdt_cairo_page_free(amdt_cairo_page *page)
     if (!page) return;
     if(page->syntax) {
         uint32_t i;
-        for(i=0;i<amdt_node_count(page->doc);++i) free(page->syntax[i]);
+        for(i=0;i<page->syntax_count;++i) free(page->syntax[i]);
         free(page->syntax);
     }
     free(page->ink);
@@ -651,9 +667,10 @@ static amdt_status draw_fragment(cairo_t *cr,const amdt_cairo_page *page,
     double x=px(f->x), baseline=raster_baseline(line);
     if(status!=AMDT_OK) return status;
     if(options && options->selection) paint_selection(cr,line,f,span.run,options->selection);
-    if((!options || options->syntax_highlight) && page->syntax && page->syntax[f->node] &&
+    if((!options || options->syntax_highlight) && page->syntax && f->node>=page->syntax_base &&
+       f->node-page->syntax_base<page->syntax_count && page->syntax[f->node-page->syntax_base] &&
        !(f->flags&(AMDT_FRAGMENT_TAB|AMDT_FRAGMENT_SPACE)))
-        colors=page->syntax[f->node]+f->offset;
+        colors=page->syntax[f->node-page->syntax_base]+f->offset;
     if (f->style.flags&AMDT_STYLE_LINK) cairo_set_source_rgb(cr,0.10,0.30,0.70);
     else cairo_set_source_rgb(cr,0.12,0.15,0.19);
     status=(f->flags&AMDT_FRAGMENT_TAB)?AMDT_OK:draw_span(cr,&span,x,baseline,colors);
@@ -1423,5 +1440,197 @@ amdt_status amdt_cairo_render_bidi_scope(const amdt_bidi_shape_analysis *a,
     if(status==AMDT_OK) status=amdt_cairo_bidi_scope_render(s,height,NULL,out);
     if(status==AMDT_OK && stats) *stats=s->stats;
     amdt_cairo_bidi_scope_free(s); return status;
+}
+/* Literal-block adapter. Reuse the existing layout, syntax and actual
+ * draw_line path, with retained cluster stops for document interaction.
+ * Literal HTML remains inert and code retains the legacy LTR policy. */
+typedef struct { uint32_t line,x,offset; uint8_t affinities; } literal_stop;
+struct amdt_bidi_literal {
+    amdt_cairo_page *page;
+    literal_stop *stops;
+    uint32_t leaf,count,capacity,limit;
+    amdt_bidi_literal_stats stats;
+};
+void amdt_bidi_literal_free(amdt_bidi_literal *l)
+{
+    if(l) { amdt_cairo_page_free(l->page); free(l->stops); free(l); }
+}
+const amdt_layout *amdt_bidi_literal_layout(const amdt_bidi_literal *l)
+{ return l?l->page->layout:NULL; }
+amdt_bidi_literal_stats amdt_bidi_literal_work(const amdt_bidi_literal *l)
+{ amdt_bidi_literal_stats z={0}; return l?l->stats:z; }
+uint32_t amdt_bidi_literal_stop_count(const amdt_bidi_literal *l) { return l?l->count:0; }
+static uint8_t literal_mask(amdt_display_affinity a)
+{ return a==AMDT_DISPLAY_BEFORE?AMDT_VISUAL_BEFORE:a==AMDT_DISPLAY_AFTER?AMDT_VISUAL_AFTER:0; }
+static amdt_status literal_add(amdt_bidi_literal *l,uint32_t line,uint32_t x,uint32_t offset,amdt_display_affinity a)
+{
+    literal_stop *q;
+    if(l->count) {
+        q=&l->stops[l->count-1];
+        if(q->line==line && q->x==x && q->offset==offset) {
+            q->affinities|=literal_mask(a); return AMDT_OK;
+        }
+    }
+    if(l->count==l->limit) return AMDT_LIMIT;
+    if(l->count==l->capacity) {
+        uint32_t cap=l->capacity?l->capacity*2:16;
+        if(cap>l->limit) cap=l->limit;
+        q=realloc(l->stops,(size_t)cap*sizeof(*q));
+        if(!q) return AMDT_OUT_OF_MEMORY;
+        l->capacity=cap; l->stops=q;
+    }
+    l->stops[l->count++]=(literal_stop){line,x,offset,literal_mask(a)};
+    return AMDT_OK;
+}
+static amdt_status literal_fragment(amdt_bidi_literal *l,uint32_t line,const amdt_fragment *f,uint32_t max_glyphs)
+{
+    shaped_span span={0};
+    amdt_status s=shape_fragment(l->page,f,&span);
+    uint32_t i=0,x=f->x,end=logical_end(f);
+    if(s!=AMDT_OK) return s;
+    if(span.run->count>max_glyphs-l->stats.glyphs) { span_free(&span); return AMDT_LIMIT; }
+    l->stats.glyphs+=span.run->count;
+    if(!cluster_geometry(f,span.run)) {
+        s=literal_add(l,line,x,f->offset,AMDT_DISPLAY_AFTER);
+        if(s==AMDT_OK) s=literal_add(l,line,x+f->advance,end,AMDT_DISPLAY_BEFORE);
+    } else {
+        while(i<span.run->count) {
+            int64_t advance;
+            uint32_t j=cluster_next(span.run,i,&advance);
+            uint32_t a=f->offset+span.run->glyphs[i].cluster;
+            uint32_t b=j<span.run->count?f->offset+span.run->glyphs[j].cluster:end;
+            if(a>=b || b>end || advance<0 || advance>UINT32_MAX-x) { s=AMDT_RENDER_ERROR; break; }
+            s=literal_add(l,line,x,a,AMDT_DISPLAY_AFTER);
+            if(s!=AMDT_OK) break;
+            x+=(uint32_t)advance;
+            s=literal_add(l,line,x,b,AMDT_DISPLAY_BEFORE);
+            if(s!=AMDT_OK) break;
+            i=j;
+        }
+        if(s==AMDT_OK && x!=f->x+f->advance) s=AMDT_RENDER_ERROR;
+    }
+    span_free(&span); return s;
+}
+amdt_status amdt_bidi_literal_build(const amdt_document *doc,uint32_t block,
+                                    const amdt_cairo_fonts *fonts,uint32_t width,
+                                    uint32_t max_bytes,uint32_t max_lines,uint32_t max_fragments,uint32_t max_glyphs,
+                                    int (*cancel)(void *),void *context,amdt_bidi_literal **out)
+{
+    const amdt_node *n=amdt_get_node(doc,block),*leaf=NULL;
+    amdt_bidi_literal *l=NULL;
+    amdt_view text={NULL,0};
+    uint32_t i,j,offset=0;
+    amdt_status s;
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    *out=NULL;
+    if(!n || (n->kind!=AMDT_CODE_BLOCK && n->kind!=AMDT_HTML_BLOCK)) return AMDT_INVALID_ARGUMENT;
+    if(!max_lines || !max_fragments || !max_glyphs) return AMDT_LIMIT;
+    /* The parser coalesces adjacent literal callbacks into one semantic
+     * leaf. Validate that contract rather than silently drop a leaf. */
+    if(n->first_child!=AMDT_NONE) {
+        leaf=amdt_get_node(doc,n->first_child);
+        if(n->first_child!=n->last_child || !leaf ||
+           leaf->kind!=(n->kind==AMDT_CODE_BLOCK?AMDT_CODE_TEXT:AMDT_HTML_TEXT)) return AMDT_RENDER_ERROR;
+        text=amdt_string(doc,leaf->text);
+        if(text.length>max_bytes) return AMDT_LIMIT;
+    }
+    if(cancel && cancel(context)) return AMDT_CANCELLED;
+    l=calloc(1,sizeof(*l)); if(!l) return AMDT_OUT_OF_MEMORY;
+    l->leaf=n->first_child; l->stats.bytes=(uint32_t)text.length;
+    /* Bound all stops by glyph/fragment endpoints plus line start/end.
+     * The page caller supplies capped aggregate budgets. */
+    l->limit=2u*(max_glyphs+max_fragments+max_lines)+2u;
+    s=cairo_page_root(doc,fonts,width,block,max_lines,max_fragments,cancel,context,&l->page);
+    if(s!=AMDT_OK) goto fail;
+    l->stats.lines=amdt_layout_line_count(l->page->layout);
+    l->stats.fragments=amdt_layout_fragment_count(l->page->layout);
+    for(i=0;i<l->stats.lines;i++) {
+        const amdt_line *line=amdt_layout_line(l->page->layout,i);
+        uint32_t right=line->x+line->width;
+        if(cancel && cancel(context)) { s=AMDT_CANCELLED; goto fail; }
+        if(line->flags&AMDT_LINE_CODE_HEADER) continue;
+        if(!text.length) {
+            if(line->fragment_count) { s=AMDT_RENDER_ERROR; goto fail; }
+            continue;
+        }
+        s=literal_add(l,i,line->x,offset,AMDT_DISPLAY_AFTER); if(s!=AMDT_OK) goto fail;
+        for(j=0;j<line->fragment_count;j++) {
+            const amdt_fragment *f=amdt_layout_fragment(l->page->layout,line->first_fragment+j);
+            if(cancel && cancel(context)) { s=AMDT_CANCELLED; goto fail; }
+            if(f->node!=l->leaf || f->offset!=offset || !f->length ||
+               f->length>text.length-offset) { s=AMDT_RENDER_ERROR; goto fail; }
+            s=literal_fragment(l,i,f,max_glyphs); if(s!=AMDT_OK) goto fail;
+            offset+=f->length;
+        }
+        /* Newline bytes close the line but do not produce a glyph.
+         * Preserve an explicit logical edge for terminal line endings,
+         * plus a separate next-line start when present. CRLF atomic. */
+        if(offset<text.length && (text.data[offset]=='\n' || text.data[offset]=='\r')) {
+            s=literal_add(l,i,right,offset,AMDT_DISPLAY_BEFORE); if(s!=AMDT_OK) goto fail;
+            if(text.data[offset]=='\r' && offset+1<text.length && text.data[offset+1]=='\n') offset++;
+            offset++;
+            s=literal_add(l,i,right,offset,AMDT_DISPLAY_BEFORE); if(s!=AMDT_OK) goto fail;
+        } else {
+            s=literal_add(l,i,right,offset,AMDT_DISPLAY_BEFORE); if(s!=AMDT_OK) goto fail;
+        }
+    }
+    if(offset!=text.length) { s=AMDT_RENDER_ERROR; goto fail; }
+    *out=l; return AMDT_OK;
+fail:
+    amdt_bidi_literal_free(l); return s;
+}
+amdt_status amdt_bidi_literal_semantic(const amdt_bidi_literal *l,amdt_bidi_visual_position pos,amdt_caret *out)
+{
+    if(!l || !out || pos.stop>=l->count || !(l->stops[pos.stop].affinities&literal_mask(pos.affinity)))
+        return AMDT_INVALID_ARGUMENT;
+    *out=(amdt_caret){l->leaf,l->stops[pos.stop].offset}; return AMDT_OK;
+}
+uint32_t amdt_bidi_literal_find(const amdt_bidi_literal *l,amdt_caret caret,amdt_display_affinity affinity)
+{
+    uint32_t i;
+    if(!l || caret.node!=l->leaf) return AMDT_NONE;
+    for(i=0;i<l->count;i++)
+        if(l->stops[i].offset==caret.offset && (l->stops[i].affinities&literal_mask(affinity))) return i;
+    return AMDT_NONE;
+}
+amdt_status amdt_bidi_literal_hit(const amdt_bidi_literal *l,int64_t x,int64_t y,amdt_bidi_visual_position *out)
+{
+    uint32_t i,best=AMDT_NONE,line=AMDT_NONE;
+    uint64_t dy=UINT64_MAX,dx=UINT64_MAX;
+    if(!l || !out || !l->count) return AMDT_INVALID_ARGUMENT;
+    for(i=0;i<l->count;i++) {
+        const literal_stop *p=&l->stops[i];
+        const amdt_line *r=amdt_layout_line(l->page->layout,p->line);
+        uint64_t v=distance(y,r->y,(int64_t)r->y+r->ascent+r->descent-1);
+        uint64_t h=distance(x,p->x,p->x);
+        if(v<dy) { dy=v; dx=UINT64_MAX; line=p->line; }
+        if(p->line!=line) continue;
+        if(h<dx || (h==dx && best!=AMDT_NONE && p->x>l->stops[best].x)) { dx=h; best=i; }
+    }
+    if(best==AMDT_NONE) return AMDT_INVALID_ARGUMENT;
+    *out=(amdt_bidi_visual_position){best,l->stops[best].affinities&AMDT_VISUAL_AFTER?AMDT_DISPLAY_AFTER:AMDT_DISPLAY_BEFORE};
+    return AMDT_OK;
+}
+amdt_status amdt_bidi_literal_paint(const amdt_bidi_literal *l,cairo_t *cr,double x,double y,
+                                    const amdt_cairo_render_options *options,const amdt_bidi_visual_position *caret)
+{
+    uint32_t i;
+    amdt_status s=AMDT_OK;
+    amdt_caret dummy;
+    if(!l || !cr || (caret && amdt_bidi_literal_semantic(l,*caret,&dummy)!=AMDT_OK)) return AMDT_INVALID_ARGUMENT;
+    cairo_save(cr); cairo_translate(cr,x,y);
+    for(i=0;i<l->stats.lines;i++) {
+        s=draw_line(cr,l->page,amdt_layout_line(l->page->layout,i),options);
+        if(s!=AMDT_OK) break;
+    }
+    if(s==AMDT_OK && caret) {
+        const literal_stop *stop=&l->stops[caret->stop];
+        const amdt_line *line=amdt_layout_line(l->page->layout,stop->line);
+        cairo_set_source_rgb(cr,0.12,0.15,0.19);
+        cairo_rectangle(cr,px(stop->x),px(line->y),1,px((uint64_t)line->ascent+line->descent));
+        cairo_fill(cr);
+    }
+    cairo_restore(cr);
+    return s==AMDT_OK?cstatus(cairo_status(cr)):s;
 }
 #endif

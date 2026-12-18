@@ -736,8 +736,8 @@ static int walk(builder *b, uint32_t id, context ctx, uint32_t owner, unsigned d
     return children(b, n, ctx, owner, depth);
 }
 
-amdt_status amdt_layout_build(const amdt_document *doc, const amdt_layout_options *o,
-                              amdt_layout **out)
+static amdt_status layout_root(const amdt_document *doc,uint32_t root,const amdt_layout_options *o,
+                               amdt_layout **out)
 {
     builder b;
     context ctx;
@@ -764,7 +764,7 @@ amdt_status amdt_layout_build(const amdt_document *doc, const amdt_layout_option
     if (!b.layout) return AMDT_OUT_OF_MEMORY;
     memset(b.layout, 0, sizeof(*b.layout));
     b.layout->alloc = a; b.layout->doc=doc;
-    if (!walk(&b, 0, ctx, 0, 0) || !end_block(&b)) {
+    if (!walk(&b, root, ctx, root, 0) || !end_block(&b)) {
         amdt_layout_free(b.layout);
     } else {
         *out = b.layout;
@@ -772,4 +772,19 @@ amdt_status amdt_layout_build(const amdt_document *doc, const amdt_layout_option
     if (b.word) a.release(a.context, b.word);
     if (b.breaks) a.release(a.context, b.breaks);
     return b.error;
+}
+
+
+amdt_status amdt_layout_build(const amdt_document *doc,const amdt_layout_options *options,
+                              amdt_layout **out)
+{ return layout_root(doc,0,options,out); }
+
+amdt_status amdt_layout_build_literal(const amdt_document *doc,uint32_t block,
+                                      const amdt_layout_options *options,amdt_layout **out)
+{
+    const amdt_node *n=amdt_get_node(doc,block);
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    *out=NULL;
+    if(!n || (n->kind!=AMDT_CODE_BLOCK && n->kind!=AMDT_HTML_BLOCK)) return AMDT_INVALID_ARGUMENT;
+    return layout_root(doc,block,options,out);
 }

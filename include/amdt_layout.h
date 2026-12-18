@@ -97,6 +97,10 @@ void amdt_layout_options_init(amdt_layout_options *options);
 amdt_status amdt_layout_build(const amdt_document *document,
                               const amdt_layout_options *options,
                               amdt_layout **out);
+/* Build exactly one code/HTML block in the original document, with local
+ * origin and original semantic node IDs. No synthetic document or reparse. */
+amdt_status amdt_layout_build_literal(const amdt_document *document,uint32_t block,
+                                      const amdt_layout_options *options,amdt_layout **out);
 void amdt_layout_free(amdt_layout *layout);
 const amdt_document *amdt_layout_document(const amdt_layout *layout);
 uint32_t amdt_layout_line_count(const amdt_layout *layout);

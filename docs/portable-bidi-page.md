@@ -5,6 +5,11 @@ geometry](portable-bidi-geometry.md) to a **separate experimental page
 profile**. No default page/viewer, native AROS class, SDK or graphics
 port is replaced. No native gate is accepted here.
 
+**Subsequent checkpoint:** [literal-block integration](portable-bidi-literal.md)
+now supports code and inert HTML with the original restricted LTR layout,
+syntax, copy controls and cross-entry selection. The rejection described
+below is historical, superseded for supported literal text.
+
 ## Compositor and contracts
 
 - `amdt_cairo_bidi_page` owns a retained display projection and shaped
@@ -128,10 +133,10 @@ CI completed successfully.
 
 ## Next gates
 
-1. Extract/reuse the existing code and inert HTML layout/raster
-   contracts for literal blocks within this document compositor:
-   tabs, horizontal overflow, syntax, selection, copy icon/action;
-   ensure no second parser, no dropped blocks and preserve old profile.
+1. The [literal-block integration checkpoint](portable-bidi-literal.md)
+   reuses existing code/inert HTML layout/raster, tabs, overflow, syntax,
+   selection and copy controls inside the compositor. Full Unicode
+   literal shaping/policy remains open.
 2. Use retained page scopes in a real per-instance controller with
    click-vs-drag, keyboard/focus/selection, scroll/clamp/reflow,
    same-document navigation history and authorization boundary.

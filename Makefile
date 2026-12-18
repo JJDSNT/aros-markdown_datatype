@@ -90,7 +90,7 @@ test-conformance: check-conformance-deps $(BUILD)/amdt-dump $(BUILD)/md4c-refere
 	$(PYTHON) tests/test_conformance.py $(BUILD)/amdt-dump --spec-dir "$(SPEC_DIR)" --reference $(BUILD)/md4c-reference --display $(BUILD)/test-display --report $(BUILD)/conformance.json
 
 clean:
-	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-display" "$(BUILD)/test-display-unicode" "$(BUILD)/test-bidi" "$(BUILD)/test-bidi-shape" "$(BUILD)/test-bidi-wrap" "$(BUILD)/test-bidi-geometry" "$(BUILD)/test-bidi-page" "$(BUILD)/markdown-bidi-page.png" "$(BUILD)/markdown-bidi-selection.png" "$(BUILD)/markdown-bidi-line.png" "$(BUILD)/markdown-bidi-wrap.png" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
+	rm -f "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-display" "$(BUILD)/test-display-unicode" "$(BUILD)/test-bidi" "$(BUILD)/test-bidi-shape" "$(BUILD)/test-bidi-wrap" "$(BUILD)/test-bidi-geometry" "$(BUILD)/test-bidi-page" "$(BUILD)/test-bidi-literal" "$(BUILD)/markdown-bidi-literal.png" "$(BUILD)/markdown-bidi-page.png" "$(BUILD)/markdown-bidi-selection.png" "$(BUILD)/markdown-bidi-line.png" "$(BUILD)/markdown-bidi-wrap.png" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
 
 # Optional host OpenType qualification; default build remains dependency-free
 # except for the pinned MD4C sources. Override flags for alternative SDKs.
@@ -260,3 +260,10 @@ $(BUILD)/test-bidi-page: tests/test_bidi_page.c tools/host_fonts.h $(BUILD)/amdt
 
 test-bidi-page: $(BUILD)/test-bidi-page
 	$(BUILD)/test-bidi-page "$(CAIRO_FONT_DIR)" "$(BUILD)/markdown-bidi-page.png"
+
+.PHONY: test-bidi-literal
+$(BUILD)/test-bidi-literal: tests/test_bidi_literal.c tools/host_fonts.h $(BUILD)/amdt_cairo_bidi_page.o $(BUILD)/amdt_cairo_bidi.o $(BIDI_SHAPE_OBJS) $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_cairo_bidi_page.o $(BUILD)/amdt_cairo_bidi.o $(BIDI_SHAPE_OBJS) $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
+
+test-bidi-literal: $(BUILD)/test-bidi-literal
+	$(BUILD)/test-bidi-literal "$(CAIRO_FONT_DIR)" "$(BUILD)/markdown-bidi-literal.png"

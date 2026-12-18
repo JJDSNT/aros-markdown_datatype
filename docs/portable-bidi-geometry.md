@@ -116,9 +116,10 @@ local hashes.
 - The [experimental bidi document compositor](portable-bidi-page.md)
   now combines headings, paragraphs, list groups, quotes, table cells and
   rules with scrolling, cross-scope selection/copy and anchor/link geometry.
-  The existing viewer remains unchanged. Integrate its literal-block
-  layout, syntax and copy controls; the new profile explicitly rejects
-  code and HTML blocks until then.
+  The [literal-block integration checkpoint](portable-bidi-literal.md)
+  adds the original code/HTML layout, syntax, copy controls and literal
+  caret restoration to that compositor. Restricted LTR literal policy
+  and actual whole-page viewer integration remain open.
 - Wire real pointer-down/move/up/cancel and click-vs-drag classification,
   keyboard focus/traversal, scroll-on-drag, link activation policy and
   history. A logical copy range is not yet native clipboard I/O; a link
