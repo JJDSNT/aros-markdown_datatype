@@ -233,10 +233,187 @@ static void coexistence(void)
     OK(amdt_viewer_render(b,1,&im)); amdt_cairo_bitmap_free(im);
     amdt_viewer_free(a); amdt_viewer_free(b); amdt_free(d);
 }
+typedef struct { amdt_bidi_page_position pos; uint32_t x,y; } test_stop;
+static uint32_t gap(uint32_t a,uint32_t b) { return a>b?a-b:b-a; }
+/* Independent exhaustive oracle, intentionally not the implementation's
+ * per-scope binary search. Select the closest nonempty column per row,
+ * then scan every retained stop with an eligible physical line top. */
+static void vertical_geometry_oracle(void)
+{
+    amdt_document *d=parse("ABC אבג DEF long words ארוך mixed text around a link [שלום](#end) and wrap.\n\n~~~c\nint\tx=42;\n\nreturn x;\n~~~\n\n| Left | Right |\n| --- | ---: |\n| A long sentence with many words and many lines | שלום |\n| next | another right phrase |\n| | last |\n\n## End\n\nمرحبا AROS\n");
+    amdt_viewer *v=viewer(d,205,85,NULL);
+    const amdt_cairo_bidi_page *p=amdt_viewer_bidi_page(v);
+    test_stop stops[512]; unsigned count=0,i,j,k,checks=0;
+    amdt_bidi_page_position pos,next;
+    OK(amdt_cairo_bidi_page_edge(p,0,&pos));
+    do {
+        CHECK(count<sizeof(stops)/sizeof(stops[0]));
+        stops[count].pos=pos; OK(amdt_cairo_bidi_page_caret_point(p,pos,&stops[count].x,&stops[count].y));
+        if(count && stops[count-1].pos.scope==pos.scope) {
+            CHECK(stops[count-1].y<=stops[count].y);
+            if(stops[count-1].y==stops[count].y) CHECK(stops[count-1].x<=stops[count].x);
+        }
+        count++;
+        if(amdt_cairo_bidi_page_step(p,pos,1,&next)!=AMDT_OK) break;
+        pos=next;
+    } while(1);
+    CHECK(count>100);
+    for(k=0;k<4;k++) {
+        for(i=0;i<count;i++) {
+            uint32_t goal=k==0?stops[i].x:k==1?0:k==2?101*64u:amdt_cairo_bidi_page_width(p)*64u;
+            unsigned allowed[512]={0}; int dir;
+            for(j=0;j<count;j++) {
+                const amdt_bidi_page_box *b=amdt_cairo_bidi_page_box(p,stops[j].pos.scope);
+                unsigned q,best=stops[j].pos.scope; uint32_t bd=UINT32_MAX;
+                if(!b->cell_width) { allowed[j]=1; continue; }
+                /* Independent exhaustive search for this row's eligible
+                 * cell. Ignore empty cells because they have no stops. */
+                for(q=0;q<count;q++) {
+                    const amdt_bidi_page_box *c=amdt_cairo_bidi_page_box(p,stops[q].pos.scope);
+                    uint32_t start,end,dist;
+                    if(!c->cell_width || c->cell_y!=b->cell_y) continue;
+                    start=c->cell_x*64; end=(c->cell_x+c->cell_width)*64-1;
+                    dist=goal<start?start-goal:goal>end?goal-end:0;
+                    if(dist<bd) { bd=dist; best=stops[q].pos.scope; }
+                }
+                allowed[j]=best==stops[j].pos.scope;
+            }
+            for(dir=-1;dir<=1;dir+=2) {
+                unsigned best=UINT32_MAX;
+                uint32_t dy=UINT32_MAX,dx=UINT32_MAX,bx=0;
+                amdt_status status;
+                for(j=0;j<count;j++) {
+                    uint32_t vd,hd;
+                    if(!allowed[j] || (dir>0?stops[j].y<=stops[i].y:stops[j].y>=stops[i].y)) continue;
+                    vd=gap(stops[i].y,stops[j].y); hd=gap(goal,stops[j].x);
+                    if(vd<dy || (vd==dy && (hd<dx || (hd==dx && stops[j].x>bx)))) {
+                        dy=vd; dx=hd; bx=stops[j].x; best=j;
+                    }
+                }
+                status=amdt_cairo_bidi_page_vertical(p,stops[i].pos,dir,goal,&next);
+                if(best==UINT32_MAX) CHECK(status==AMDT_INVALID_ARGUMENT);
+                else { CHECK(status==AMDT_OK); CHECK(same_stop(stops[best].pos,next)); }
+                checks++;
+            }
+        }
+    }
+    CHECK(amdt_cairo_bidi_page_vertical(p,stops[0].pos,0,0,&next)==AMDT_INVALID_ARGUMENT);
+    CHECK(amdt_cairo_bidi_page_vertical(p,stops[0].pos,1,UINT32_MAX,&next)==AMDT_INVALID_ARGUMENT);
+    printf("  %u vertical queries matched exhaustive scan across %u mixed stops including wrapped table cells\n",checks,count);
+    amdt_viewer_free(v); amdt_free(d);
+}
+static void vertical_preferred_x(void)
+{
+    const char *md="01234567890123456789\n\n~~~c\nx\n\n~~~\n\n01234567890123456789\n";
+    amdt_document *d=parse(md),*empty=parse("");
+    int stop=0; amdt_bidi_page_options o; amdt_viewer *v,*e=viewer(empty,250,60,NULL);
+    const amdt_cairo_bidi_page *p;
+    amdt_bidi_page_position start,cur,end,before;
+    amdt_caret semantic;
+    uint32_t x,y,goal,old_y; int i;
+    char copied[256]; size_t n;
+    amdt_bidi_page_options_init(&o); o.cancel=cancel; o.cancel_context=&stop;
+    v=viewer(d,250,60,&o); p=amdt_viewer_bidi_page(v);
+    start=find(p,0,15,AMDT_DISPLAY_AFTER);
+    OK(amdt_cairo_bidi_page_semantic(p,start,&semantic));
+    OK(amdt_cairo_bidi_page_caret_point(p,start,&goal,&old_y));
+    OK(amdt_viewer_bidi_caret_set(v,semantic,start.position.affinity));
+    OK(amdt_viewer_bidi_vertical(v,1,1)); OK(amdt_viewer_bidi_caret_get(v,&cur));
+    OK(amdt_cairo_bidi_page_caret_point(p,cur,&x,&y)); CHECK(cur.scope==1 && x<goal && y>old_y);
+    before=cur; stop=1;
+    CHECK(amdt_viewer_resize(v,240,60)==AMDT_CANCELLED);
+    stop=0; OK(amdt_viewer_bidi_caret_get(v,&cur)); CHECK(same_stop(cur,before));
+    for(i=0;i<2;i++) { OK(amdt_viewer_bidi_vertical(v,1,1)); OK(amdt_viewer_bidi_caret_get(v,&cur)); }
+    end=cur;
+    OK(amdt_cairo_bidi_page_caret_point(p,end,&x,&y)); CHECK(end.scope==2 && x==goal && state(v).scroll_y>0);
+    OK(amdt_viewer_copy_selection(v,copied,sizeof(copied),&n)); CHECK(strstr(copied,"x\n\n") && n>20);
+    CHECK(!state(v).can_back);
+    OK(amdt_viewer_bidi_vertical(v,1,1)); OK(amdt_viewer_bidi_caret_get(v,&cur)); CHECK(same_stop(cur,end));
+    for(i=0;i<3;i++) OK(amdt_viewer_bidi_vertical(v,-1,1));
+    OK(amdt_viewer_bidi_caret_get(v,&cur)); CHECK(same_stop(cur,start) && !amdt_viewer_selection(v));
+    /* Successful width change recomputes the goal from the remapped short
+     * line, rather than retaining a coordinate from obsolete geometry. */
+    OK(amdt_viewer_bidi_vertical(v,1,0)); OK(amdt_viewer_resize(v,240,60)); p=amdt_viewer_bidi_page(v);
+    OK(amdt_viewer_bidi_caret_get(v,&cur)); OK(amdt_cairo_bidi_page_caret_point(p,cur,&x,&y)); CHECK(x<goal);
+    OK(amdt_viewer_bidi_vertical(v,1,0)); OK(amdt_viewer_bidi_vertical(v,1,0));
+    OK(amdt_viewer_bidi_caret_get(v,&cur)); OK(amdt_cairo_bidi_page_caret_point(p,cur,&x,&y)); CHECK(cur.scope==2 && x<goal);
+    /* A horizontal move after stepping to the short line resets the
+     * saved preferred X even if the next vertical move is still nearby. */
+    OK(amdt_viewer_bidi_caret_set(v,semantic,start.position.affinity));
+    OK(amdt_viewer_bidi_vertical(v,1,0)); OK(amdt_viewer_bidi_step(v,-1,0));
+    OK(amdt_viewer_bidi_caret_get(v,&cur)); CHECK(cur.scope==1);
+    OK(amdt_viewer_bidi_vertical(v,1,0)); OK(amdt_viewer_bidi_vertical(v,1,0));
+    OK(amdt_viewer_bidi_caret_get(v,&cur)); OK(amdt_cairo_bidi_page_caret_point(p,cur,&x,&y)); CHECK(cur.scope==2 && x<goal);
+    CHECK(amdt_viewer_bidi_vertical(e,1,0)==AMDT_INVALID_ARGUMENT);
+    CHECK(amdt_viewer_bidi_vertical(v,7,0)==AMDT_INVALID_ARGUMENT);
+    printf("  preferred X %u/64 px restored after short and blank code lines; failed reflow retains goal, successful reflow resets it\n",goal);
+    amdt_viewer_free(e); amdt_viewer_free(v); amdt_free(empty); amdt_free(d);
+}
+static void drag_scroll_ticks(void)
+{
+    amdt_document *d=parse("[Link](#end) start\n\n~~~c\nint\tx = 42; // very long line 012345678901234567890123456789012345678901234567890123456789\nnext line\n~~~\n\nMore text for selection.\n\n## End\n\nLast paragraph with more text.\n");
+    unsigned mode;
+    for(mode=0;mode<2;mode++) {
+        amdt_viewer *v=NULL; amdt_viewer_event e;
+        amdt_viewer_state s,before;
+        char copy[512]; size_t n=0; unsigned steps=0;
+        int32_t x=14,y=20;
+        if(mode) v=viewer(d,125,60,NULL);
+        else OK(amdt_viewer_create(d,&fonts.fonts,125,60,&v));
+        s=state(v); CHECK(s.max_x>0 && s.max_y>0);
+        OK(amdt_viewer_drag_scroll(v,INT32_MAX,INT32_MAX)); CHECK(!state(v).scroll_y && !state(v).scroll_x);
+        if(mode) hit_point(v,node(d,AMDT_LINK,"#end"),&x,&y);
+        OK(amdt_viewer_down(v,x,y));
+        OK(amdt_viewer_drag_scroll(v,x,y)); CHECK(!state(v).scroll_y && !state(v).scroll_x);
+        OK(amdt_viewer_move(v,x,INT32_MAX)); CHECK(!state(v).scroll_y); /* pointer event only */
+        OK(amdt_viewer_drag_scroll(v,x,(int32_t)s.height)); CHECK(state(v).scroll_y==1 && !state(v).scroll_x);
+        do {
+            before=state(v);
+            OK(amdt_viewer_drag_scroll(v,INT32_MAX,INT32_MAX)); s=state(v);
+            CHECK(s.scroll_x>=before.scroll_x && s.scroll_x-before.scroll_x<=AMDT_VIEWER_DRAG_SCROLL_MAX);
+            CHECK(s.scroll_y>=before.scroll_y && s.scroll_y-before.scroll_y<=AMDT_VIEWER_DRAG_SCROLL_MAX);
+            CHECK(!s.can_back && !s.can_forward);
+            CHECK(++steps<100);
+        } while(s.scroll_x<s.max_x || s.scroll_y<s.max_y);
+        OK(amdt_viewer_copy_selection(v,copy,sizeof(copy),&n));
+        CHECK(strstr(copy,"int\tx = 42;") && strstr(copy,"Last paragraph"));
+        /* Saturation is stable; reverse the same gesture up to the start. */
+        before=state(v); OK(amdt_viewer_drag_scroll(v,INT32_MAX,INT32_MAX)); s=state(v);
+        CHECK(s.scroll_x==before.scroll_x && s.scroll_y==before.scroll_y);
+        do {
+            OK(amdt_viewer_drag_scroll(v,INT32_MIN,INT32_MIN)); s=state(v);
+            CHECK(++steps<200);
+        } while(s.scroll_x || s.scroll_y);
+        OK(amdt_viewer_up(v,x,y,&e)); CHECK(!e.action.kind && !amdt_viewer_selection(v));
+        OK(amdt_viewer_drag_scroll(v,INT32_MAX,INT32_MAX)); CHECK(!state(v).scroll_y);
+        OK(amdt_viewer_down(v,x,y)); OK(amdt_viewer_drag_scroll(v,x,INT32_MAX));
+        CHECK(state(v).scroll_y>0);
+        amdt_viewer_cancel(v); before=state(v);
+        OK(amdt_viewer_drag_scroll(v,INT32_MAX,INT32_MAX));
+        CHECK(state(v).scroll_y==before.scroll_y && state(v).scroll_x==before.scroll_x);
+        OK(amdt_viewer_up(v,x,y,&e)); CHECK(!e.action.kind);
+        OK(amdt_viewer_scroll(v,0,0)); OK(amdt_viewer_down(v,x,y));
+        OK(amdt_viewer_drag_scroll(v,x,INT32_MAX));
+        CHECK(state(v).scroll_y>0); OK(amdt_viewer_scroll(v,0,0));
+        OK(amdt_viewer_drag_scroll(v,x,INT32_MAX)); CHECK(!state(v).scroll_y);
+        OK(amdt_viewer_up(v,x,y,&e)); CHECK(!e.action.kind);
+        if(mode) {
+            hit_point(v,node(d,AMDT_CODE_BLOCK,NULL),&x,&y);
+            OK(amdt_viewer_selection_set(v,NULL)); before=state(v);
+            OK(amdt_viewer_down(v,x,y)); OK(amdt_viewer_drag_scroll(v,INT32_MAX,INT32_MAX)); s=state(v);
+            CHECK(!amdt_viewer_selection(v) && s.scroll_x==before.scroll_x && s.scroll_y==before.scroll_y);
+            OK(amdt_viewer_up(v,x,y,&e)); CHECK(!e.action.kind);
+        }
+        printf("  %s: %u bounded bidirectional ticks, %zu selected bytes at end, no stale action/history push\n",mode?"bidi":"LTR",steps,n);
+        amdt_viewer_free(v);
+    }
+    amdt_free(d);
+}
 int main(int argc,char **argv)
 {
     unsigned groups=0; CHECK(argc==3); png_path=argv[2]; OK(host_fonts_load(argv[1],&fonts));
     RUN(gestures_and_actions); RUN(drag_reflow_and_render); RUN(history_and_atomic_resize);
     RUN(visual_keyboard_select_all); RUN(coexistence);
+    RUN(vertical_geometry_oracle); RUN(vertical_preferred_x); RUN(drag_scroll_ticks);
     host_fonts_free(&fonts); printf("%u bidi viewer groups passed\n",groups); return 0;
 }

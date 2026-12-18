@@ -22,6 +22,8 @@ struct amdt_viewer {
     amdt_bidi_page_options bidi_options;
     amdt_bidi_page_position bidi_caret,bidi_anchor;
     int has_bidi_caret,has_bidi_anchor;
+    uint32_t preferred_x;
+    int has_preferred_x;
 #endif
     uint32_t width,height,max_x,max_y;
     location history[AMDT_VIEWER_HISTORY_LIMIT];
@@ -176,6 +178,7 @@ static amdt_status resize_bidi(amdt_viewer *v,uint32_t width)
     has_anchor=v->has_bidi_anchor && remap_position(v->bidi,next,v->bidi_anchor,&anchor);
     amdt_cairo_bidi_page_free(v->bidi); v->bidi=next;
     v->has_bidi_caret=has_caret; v->has_bidi_anchor=has_anchor && has_caret;
+    v->has_preferred_x=0;
     if(has_caret) v->bidi_caret=caret;
     if(v->has_bidi_anchor) v->bidi_anchor=anchor;
     return AMDT_OK;
@@ -271,6 +274,9 @@ amdt_status amdt_viewer_down(amdt_viewer *v,int32_t x,int32_t y)
     }
     v->press.active=1; v->press.x=x; v->press.y=y; v->press.action=a;
     v->press.caret=caret; v->press.has_caret=has_caret;
+#ifdef AMDT_WITH_BIDI_SHAPING
+    v->has_preferred_x=0;
+#endif
     return AMDT_OK;
 }
 
@@ -280,42 +286,68 @@ static uint64_t delta(int32_t a,int32_t b)
     return (uint64_t)(d<0?-d:d);
 }
 
-amdt_status amdt_viewer_move(amdt_viewer *v,int32_t x,int32_t y)
+/* Bounded tick acceleration, safe even for INT32_MIN/MAX input.
+ * Positive overshoot is one-based at the first pixel outside. */
+static uint32_t drag_axis(uint32_t pos,uint32_t limit,uint32_t visible,int32_t pointer)
 {
-    const location *p;
+    int64_t over=pointer<0?-(int64_t)pointer:(int64_t)pointer-visible+1;
+    uint32_t amount;
+    if(over<=0) return pos;
+    amount=(uint32_t)(1+(over-1)/4);
+    amount=min_u(amount,AMDT_VIEWER_DRAG_SCROLL_MAX);
+    if(pointer<0) return pos-min_u(pos,amount);
+    return pos+min_u(limit-pos,amount);
+}
+static amdt_status move_drag(amdt_viewer *v,int32_t x,int32_t y,int scroll_tick)
+{
+    location *p;
+    uint32_t sx,sy;
     amdt_caret caret;
     amdt_selection range;
     amdt_status status;
     if(!v) return AMDT_INVALID_ARGUMENT;
-    if(!v->press.active) return AMDT_OK;
+    if(!v->press.active || (scroll_tick && inside(v,x,y))) return AMDT_OK;
     if(delta(x,v->press.x)>=AMDT_VIEWER_DRAG_THRESHOLD ||
        delta(y,v->press.y)>=AMDT_VIEWER_DRAG_THRESHOLD) v->press.dragged=1;
     if(!v->press.dragged || !v->press.has_caret) return AMDT_OK;
-    /* Outside drags snap to the visible viewport edge; no hidden scrolling. */
+    p=current(v); sx=p->x; sy=p->y;
+    if(scroll_tick) {
+        sx=drag_axis(sx,v->max_x,v->width,x);
+        sy=drag_axis(sy,v->max_y,v->height,y);
+    }
+    /* Choose the endpoint at the edge of the prospective viewport. */
     if(x<0) x=0; else if((uint32_t)x>=v->width) x=(int32_t)v->width-1;
     if(y<0) y=0; else if((uint32_t)y>=v->height) y=(int32_t)v->height-1;
-    p=current_const(v);
 #ifdef AMDT_WITH_BIDI_SHAPING
     if(v->bidi) {
         amdt_bidi_page_position to;
-        status=amdt_cairo_bidi_page_caret_at(v->bidi,x,y,p->x,p->y,&to);
+        status=amdt_cairo_bidi_page_caret_at(v->bidi,x,y,sx,sy,&to);
         if(status==AMDT_OK)
             status=amdt_cairo_bidi_page_selection(v->bidi,v->press.bidi_position,to,&range);
         if(status!=AMDT_OK) { amdt_viewer_cancel(v); return status; }
         v->bidi_caret=to; v->bidi_anchor=v->press.bidi_position;
         v->has_bidi_caret=v->has_bidi_anchor=1;
+        v->has_preferred_x=0;
     } else
 #endif
     {
-        status=amdt_cairo_caret_at(v->page,x,y,p->x,p->y,&caret);
+        status=amdt_cairo_caret_at(v->page,x,y,sx,sy,&caret);
         if(status!=AMDT_OK) { amdt_viewer_cancel(v); return status; }
         status=amdt_selection_init(v->doc,v->press.caret,caret,&range);
         if(status!=AMDT_OK) { amdt_viewer_cancel(v); return status; }
     }
+    /* Commit scroll and selection together. Do not call manual scroll:
+     * it deliberately cancels the gesture. */
+    if(sy!=p->y) p->anchor=AMDT_NONE;
+    p->x=sx; p->y=sy;
     v->selection=range;
     v->has_selection=range.start.node!=range.end.node || range.start.offset!=range.end.offset;
     return AMDT_OK;
 }
+amdt_status amdt_viewer_move(amdt_viewer *v,int32_t x,int32_t y)
+{ return move_drag(v,x,y,0); }
+amdt_status amdt_viewer_drag_scroll(amdt_viewer *v,int32_t x,int32_t y)
+{ return move_drag(v,x,y,1); }
 
 static void event_init(amdt_viewer_event *out)
 {
@@ -401,6 +433,7 @@ amdt_status amdt_viewer_selection_set(amdt_viewer *v,const amdt_selection *range
     if(range) v->selection=*range;
 #ifdef AMDT_WITH_BIDI_SHAPING
     v->has_bidi_caret=v->has_bidi_anchor=0; /* caller range has no visual affinity */
+    v->has_preferred_x=0;
 #endif
     return AMDT_OK;
 }
@@ -461,21 +494,38 @@ amdt_status amdt_viewer_bidi_caret_set(amdt_viewer *v,amdt_caret caret,amdt_disp
     if(s!=AMDT_OK) return s;
     amdt_viewer_cancel(v); v->has_selection=0;
     v->bidi_caret=v->bidi_anchor=pos; v->has_bidi_caret=v->has_bidi_anchor=1;
+    v->has_preferred_x=0;
     reveal(v); return AMDT_OK;
 }
-amdt_status amdt_viewer_bidi_step(amdt_viewer *v,int direction,int extend)
+static amdt_status keyboard_move(amdt_viewer *v,int direction,int extend,int vertical)
 {
     amdt_bidi_page_position next,anchor;
     amdt_selection range;
     amdt_status s;
+    uint32_t goal=0,y;
     if(!v || !v->bidi || (direction!=1 && direction!=-1)) return AMDT_INVALID_ARGUMENT;
     if(!v->has_bidi_caret) {
         s=amdt_cairo_bidi_page_edge(v->bidi,direction<0,&next);
         if(s!=AMDT_OK) return s; /* no selectable text */
         anchor=next; extend=0;
+        if(vertical) {
+            s=amdt_cairo_bidi_page_caret_point(v->bidi,next,&goal,&y);
+            if(s!=AMDT_OK) return s;
+        }
     } else {
-        s=amdt_cairo_bidi_page_step(v->bidi,v->bidi_caret,direction,&next);
-        if(s==AMDT_INVALID_ARGUMENT) { amdt_viewer_cancel(v); return AMDT_OK; } /* document edge */
+        if(vertical) {
+            if(v->has_preferred_x) goal=v->preferred_x;
+            else {
+                s=amdt_cairo_bidi_page_caret_point(v->bidi,v->bidi_caret,&goal,&y);
+                if(s!=AMDT_OK) return s;
+            }
+            s=amdt_cairo_bidi_page_vertical(v->bidi,v->bidi_caret,direction,goal,&next);
+        } else s=amdt_cairo_bidi_page_step(v->bidi,v->bidi_caret,direction,&next);
+        if(s==AMDT_INVALID_ARGUMENT) {
+            amdt_viewer_cancel(v);
+            if(!vertical) v->has_preferred_x=0;
+            return AMDT_OK; /* document edge */
+        }
         if(s!=AMDT_OK) return s;
         anchor=v->has_bidi_anchor?v->bidi_anchor:v->bidi_caret;
     }
@@ -486,6 +536,7 @@ amdt_status amdt_viewer_bidi_step(amdt_viewer *v,int direction,int extend)
     amdt_viewer_cancel(v);
     v->bidi_caret=next; v->has_bidi_caret=v->has_bidi_anchor=1;
     v->bidi_anchor=extend?anchor:next;
+    v->has_preferred_x=vertical; v->preferred_x=goal;
     v->has_selection=0;
     if(extend) {
         v->selection=range;
@@ -493,6 +544,10 @@ amdt_status amdt_viewer_bidi_step(amdt_viewer *v,int direction,int extend)
     }
     reveal(v); return AMDT_OK;
 }
+amdt_status amdt_viewer_bidi_step(amdt_viewer *v,int direction,int extend)
+{ return keyboard_move(v,direction,extend,0); }
+amdt_status amdt_viewer_bidi_vertical(amdt_viewer *v,int direction,int extend)
+{ return keyboard_move(v,direction,extend,1); }
 amdt_status amdt_viewer_bidi_select_all(amdt_viewer *v)
 {
     amdt_selection range;

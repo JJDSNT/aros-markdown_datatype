@@ -69,6 +69,8 @@ typedef struct {
 amdt_status amdt_cairo_bidi_page_render_ex(const amdt_cairo_bidi_page *,uint32_t width,uint32_t height,
                                            uint32_t scroll_x,uint32_t scroll_y,
                                            const amdt_bidi_page_render_options *,amdt_cairo_bitmap **);
+/* Pointer snap prioritizes vertical flow, then horizontal distance
+ * (cell bounds for table rows). Exact link hit testing stays separate. */
 amdt_status amdt_cairo_bidi_page_caret_at(const amdt_cairo_bidi_page *,int32_t x,int32_t y,
                                           uint32_t scroll_x,uint32_t scroll_y,amdt_bidi_page_position *);
 amdt_action amdt_cairo_bidi_page_action_at(const amdt_cairo_bidi_page *,uint32_t width,uint32_t height,
@@ -91,6 +93,17 @@ amdt_status amdt_cairo_bidi_page_find(const amdt_cairo_bidi_page *,uint32_t bloc
 amdt_status amdt_cairo_bidi_page_edge(const amdt_cairo_bidi_page *,int end,amdt_bidi_page_position *);
 amdt_status amdt_cairo_bidi_page_step(const amdt_cairo_bidi_page *,amdt_bidi_page_position from,
                                      int step,amdt_bidi_page_position *);
+/* Exact document-space caret point (26.6 pixels), before rounding.
+ * Vertical movement chooses the closest physical line top strictly in
+ * direction (-1 up, +1 down), then the caret nearest preferred_x_26_6.
+ * For each table row consider only the selectable cell nearest that X;
+ * short cells do not send the caret sideways into taller neighbors.
+ * Ties in X choose the right coordinate, then the first stored stop.
+ * No wrapping; INVALID_ARGUMENT at an edge or for an invalid position. */
+amdt_status amdt_cairo_bidi_page_caret_point(const amdt_cairo_bidi_page *,amdt_bidi_page_position,
+                                            uint32_t *x_26_6,uint32_t *y_26_6);
+amdt_status amdt_cairo_bidi_page_vertical(const amdt_cairo_bidi_page *,amdt_bidi_page_position from,
+                                         int direction,uint32_t preferred_x_26_6,amdt_bidi_page_position *);
 typedef struct { uint32_t x,y,width,height; } amdt_bidi_page_caret_rect;
 /* Document pixel box enclosing the painted caret, independent of scroll. */
 amdt_status amdt_cairo_bidi_page_caret_rect(const amdt_cairo_bidi_page *,amdt_bidi_page_position,

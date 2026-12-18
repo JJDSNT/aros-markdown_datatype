@@ -482,6 +482,98 @@ amdt_status amdt_cairo_bidi_page_step(const amdt_cairo_bidi_page *p,amdt_bidi_pa
     }
     return AMDT_INVALID_ARGUMENT;
 }
+/* The retained stop arrays are in physical line order, then nondecreasing
+ * X within a line (including duplicate X at directional/hidden edges).
+ * Binary-search each candidate entry; no glyph scan, allocation or shaping. */
+static amdt_status stop_point(const entry *e,uint32_t i,uint32_t *x,uint32_t *y)
+{
+    amdt_bidi_visual_stop stop;
+    uint32_t h;
+    amdt_status s=entry_stop(e,i,&stop,y,&h);
+    if(s!=AMDT_OK) return s;
+    *x=e->box.x*64u+stop.x; *y+=e->box.y*64u;
+    return AMDT_OK;
+}
+amdt_status amdt_cairo_bidi_page_caret_point(const amdt_cairo_bidi_page *p,amdt_bidi_page_position pos,
+                                            uint32_t *x,uint32_t *y)
+{
+    amdt_caret dummy;
+    if(!x || !y || amdt_cairo_bidi_page_semantic(p,pos,&dummy)!=AMDT_OK) return AMDT_INVALID_ARGUMENT;
+    return stop_point(&p->entries[pos.scope],pos.position.stop,x,y);
+}
+/* Lower or upper bound on one coordinate in an ordered interval. */
+static amdt_status point_bound(const entry *e,uint32_t lo,uint32_t hi,uint32_t target,
+                                int axis_y,int upper,uint32_t *out)
+{
+    while(lo<hi) {
+        uint32_t mid=lo+(hi-lo)/2,x,y,v;
+        amdt_status s=stop_point(e,mid,&x,&y);
+        if(s!=AMDT_OK) return s;
+        v=axis_y?y:x;
+        if(v<target || (upper && v==target)) lo=mid+1; else hi=mid;
+    }
+    *out=lo; return AMDT_OK;
+}
+static uint32_t abs_diff(uint32_t a,uint32_t b) { return a>b?a-b:b-a; }
+static uint32_t cell_distance(const amdt_bidi_page_box *b,uint32_t x)
+{
+    uint32_t lo=b->cell_x*64u,hi=(b->cell_x+b->cell_width)*64u;
+    return x<lo?lo-x:x>=hi?x-hi+1:0;
+}
+amdt_status amdt_cairo_bidi_page_vertical(const amdt_cairo_bidi_page *p,amdt_bidi_page_position from,
+                                         int direction,uint32_t preferred_x,amdt_bidi_page_position *out)
+{
+    uint32_t i,from_x,from_y,best_scope=AMDT_NONE,best_stop=0,best_dy=UINT32_MAX,best_dx=UINT32_MAX,best_x=0;
+    amdt_status s;
+    if(!out || (direction!=1 && direction!=-1) || preferred_x>PAGE_LIMIT*64u) return AMDT_INVALID_ARGUMENT;
+    s=amdt_cairo_bidi_page_caret_point(p,from,&from_x,&from_y);
+    if(s!=AMDT_OK) return s;
+    for(i=0;i<p->count;) {
+        uint32_t scope=i++,n,bound,lo,hi,x,y,dx,dy,candidate;
+        const entry *e=&p->entries[scope];
+        if(e->box.cell_width) {
+            /* A table row occupies contiguous entries with the same Y.
+             * Pick the nearest nonempty cell using half-open cell bounds,
+             * before looking for its next line. No lateral jump due only
+             * to another column having more wrapped lines in this row. */
+            uint32_t row=e->box.cell_y,dist=entry_stops(e)?cell_distance(&e->box,preferred_x):UINT32_MAX;
+            while(i<p->count && p->entries[i].box.cell_width && p->entries[i].box.cell_y==row) {
+                const entry *q=&p->entries[i];
+                uint32_t d=entry_stops(q)?cell_distance(&q->box,preferred_x):UINT32_MAX;
+                if(d<dist) { dist=d; scope=i; }
+                i++;
+            }
+            e=&p->entries[scope];
+        }
+        n=entry_stops(e); if(!n) continue;
+        s=point_bound(e,0,n,from_y,1,direction>0,&bound); if(s!=AMDT_OK) return s;
+        if(direction>0) { if(bound==n) continue; candidate=bound; }
+        else { if(!bound) continue; candidate=bound-1; }
+        s=stop_point(e,candidate,&x,&y); if(s!=AMDT_OK) return s;
+        dy=abs_diff(y,from_y);
+        if(!dy || dy>best_dy) continue;
+        s=point_bound(e,0,n,y,1,0,&lo); if(s!=AMDT_OK) return s;
+        s=point_bound(e,lo,n,y,1,1,&hi); if(s!=AMDT_OK) return s;
+        s=point_bound(e,lo,hi,preferred_x,0,0,&bound); if(s!=AMDT_OK) return s;
+        candidate=bound==hi?hi-1:bound;
+        s=stop_point(e,candidate,&x,&y); if(s!=AMDT_OK) return s;
+        if(bound>lo && bound<hi) {
+            uint32_t lx,ly;
+            s=stop_point(e,bound-1,&lx,&ly); if(s!=AMDT_OK) return s;
+            if(abs_diff(lx,preferred_x)<abs_diff(x,preferred_x)) { x=lx; candidate=bound-1; }
+        }
+        /* Canonical first stop at the chosen X, including zero-advance
+         * clusters and collapsed separators with multiple logical edges. */
+        s=point_bound(e,lo,candidate+1,x,0,0,&candidate); if(s!=AMDT_OK) return s;
+        dx=abs_diff(x,preferred_x);
+        if(dy<best_dy || (dy==best_dy && (dx<best_dx || (dx==best_dx && x>best_x)))) {
+            best_scope=scope; best_stop=candidate; best_dy=dy; best_dx=dx; best_x=x;
+        }
+    }
+    if(best_scope==AMDT_NONE) return AMDT_INVALID_ARGUMENT;
+    /* Prefer the existing affinity when the target accepts both. */
+    return position_at(p,best_scope,best_stop,from.position.affinity==AMDT_DISPLAY_AFTER?1:-1,out);
+}
 amdt_status amdt_cairo_bidi_page_caret_rect(const amdt_cairo_bidi_page *p,amdt_bidi_page_position pos,
                                            amdt_bidi_page_caret_rect *out)
 {
@@ -539,21 +631,26 @@ amdt_status amdt_cairo_bidi_page_caret_at(const amdt_cairo_bidi_page *p,int32_t 
 {
     uint32_t i,best=AMDT_NONE;
     int64_t px=(int64_t)x+sx,py=(int64_t)y+sy;
-    uint64_t closest=UINT64_MAX;
+    uint64_t closest_y=UINT64_MAX,closest_x=UINT64_MAX;
     amdt_bidi_visual_position position;
     amdt_status s;
     if(!p || !out) return AMDT_INVALID_ARGUMENT;
-    /* Prefer a selectable scope by distance to its content box; within
-     * a table use cell bounds (including padding), not the glyph ink.
-     * Empty cells have no semantic caret and snap to nearest nonempty. */
+    /* Vertical flow first: horizontal overflow (e.g. a long code line)
+     * must not capture hits on a later, narrower paragraph. Within the
+     * same row use horizontal distance; table cells include padding.
+     * Empty cells have no semantic caret. */
     for(i=0;i<p->count;i++) {
         const amdt_bidi_page_box *b=&p->entries[i].box;
-        uint64_t d;
+        uint64_t dx,dy;
         if(!entry_stops(&p->entries[i])) continue;
-        if(b->cell_width)
-            d=distance(px,b->cell_x,b->cell_width)+distance(py,b->cell_y,b->cell_height);
-        else d=distance(px,b->x,b->width)+distance(py,b->y,b->height);
-        if(d<closest) { closest=d; best=i; }
+        if(b->cell_width) {
+            dx=distance(px,b->cell_x,b->cell_width); dy=distance(py,b->cell_y,b->cell_height);
+        } else {
+            dx=distance(px,b->x,b->width); dy=distance(py,b->y,b->height);
+        }
+        if(dy<closest_y || (dy==closest_y && dx<closest_x)) {
+            closest_y=dy; closest_x=dx; best=i;
+        }
     }
     if(best==AMDT_NONE) return AMDT_INVALID_ARGUMENT;
     if(p->entries[best].literal) s=amdt_bidi_literal_hit(p->entries[best].literal,

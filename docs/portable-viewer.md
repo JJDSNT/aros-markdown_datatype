@@ -34,10 +34,11 @@ selection, cancels pending clicks and re-resolves the current anchor.
   event cannot turn a drag into a link activation.
 - Drag selection uses the existing cluster-snapped carets and logical
   UTF-8 range, including reverse drags. Outside drags clamp to the visible
-  viewport; scroll-on-drag is deferred. A plain click on non-action content
+  viewport on normal motion; the subsequent [drag-scroll checkpoint](portable-bidi-vertical-drag.md)
+  adds an explicit selection-preserving scroll tick. A plain click on non-action content
   clears selection. Code controls are not selectable text; dragging a
   code control cancels its activation without altering the selection.
-- Scroll changes, successful geometry changes, history navigation and
+- Manual scroll changes, successful geometry changes, history navigation and
   explicit cancellation clear pending pointer activation. Native focus/
   input capture and lifecycle must call the cancel method as appropriate.
   Cancellation preserves the most recent selection; no I/O is performed.

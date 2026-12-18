@@ -44,8 +44,9 @@ of the optional bidi dependencies.
   selection extension from an anchor. At an end, movement is a no-op;
   from an absent caret it chooses the corresponding visual edge.
   Caret movement reveals it using clamped scroll, no added history.
-  Programmatic logical selection clears visual affinity. Actual key
-  mapping, focus, vertical movement and scroll-on-drag are not included.
+  Programmatic logical selection clears visual affinity. Actual key mapping and focus remain open. The subsequent [vertical
+  navigation and drag-scroll checkpoint](portable-bidi-vertical-drag.md)
+  adds preferred-X navigation and explicit host-timer drag-scroll primitives.
 - Rendering combines current scroll, logical selection, visual caret
   and optional syntax colors in the same viewport. No global controller
   or document cache and no dependency on other AROS application projects.
@@ -99,8 +100,9 @@ GitHub Actions run succeeded.
 - Native DataTypes/BOOPSI class, RastPort transfer, native focus,
   pointer capture, menu/clipboard (including Unicode/IFF ownership),
   external/local link dispatch authorization, cross-document history.
-- Vertical and preferred-X keyboard movement, focus order/link
-  traversal, automatic scrolling while selecting, native selection feedback.
+- Native key/timer integration for vertical and preferred-X movement and
+  drag scrolling (portable primitives now implemented), focus order/link
+  traversal and native selection feedback.
 - Full Unicode literal policy, bidi class and line-break corpora,
   font discovery/color emoji, memory/performance and allocation-failure
   qualification. The restricted LTR literal profile still fails atomically

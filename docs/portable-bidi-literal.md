@@ -122,7 +122,9 @@ Previous document compositor checkpoint CI passed.
   wires the composed page into the shared per-instance controller:
   pointer gestures, selection, visual horizontal traversal, Select All,
   scroll/reflow, internal anchor Back/Forward and syntax switch. Actual
-  focus, vertical navigation, auto-scroll and OS bindings remain open.
+  focus and OS bindings remain open. The following [vertical navigation
+  and drag-scroll checkpoint](portable-bidi-vertical-drag.md) covers the
+  portable up/down and explicit scroll-tick primitives.
 - Literal blocks still use the restricted LTR shaping policy;
   e.g. Arabic/Hebrew source strings in a code block may reject the
   new page. Decide code-specific bidi policy, control/security

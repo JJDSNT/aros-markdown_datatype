@@ -23,8 +23,14 @@ amdt_status amdt_viewer_bidi_caret_set(amdt_viewer *,amdt_caret,amdt_display_aff
  * extend!=0 selects from the saved anchor; nonextend clears selection.
  * Initial move chooses visual document edge; at an edge the move is a no-op.
  * A keyboard move reveals the caret by clamped scroll, without history push.
- * No native keyboard mapping, focus, vertical movement or auto-scroll timer. */
+ * No native keyboard mapping, focus or timer. */
 amdt_status amdt_viewer_bidi_step(amdt_viewer *,int direction,int extend);
+/* Up/down in physical line order, preserving an exact document-space
+ * preferred X across consecutive vertical moves (including short lines).
+ * A horizontal move, pointer press, caret set, explicit selection or
+ * successful width reflow resets that goal. Same extend/edge semantics
+ * as step; no native key mapping or focus. */
+amdt_status amdt_viewer_bidi_vertical(amdt_viewer *,int direction,int extend);
 amdt_status amdt_viewer_bidi_select_all(amdt_viewer *);
 #ifdef __cplusplus
 }

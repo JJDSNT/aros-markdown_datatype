@@ -45,9 +45,11 @@ below is historical, superseded for supported literal text.
   backgrounds, then retained glyph plans, selection and optional
   caret. Scroll coordinates are document pixels; the image limit is
   4,096 px per axis and page extent/scroll limit is 1,048,576 px.
-- Nearest caret selects the nearest nonempty scope/cell box by
-  Manhattan distance (ties first in semantic order), then uses
-  local shaped geometry. Empty cells retain their place in the
+- Nearest caret selects the nearest nonempty scope/cell box then uses
+  local shaped geometry. The later [vertical navigation and drag-scroll
+  checkpoint](portable-bidi-vertical-drag.md) supersedes the original
+  Manhattan distance with vertical-flow priority, then horizontal
+  distance (ties first in semantic order). Empty cells retain their place in the
   table but have no semantic caret. Exact link hits require a real
   advance box within a visible viewport; ID yields the existing
   action intent, never performs an opener. Both axes of scroll are
@@ -81,8 +83,9 @@ dropping them or claiming parity with the existing renderer. Inline
 code inherits the existing restricted Unicode/shaping policy. Image
 alt-text only; no picture decoding/network fetch. This is a deliberate
 implementation checkpoint, not a drop-in replacement. Whole-document
-viewer integration still requires code/HTML support and gesture,
-keyboard/focus, scroll-on-drag and navigation/history binding.
+viewer integration continues in the subsequent [literal](portable-bidi-literal.md),
+[controller](portable-bidi-viewer.md) and [vertical/drag-scroll](portable-bidi-vertical-drag.md)
+checkpoints; native input and OS bindings remain open.
 
 ## Verification
 
@@ -137,11 +140,10 @@ CI completed successfully.
    reuses existing code/inert HTML layout/raster, tabs, overflow, syntax,
    selection and copy controls inside the compositor. Full Unicode
    literal shaping/policy remains open.
-2. Use retained page scopes in a real per-instance controller with
-   click-vs-drag, keyboard/focus/selection, scroll/clamp/reflow,
-   same-document navigation history and authorization boundary.
-   Native clipboard, opener, cross-document history and picture
-   policy remain separate.
+2. The [controller](portable-bidi-viewer.md) and [vertical/drag-scroll](portable-bidi-vertical-drag.md)
+   checkpoints integrate per-instance gestures, keyboard primitives, selection,
+   scrolling, reflow and same-document history. Native key/focus/timer binding,
+   clipboard, opener, cross-document history and picture policy remain separate.
 3. Measure and bound large-document viewport traversal and memory,
    complete class-based BidiTest/full line-break conformance and
    provider/format-control coverage. Test native x86-64 and big-endian

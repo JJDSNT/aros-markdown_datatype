@@ -62,6 +62,10 @@ remains independent of Sapience, Bellatrix and other application projects.
   controller, click/drag/cancel, copy and link intents, dual-affinity
   caret reflow, scroll/history, visual horizontal keyboard selection
   and logical Select All; 5 groups. Native event binding remains open.
+- [x] [Vertical navigation and drag-scroll](portable-bidi-vertical-drag.md):
+  preferred-X visual line traversal and logical selection, table-column
+  policy, bounded host-driven drag scroll in both profiles, overflow hit
+  correction; 3 further groups. Native timer/key/capture binding open.
 - [ ] Complete class-based BidiTest, allocation-failure, memory/time
   and native compiler/provider qualification for bidi.
 - [ ] Integrate the logical display stream into paragraph-level Unicode
@@ -77,8 +81,8 @@ remains independent of Sapience, Bellatrix and other application projects.
   with measured per-instance budget, table-box and hit-test traversal,
   layout cancellation/latency), retain selection/history. Extend native
   differential pixel tests and memory benchmarks before enabling the ink
-  index on each target. Add scroll-on-drag, vertical/preferred-X keyboard
-  movement, focus order, navigation/search refinements based
+  index on each target. Add native timer-driven drag scrolling and
+  vertical key binding, focus order, navigation/search refinements based
   on the consumer contract. Distinguish raw Markdown export from plain
   displayed text and expose only methods supported by the native class.
 - [ ] Address documented upstream GFM differences (tables, permissive
@@ -97,7 +101,7 @@ remains independent of Sapience, Bellatrix and other application projects.
 | --- | --- | --- |
 | Descriptor and read-only DataTypes/BOOPSI class skeleton | R0/R1 | Install class/descriptor; exercise NewDTObject selection, unrelated files, missing dependency/OOM, dispose; build x86-64 and m68k. Decide GroupID/superclass and original-code license before release. |
 | Serialized Cairo → RastPort/native bitmap bridge, font and charset paths | R2/R3/R5 | Match reference viewport, color/alpha/stride and byte order; qualify Unicode/fallback and charset.library/utf8proc.library only where needed; validate resize/busy/scroll and draw clipping. |
-| Input and accessible controls | R2/R3/R4/R5 | Bind actual native focus/pointer capture, drag/cancel, button hover and cursor, current destination feedback, keyboard traversal/selection, menu Copy/Copy code, back/forward. Never assume control of MultiView toolbar. |
+| Input and accessible controls | R2/R3/R4/R5 | Bind actual native focus/pointer capture, drag/cancel and timer ticks, button hover and cursor, current destination feedback, keyboard traversal/selection, menu Copy/Copy code, back/forward. Never assume control of MultiView toolbar. |
 | Clipboard | R2/R5 | Actual normal Copy and per-block copy from selected/code bytes, device ownership and UTF-8/IFF interoperability (contract to verify, not assumed); copy success feedback only after write succeeds, tests of unavailable device, write failure, empty block, Unicode and another consumer reading it. |
 | Internal navigation | R4 | Native scroll to headings and restore after resize; top, missing anchors, duplicate headings, history limits, actual Back/Forward (menu/key or other consumer affordance). Explicitly document slug behavior and accessibility; do not promise exact GitHub behavior. |
 | External navigation | R4/R5 | Evaluate optional openurl.library and runtime capability check. Validate URI, opener configuration and parameter handling; explicit user action only, no shell or raw command/ARexx interpolation; browser/mail client as appropriate, errors and missing opener. Never make opening mandatory for rendering. |
