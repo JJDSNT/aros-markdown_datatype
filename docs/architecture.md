@@ -43,7 +43,8 @@ choose, and the evidence already decides.
 | Original against bidi compositor, 1354 CommonMark and GFM examples | same acceptance on every one |
 | Right-to-left text, keyboard caret, cancellable layout | bidi compositor only |
 
-The numbers are in [native-next.md](native-next.md#graphics-ports-on-hosted-aros-2026-12-19).
+The measured comparison is in [renderer-comparison.md](renderer-comparison.md); the
+port numbers are in [native-next.md](native-next.md#graphics-ports-on-hosted-aros-2026-12-19).
 
 ## Convergence
 
