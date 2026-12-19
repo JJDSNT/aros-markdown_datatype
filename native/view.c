@@ -72,6 +72,7 @@ struct MarkdownView
     ULONG                width, height;
     LONG                 top, left; /* the units last seen or given */
     BOOL                 cancellable;
+    ULONG                pauses;
 };
 
 /* ---- one operation on the libraries, on its own stack ---- */
@@ -149,6 +150,10 @@ static int Pause(void *context)
 {
     struct MarkdownView *view = context;
 
+    /* Called at least once for every line, which takes microseconds, as do
+     * the calls below. */
+    if (view->pauses++ % 16)
+        return 0;
     ReleaseSemaphore(&render_lock);
     ObtainSemaphore(&render_lock);
     /* Not cleared here: the layout process clears it before a restart. */
