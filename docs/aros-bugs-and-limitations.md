@@ -97,16 +97,24 @@ so it does not come from our class.
 - **How we deal with it:** nothing is done in the class, which uses the height
   the font reports. The default bitmap font is not affected.
 
-### Standard output lost after showing an outline font (seen, cause unknown)
+### Standard output lost after showing an outline font (seen)
 
 After `dtview` (our test program) shows a document in `Vera Sans.font`, later
 C programs run from the same shell write nothing to standard output, although
 `printf()` and the exit code report success. It also happens with a plain
 text file and `ascii.datatype`, without our class installed. It does not
 happen with the default font, after only opening and closing the font, or
-after MultiView (a separate process) shows the same font. We have not shown
-that AROS is at fault rather than `dtview`, nor a link to the FreeType problem
-above.
+after MultiView (a separate process) shows the same font.
+
+The cause is diagnosed in AROS issue
+[2100](https://github.com/aros-development-team/AROS/issues/2100) (comment of
+2026-12-07, confirmed there on x86-64 and Raspberry Pi): `freetype2.library`
+has one base and opens `posixc.library` for it, in the task of the program that
+loads it, and keeps it. Later commands of the same Shell share that task and
+get the streams of the ended program. It can also corrupt memory. It matches
+all we saw; we did not trace our own case. The same cause is behind
+ISSUE-0029 of `aros-inference` and AROS issue
+[1699](https://github.com/aros-development-team/AROS/issues/1699).
 
 - **How we deal with it:** `tests/aros/run.sh` uses outline fonts only after
   the steps whose standard output is checked, and the checks fail when an
@@ -213,6 +221,9 @@ Cairo stores colours already multiplied by their alpha;
 
 # Workarounds and when they go
 
+What to contribute, with versions, priority and order:
+[upstream-contributions.md](upstream-contributions.md).
+
 By the [engineering guidelines](engineering-guidelines.md) each item is to be
 fixed at its origin, apart from this repository. Details are in the sections of
 this document.
@@ -229,7 +240,7 @@ this document.
 | `posixc.library` in a shared module | genmodule, or the C libraries | `native/libc.c`, link check | a module can use a C library safely |
 | Static tables kept after expunge | contrib recipes, libstdc++ | build options, `native/libc.c` | the recipes free them |
 | End of a process in a module, SMP | exec, or a protocol for modules | `Forbid()`, one processor only | AROS offers a safe way |
-| Standard output lost | unknown | order of the test steps | the cause is known |
+| Standard output lost | freetype2.library and posixc.library, issue 2100 | order of the test steps | that issue is fixed in the image used |
 
 The semaphore protects only this class. Other programs using the same
 libraries need the fix itself, which is why it is not the solution.

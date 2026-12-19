@@ -44,7 +44,8 @@ conformance or maintainability.
 
 One rich page compositor, the bidi one, on Cairo. The alternatives were
 instruments to reduce risk and do not stay in the product once the preferred
-path is qualified. `text.datatype` serves the superclass contract, printing
+path is qualified. Their removal is suspended until the owner has decided on the
+[comparison under equal conditions](renderer-comparison.md#equal-conditions). `text.datatype` serves the superclass contract, printing
 and contingency, and is never a rendering option for the user.
 
 ## 4. Evidence
@@ -55,3 +56,19 @@ integrity; behaviour under pressure; leaks and regressions; concurrency; and
 Linux against AROS. Host results alone qualify nothing on AROS, and a sweep of
 single characters is evidence of robustness, not proof about every Unicode
 combination.
+
+Alternatives are compared under equal conditions: same documents, fonts, view
+and method, and with the optimizations that fit each of them.
+
+## 5. Permanent rules
+
+- One definitive rich architecture.
+- A defect is fixed in the layer responsible for it, and no second mechanism
+  compensates for it. See the [contributions](upstream-contributions.md).
+- Use the legitimate features of the libraries before writing our own.
+- Optimization follows measurements.
+- The code is right on 32 and 64 bits and on either byte order.
+- Memory, concurrency and life cycle have an explicit owner, also when a module
+  outlives the program that loaded it.
+- A safety margin, such as the 128 KB stack, is not reduced because a
+  measurement on one system was lower.

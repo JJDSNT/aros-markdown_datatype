@@ -1,5 +1,11 @@
 # Architecture decision: one rich renderer
 
+> **C5 is reopened (2026-12-19).** The owner suspended the removal of the
+> alternatives until the three paths are compared under equal conditions. The
+> comparison is [done](renderer-comparison.md#equal-conditions) and recommends
+> this same architecture; the decision is the owner's and is pending. The goal
+> of one rich architecture never changed.
+
 Date: 2026-12-19. Status: accepted by the project owner. This settles the open
 decision 2 of [research 0001](research/0001-native-markdown-datatype.md#8-open-decisions)
 and closes gate C5 of [research 0002](research/0002-cairo-charset-unicode.md#7-recommendation-and-decision-gates).
@@ -52,12 +58,18 @@ port numbers are in [native-next.md](native-next.md#graphics-ports-on-hosted-aro
    document size, shows a substitute for what no font can draw, and has the
    compact spacing.
 2. Done on hosted x86-64: it is [in the class](native-class.md).
-3. Retire the original page compositor (`amdt_cairo_page_build` for whole
+3. Suspended until the owner decides on C5: retire the original page compositor (`amdt_cairo_page_build` for whole
    documents, its ink index and the `UNICODE_BREAKS` variant), in a commit of
    its own, only when every function and regression test it has is shown to be
    covered. Until then it stays, as the reference; afterwards it remains in the
    git history. `amdt_layout.c` and the literal part of `amdt_cairo.c` stay:
    the compositor uses them for code and HTML blocks.
+
+When the removal resumes: shared components stay; its coverage is shown to be
+equalled or exceeded; relevant tests are migrated, not deleted; conditional
+paths, build options and structures that only it used go; the smaller binary
+and complexity are verified; the whole qualification is repeated. The result is
+one rich compositor, not two behind a common interface.
 
 ## Open, and not presumed
 

@@ -23,11 +23,17 @@ Track A, the DataType, in this repository:
    The compositor in the class: shared fonts, own stack of a measured size,
    serialized rendering, refusal of results made without memory, contingency
    through `text.datatype`.
-3. Retirement of the original page compositor, in its own commit, after proof
-   that its functions and regression tests are covered.
+3. C5, reopened: the [comparison under equal conditions](renderer-comparison.md#equal-conditions)
+   is done; the owner decides on it.
+4. The optimizations that the decision keeps: guess of breaks, left-to-right
+   shortcut, text rows by block (a prototype exists and passes the tests).
+5. Retirement of the original page compositor, **suspended** until then, under
+   the [conditions set](architecture.md#convergence).
 
 Track B, the libraries, outside this repository, each in its own branch and
-useful to every consumer. It does not hold up track A, but blocks production:
+useful to every consumer. The complete inventory, with priorities, versions and
+order, is in [upstream-contributions.md](upstream-contributions.md). It does not
+hold up track A, but items 1 and 5 bear on production:
 
 1. FreeType: unchecked allocation and alignment in the AROS `ftsystem.c`.
 2. Stack: find which library and function uses it, then decide.
@@ -38,6 +44,18 @@ useful to every consumer. It does not hold up track A, but blocks production:
 
 A workaround of track A goes when its item in track B is qualified: see
 [the table](aros-bugs-and-limitations.md#workarounds-and-when-they-go).
+
+Pending, as set by the owner on 2026-12-19:
+
+| Item | Consequence |
+|---|---|
+| FreeType when memory runs out | blocks production |
+| Life cycle of the copy process with several processors | blocks SMP qualification |
+| Opening external links | function |
+| Run on native i386 | qualification |
+| Run on m68k and big-endian | qualification |
+| Minimal reproduction of the posixc defect | AROS infrastructure, outside the DataType |
+| Smaller stack reserve, if shown to be safe | later optimization; 128 KB until then |
 
 ## What can be advanced before AROS access
 
