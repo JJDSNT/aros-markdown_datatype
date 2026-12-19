@@ -531,6 +531,67 @@ static void long_word_and_deep_nesting(void)
     CHECK(amdt_layout_build(d,&o,&l)==AMDT_LIMIT && l==NULL);
     amdt_free(d); free(s);
 }
+/* The children of the document, each from the height where the one before it
+ * ended, are the document. Joined units cover the same text and width. */
+static void subtrees_and_joined_units(void)
+{
+    static const char text[]="# Head *one*\n\npara **bold** and WWWWWWWWWWWWWWWWWWWWWWWW e\xcc\x81\xc3\xa9\n\n"
+        "- a\n- b\n\n  c\n\n    - deep `co  de`\n\n> quote\n> more\n\n```c\nint\tx;\n\ny\n```\n\n"
+        "| h | WWWW |\n|:-:|--:|\n| a b c d e f | g |\n\n<div>\nraw\n\n---\n\n1. x\n2. [l](u)  \n   y\n";
+    amdt_document *d=parse(text);
+    uint32_t width;
+    for(width=1;width<90;width+=4) {
+        amdt_layout_options o=options(width);
+        amdt_layout *all=NULL,*joined=NULL;
+        uint32_t id,line=0,fragment=0,cell=0,y=0,any=0,i,j,k=0;
+        CHECK(amdt_layout_build(d,&o,&all)==AMDT_OK);
+        for(id=amdt_get_node(d,0)->first_child;id!=AMDT_NONE;id=amdt_get_node(d,id)->next_sibling) {
+            amdt_layout *part=NULL;
+            o.origin_y=any?y+o.block_gap:0;
+            CHECK(amdt_layout_build_subtree(d,id,&o,&part)==AMDT_OK);
+            for(i=0;i<amdt_layout_line_count(part);i++,line++) {
+                amdt_line a=*amdt_layout_line(part,i);
+                a.first_fragment+=fragment;
+                CHECK(line<amdt_layout_line_count(all) && !memcmp(&a,amdt_layout_line(all,line),sizeof(a)));
+            }
+            for(i=0;i<amdt_layout_fragment_count(part);i++) {
+                amdt_fragment f=*amdt_layout_fragment(part,i);
+                if(f.cell!=AMDT_NONE) f.cell+=cell;
+                CHECK(!memcmp(&f,amdt_layout_fragment(all,fragment+i),sizeof(f)));
+            }
+            for(i=0;i<amdt_layout_cell_count(part);i++)
+                CHECK(!memcmp(amdt_layout_cell(part,i),amdt_layout_cell(all,cell+i),sizeof(amdt_cell_box)));
+            fragment+=amdt_layout_fragment_count(part); cell+=amdt_layout_cell_count(part);
+            if(amdt_layout_line_count(part)) { y=amdt_layout_height(part); any=1; }
+            amdt_layout_free(part);
+        }
+        CHECK(line==amdt_layout_line_count(all) && fragment==amdt_layout_fragment_count(all) &&
+              cell==amdt_layout_cell_count(all) && y==amdt_layout_height(all));
+        o.origin_y=0; o.merge=1;
+        CHECK(amdt_layout_build(d,&o,&joined)==AMDT_OK);
+        CHECK(amdt_layout_line_count(joined)==line && amdt_layout_height(joined)==y &&
+              amdt_layout_width(joined)==amdt_layout_width(all) && amdt_layout_fragment_count(joined)<=fragment);
+        for(i=0;i<line;i++) {
+            const amdt_line *a=amdt_layout_line(all,i),*b=amdt_layout_line(joined,i);
+            CHECK(a->y==b->y && a->width==b->width && a->block==b->block && a->flags==b->flags);
+            for(j=0;j<b->fragment_count;j++) {
+                const amdt_fragment *f=amdt_layout_fragment(joined,b->first_fragment+j);
+                uint32_t length=0,advance=0;
+                do {
+                    const amdt_fragment *g=amdt_layout_fragment(all,k++);
+                    CHECK(g && g->node==f->node && g->offset==f->offset+length && g->x==f->x+advance &&
+                          g->cell==f->cell && g->flags==f->flags && !memcmp(&g->style,&f->style,sizeof(f->style)));
+                    length+=g->length; advance+=g->advance;
+                } while(length<f->length);
+                CHECK(length==f->length && advance==f->advance);
+            }
+        }
+        CHECK(k==fragment);
+        amdt_layout_free(all); amdt_layout_free(joined);
+    }
+    amdt_free(d);
+}
+
 static void code_header_geometry(void)
 {
     amdt_document *d=parse("~~~c\na\n~~~\n\n```\n```");
@@ -559,7 +620,8 @@ int main(void)
 {
     unsigned count=0;
     RUN(words_and_reflow); RUN(styles_and_word_boundaries); RUN(utf8_clusters_and_tiny_window);
-    RUN(breaks_and_literals); RUN(code_tabs_and_horizontal_overflow); RUN(inline_code_tabs); RUN(code_header_geometry); RUN(list_quote_rule); RUN(table_columns_align); RUN(table_wrap_overflow_empty); RUN(table_limits);
+    RUN(breaks_and_literals); RUN(code_tabs_and_horizontal_overflow); RUN(inline_code_tabs); RUN(subtrees_and_joined_units);
+    RUN(code_header_geometry); RUN(list_quote_rule); RUN(table_columns_align); RUN(table_wrap_overflow_empty); RUN(table_limits);
     RUN(empty_document); RUN(invalid_provider_and_zero_width);
     RUN(limits_cancel_and_existing_layout); RUN(allocation_failures); RUN(soft_break_provider); RUN(table_allocation_and_cancel); RUN(table_stress); RUN(stress_reflow); RUN(long_word_and_deep_nesting);
     printf("%u layout groups passed\n",count);

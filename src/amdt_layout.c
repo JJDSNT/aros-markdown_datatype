@@ -230,8 +230,18 @@ static int emit(builder *b, amdt_fragment f)
     amdt_layout *l = b->layout;
     void *p = l->fragments;
     uint32_t right;
-    if (!poll(b) || !add_coord(b, b->right, f.advance, &right) ||
-        !reserve(b, &p, &l->fragment_cap, l->fragment_count+1,
+    if (!poll(b) || !add_coord(b, b->right, f.advance, &right)) return 0;
+    /* The fragment before has the same node, and so the same style and cell. */
+    if (b->opt.merge && l->fragment_count > b->line.first_fragment) {
+        amdt_fragment *o = &l->fragments[l->fragment_count-1];
+        if (o->node == f.node && o->offset + o->length == f.offset && !o->flags && !f.flags &&
+            o->ascent == f.ascent && o->descent == f.descent) {
+            o->length += f.length; o->advance += f.advance;
+            b->right = right;
+            return 1;
+        }
+    }
+    if (!reserve(b, &p, &l->fragment_cap, l->fragment_count+1,
                  b->opt.max_fragments, sizeof(f))) return 0;
     l->fragments = p;
     f.x = b->right;
@@ -461,7 +471,9 @@ static int cell_layout(builder *b,uint32_t id,uint32_t width,context ctx,
     amdt_allocator a=b->layout->alloc;
     *out=NULL;
     memset(&c,0,sizeof(c));
-    c.doc=b->doc; c.opt=b->opt; c.opt.width=width; c.opt.block_gap=0;
+    c.doc=b->doc; c.opt=b->opt; c.opt.width=width; c.opt.block_gap=0; c.opt.origin_y=0;
+    /* the widest unit is the least width of a column */
+    if (width==b->opt.max_extent) c.opt.merge=0;
     c.layout=a.allocate(a.context,sizeof(*c.layout));
     if (!c.layout) return fail(b,AMDT_OUT_OF_MEMORY);
     memset(c.layout,0,sizeof(*c.layout)); c.layout->alloc=a; c.layout->doc=b->doc;
@@ -763,7 +775,7 @@ static amdt_status layout_root(const amdt_document *doc,uint32_t root,const amdt
     b.layout = a.allocate(a.context, sizeof(*b.layout));
     if (!b.layout) return AMDT_OUT_OF_MEMORY;
     memset(b.layout, 0, sizeof(*b.layout));
-    b.layout->alloc = a; b.layout->doc=doc;
+    b.layout->alloc = a; b.layout->doc=doc; b.layout->height=o->origin_y;
     if (!walk(&b, root, ctx, root, 0) || !end_block(&b)) {
         amdt_layout_free(b.layout);
     } else {
@@ -788,3 +800,7 @@ amdt_status amdt_layout_build_literal(const amdt_document *doc,uint32_t block,
     if(!n || (n->kind!=AMDT_CODE_BLOCK && n->kind!=AMDT_HTML_BLOCK)) return AMDT_INVALID_ARGUMENT;
     return layout_root(doc,block,options,out);
 }
+
+amdt_status amdt_layout_build_subtree(const amdt_document *doc,uint32_t root,
+                                      const amdt_layout_options *options,amdt_layout **out)
+{ return layout_root(doc,root,options,out); }

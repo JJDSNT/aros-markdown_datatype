@@ -274,7 +274,7 @@ amdt_status amdt_textrows_build(const amdt_document *doc, const amdt_textrows_op
     amdt_layout_options lo;
     amdt_layout *layout = NULL;
     builder b;
-    uint32_t i, n;
+    uint32_t i, n, id, previous = AMDT_NONE;
     if (!out) return AMDT_INVALID_ARGUMENT;
     memset(out, 0, sizeof(*out));
     if (!doc || !options || !options->advance || !options->advance['0'] ||
@@ -288,26 +288,31 @@ amdt_status amdt_textrows_build(const amdt_document *doc, const amdt_textrows_op
     lo.width = opt.width; lo.indent = b.indent; lo.block_gap = 0;
     lo.table_padding = b.digit;
     lo.min_ascent = opt.baseline; lo.min_descent = opt.height - opt.baseline;
+    lo.merge = 1;
     lo.measure = measure; lo.measure_context = &opt;
     lo.cancel = opt.cancel; lo.cancel_context = opt.cancel_context;
-    b.error = amdt_layout_build(doc, &lo, &layout);
-    if (b.error != AMDT_OK) return b.error;
-
-    n = amdt_layout_line_count(layout);
-    for (i = 0; i < n; ++i) {
-        const amdt_line *line = amdt_layout_line(layout, i);
-        if (opt.cancel && !(i & 255) && opt.cancel(opt.cancel_context)) { b.error = AMDT_CANCELLED; break; }
-        if (i) {
-            uint32_t previous = amdt_layout_line(layout, i - 1)->block;
-            if (needs_gap(&b, previous, line->block)) {
-                if (!end_row(&b)) break;
-            } else if (row_group(&b, previous) == AMDT_TABLE_HEAD && row_group(&b, line->block) == AMDT_TABLE_BODY) {
-                if (!put_rule(&b, line->x, line->width) || !end_row(&b)) break;
+    /* One child of the document at a time: the layout of the whole is many
+     * times larger than the rows that remain. */
+    for (id = amdt_get_node(doc, 0)->first_child; id != AMDT_NONE && b.error == AMDT_OK;
+         id = amdt_get_node(doc, id)->next_sibling) {
+        b.error = amdt_layout_build_subtree(doc, id, &lo, &layout);
+        if (b.error != AMDT_OK) break;
+        n = amdt_layout_line_count(layout);
+        for (i = 0; i < n; ++i) {
+            const amdt_line *line = amdt_layout_line(layout, i);
+            if (opt.cancel && !(i & 255) && opt.cancel(opt.cancel_context)) { b.error = AMDT_CANCELLED; break; }
+            if (previous != AMDT_NONE) {
+                if (needs_gap(&b, previous, line->block)) {
+                    if (!end_row(&b)) break;
+                } else if (row_group(&b, previous) == AMDT_TABLE_HEAD && row_group(&b, line->block) == AMDT_TABLE_BODY) {
+                    if (!put_rule(&b, line->x, line->width) || !end_row(&b)) break;
+                }
             }
+            if (!put_line(&b, layout, line) || !end_row(&b)) break;
+            previous = line->block;
         }
-        if (!put_line(&b, layout, line) || !end_row(&b)) break;
+        amdt_layout_free(layout); layout = NULL;
     }
-    amdt_layout_free(layout);
     if (b.error != AMDT_OK) { amdt_textrows_free(&b.out); return b.error; }
     *out = b.out;
     return AMDT_OK;

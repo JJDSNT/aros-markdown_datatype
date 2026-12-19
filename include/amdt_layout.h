@@ -53,6 +53,8 @@ typedef struct {
     uint32_t table_padding, max_table_columns, max_table_cells;
     uint32_t code_header_height, code_action_width; /* both zero = no header, otherwise layout units */
     uint32_t tab_columns; /* 1..64 measured spaces, default 4 */
+    uint32_t origin_y;    /* height at which the first line goes */
+    int merge;            /* join neighbouring units of a line in one fragment */
     amdt_measure_fn measure;
     void *measure_context;
     amdt_break_fn breaks;
@@ -100,6 +102,9 @@ amdt_status amdt_layout_build(const amdt_document *document,
 /* Build exactly one code/HTML block in the original document, with local
  * origin and original semantic node IDs. No synthetic document or reparse. */
 amdt_status amdt_layout_build_literal(const amdt_document *document,uint32_t block,
+                                      const amdt_layout_options *options,amdt_layout **out);
+/* One subtree, as the document build would lay it out at origin_y. */
+amdt_status amdt_layout_build_subtree(const amdt_document *document,uint32_t root,
                                       const amdt_layout_options *options,amdt_layout **out);
 void amdt_layout_free(amdt_layout *layout);
 const amdt_document *amdt_layout_document(const amdt_layout *layout);
