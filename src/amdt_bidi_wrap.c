@@ -377,19 +377,28 @@ static int same_look(const amdt_display_run *a,const amdt_display_run *b)
     return a->style.flags==b->style.flags && a->style.heading_level==b->style.heading_level &&
            a->link==b->link && a->image==b->image;
 }
-static int next_item(builder *b,cursor *c)
+/* The next display run goes on with the item. One run at a time: looking for
+ * the end of the item would go through the whole paragraph at every line. */
+static int same_item_goes_on(const builder *b,cursor *c)
 {
     const amdt_display *d=b->w->display;
     const amdt_display_run *r=amdt_display_get_run(d,c->run),*next;
+    uint32_t i=c->run+1u;
+    if(!c->font) return 0; /* no item yet */
+    while((next=amdt_display_get_run(d,i)) && !next->length) i++;
+    if(!next || next->offset!=c->item_end || !same_look(r,next)) return 0;
+    c->run=i; c->item_end=next->offset+next->length; return 1;
+}
+static int next_item(builder *b,cursor *c)
+{
+    const amdt_display *d=b->w->display;
+    const amdt_display_run *r=amdt_display_get_run(d,c->run);
     const void *cookie;
     const uint16_t *advances;
     uint32_t ascent,descent;
     while(r && r->offset+r->length<=c->pos) r=amdt_display_get_run(d,++c->run);
     if(!r || r->offset>c->pos) return 0;
     c->item_end=r->offset+r->length;
-    while((next=amdt_display_get_run(d,c->run+1u)) && (!next->length || (next->offset==c->item_end && same_look(r,next)))) {
-        c->item_end=next->offset+next->length; c->run++;
-    }
     c->font=b->fonts->select(b->fonts->context,r->style,0,&cookie);
     advances=amdt_hb_font_advances(c->font);
     if(!advances || !advances[' '] || amdt_hb_font_metrics(c->font,&ascent,&descent)!=AMDT_OK) return 0;
@@ -404,6 +413,7 @@ static int extend(builder *b,cursor *c,uint32_t to)
     const unsigned char *s=(const unsigned char *)b->text.data;
     int moved=0;
     while(c->pos<to) {
+        if(c->pos==c->item_end) (void)same_item_goes_on(b,c);
         if(c->pos==c->item_end || s[c->pos]==' ') {
             if(moved && !measure_open(b,c)) return 0;
             moved=0; c->closed+=c->open; c->line.glyphs+=c->open_glyphs;
