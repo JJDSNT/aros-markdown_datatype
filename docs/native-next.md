@@ -156,7 +156,7 @@ The last column points to the [work list](#functional-work).
 | Scrolling, both directions; wheel; cursor, page, Home, End (R2) | Q | Q | Q | Q | `rich.sh`, `run.sh`; keys and wheel seen | the keys are those of MultiView, and have no automatic test | |
 | New layout when the window changes (R2) | Q | Q | Q | Q | `rich.sh`, `run.sh` | | |
 | Search (R5) | - | B | B | B | seen: the three commands of the menu do nothing | [D6](upstream-contributions.md#d-datatypes-and-intuition-aros-core): `text.datatype` announces it, so our class does too | U7 |
-| Greek, Cyrillic, Hebrew, Arabic (R5) | Q | x | **P** | **P** | pictures with DejaVu; seen | **with the fonts of the AROS image every letter is a mark:** only Vera is there, and it has Latin only. With DejaVu in `FONTS:TrueType` they are right; `cairo` marks right-to-left scripts by design | **U8** |
+| Greek, Cyrillic, Hebrew, Arabic (R5) | Q | x | **P** | **P** | pictures with DejaVu; seen | **with the fonts of the AROS image every letter is a mark:** the class looks only for DejaVu, which is not there, and Vera, which has Latin only. Open Sans (Greek, Cyrillic) and Bellefair (Hebrew) are in the image and are not used; nothing there has Arabic. With DejaVu in `FONTS:TrueType` they are right; `cairo` marks right-to-left scripts by design | **U8** |
 | CJK, Devanagari, emoji (R5) | Q | x | P | P | seen: marks, also with DejaVu | the engine takes substitute fonts; the class gives it none. Colour emoji: not done | U8, U9 |
 | Characters without a glyph (R5) | Q | q | Q | Q | seen: grey marks, one for each | the number is not told | U4 |
 | Choice of font, size, colours | P | P | - | - | `run.sh` (font of the text) | MultiView can set the font of the text profile; the rich view has fixed sizes and colours | U10 |
@@ -193,7 +193,7 @@ research 0001 asked of it for a reader of documents.
 |---|---|---|---|---|
 | U1 | Whole document copied and saved as IFF with the `UTF8` chunk, like a selection, in the three profiles | S | | Copy with nothing selected gives back every character of `functional.md`, in the three profiles; `CHRS` as today; refused memory copies nothing and breaks nothing |
 | U2 | Own lists of methods and triggers, and `DTM_TRIGGER`: back, next and previous link, open link; visible focus; forward if a client has a way to ask | M | | In MultiView, Tab shows the next link, also when it must scroll; Return opens it; Backspace returns to the exact earlier position, and still scrolls up when there is nowhere to return to |
-| U8 | Fonts that cover what the profile promises: DejaVu delivered with the package, or the fonts present used as substitutes | S | decision 1 | After a normal installation Greek, Cyrillic, Hebrew and Arabic are readable in `bidi`; the licence goes with the fonts |
+| U8 | Fonts that cover what the profile promises: the fonts present used as substitutes, and DejaVu delivered with the package for what none has | S | decision 1 | After a normal installation Greek, Cyrillic, Hebrew and Arabic are readable in `bidi`; the licence goes with the fonts |
 | U3 | External links through `openurl.library` | M | U2 for the keyboard | Only after a click or Return; `http`, `https`, `mailto`; no shell; address checked; without the library the user is told and nothing else changes |
 | U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | Each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
 | U5 | Relative links to documents and parts of them, with the way back between documents | L | U2, decision 2 | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
@@ -218,8 +218,9 @@ itself, editing.
 
 **Decisions open**
 
-1. U8: deliver DejaVu with the package (about 3 MB, free licence), or only use
-   what is installed. Proposed: deliver it, as nothing in the image covers these scripts.
+1. U8: only use what is installed, which gives Greek, Cyrillic and Hebrew but no
+   Arabic, or also deliver DejaVu (about 3 MB, free licence). Proposed: both, so that
+   `bidi` shows Arabic after a normal installation.
 2. U5: the class changes its own document, as AmigaGuide does, or asks the
    client to open another. Proposed: the class, because MultiView has no way to be asked.
 3. U6: pictures are part of the first release, or of the second. Proposed: the
