@@ -11,16 +11,29 @@ MODULE ?= markdown
 DESCRIPTOR ?= native/Markdown.dtd
 MODULE_DEFS ?=
 OUT = $(BUILD)/native/$(MODULE)
+# The graphics libraries of native/ports/build.sh, and the renderer's objects.
+PORTS ?= $(CURDIR)/build/ports/aros
+RENDER ?= build/render-aros
+PORTS_CONFIG = PKG_CONFIG_LIBDIR=$(PORTS)/lib/pkgconfig pkg-config
+PORTS_CFLAGS := $(shell $(PORTS_CONFIG) --cflags cairo freetype2 harfbuzz)
+# What native/libc.c replaces must not be linked; it says why.
+NOT_IN_A_CLASS = posixc stdcio stdc++ png z
+PORTS_LIBS := $(filter-out $(NOT_IN_A_CLASS:%=-l%), \
+	$(shell $(PORTS_CONFIG) --static --libs harfbuzz cairo freetype2)) -lstdc
 CC = $(PREFIX)gcc
 NATIVE_CFLAGS = -std=gnu11 -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-pointer-sign -Iinclude -Inative -I$(OUT) $(MODULE_DEFS)
 CORE = $(BUILD)/libamdt.a
+VIEW = $(RENDER)/libamdt-view.a
 
-.PHONY: all core
+.PHONY: all core renderer
 all: $(OUT)/$(MODULE).datatype $(OUT)/.descriptor
 
 core:
 	$(MAKE) BUILD=$(BUILD) CC="$(CC)" AR="$(PREFIX)ar" $(CORE)
 $(CORE): core
+renderer:
+	$(MAKE) BUILD=$(RENDER) CC="$(CC)" AR="$(PREFIX)ar" HB_CFLAGS="$(PORTS_CFLAGS)" HB_LIBS= CAIRO_CFLAGS="$(PORTS_CFLAGS)" CAIRO_LIBS= $(VIEW)
+$(VIEW): renderer
 
 $(OUT)/.generated: native/markdown.conf $(GENMODULE)
 	mkdir -p $(OUT)
@@ -31,14 +44,17 @@ $(OUT)/.generated: native/markdown.conf $(GENMODULE)
 $(OUT)/start.o $(OUT)/end.o: $(OUT)/%.o: $(OUT)/.generated native/markdown_intern.h
 	$(CC) $(NATIVE_CFLAGS) -Wno-unused -include $(MODULE)_libdefs.h -c $(OUT)/$(MODULE)_$*.c -o $@
 
-$(OUT)/markdownclass.o: native/markdownclass.c native/markdown_intern.h include/amdt_textrows.h $(OUT)/.generated
-	$(CC) $(NATIVE_CFLAGS) -Werror -c $< -o $@
+$(OUT)/markdownclass.o $(OUT)/view.o $(OUT)/clip.o $(OUT)/libc.o: $(OUT)/%.o: native/%.c $(wildcard native/*.h include/*.h) $(OUT)/.generated
+	$(CC) $(NATIVE_CFLAGS) $(PORTS_CFLAGS) -Werror -c $< -o $@
 
 $(OUT)/memory.o: native/memory.c native/memory_faults.h | $(OUT)/.generated
 	$(CC) $(NATIVE_CFLAGS) -fno-builtin -Werror -c $< -o $@
 
-$(OUT)/$(MODULE).datatype: $(OUT)/start.o $(OUT)/markdownclass.o $(OUT)/memory.o $(CORE) $(OUT)/end.o
-	$(CC) -nostartfiles -static $(OUT)/start.o $(OUT)/markdownclass.o $(OUT)/memory.o $(CORE) $(OUT)/end.o -Wl,-Map,$@.map -o $@
+OBJECTS = $(OUT)/start.o $(OUT)/markdownclass.o $(OUT)/view.o $(OUT)/clip.o $(OUT)/libc.o $(OUT)/memory.o
+$(OUT)/$(MODULE).datatype: $(OBJECTS) $(VIEW) $(CORE) $(OUT)/end.o
+	$(CC) -nostartfiles -static $(OBJECTS) $(VIEW) $(CORE) $(PORTS_LIBS) $(OUT)/end.o -Wl,-Map,$@.map -o $@.debug
+	@! grep -E 'lib(posixc|stdcio|stdc\+\+|png|z)\.a\(' $@.map || { echo "$@: see native/libc.c" >&2; rm $@.debug; exit 1; }
+	$(PREFIX)strip --strip-unneeded -o $@ $@.debug
 
 $(OUT)/.descriptor: $(DESCRIPTOR) $(CREATEDTDESC)
 	mkdir -p $(OUT)

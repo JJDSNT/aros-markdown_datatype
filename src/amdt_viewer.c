@@ -560,4 +560,33 @@ amdt_status amdt_viewer_bidi_select_all(amdt_viewer *v)
     if(s!=AMDT_OK) return s;
     return amdt_viewer_selection_set(v,&range);
 }
+static int word_byte(char c)
+{
+    unsigned char u=(unsigned char)c;
+    return u>=0x80 || u=='_' || (u>='0' && u<='9') || ((u|32u)>='a' && (u|32u)<='z');
+}
+amdt_status amdt_viewer_bidi_select_word(amdt_viewer *v,int32_t x,int32_t y)
+{
+    const location *p;
+    amdt_bidi_page_position at;
+    amdt_caret caret;
+    amdt_selection range;
+    amdt_view text;
+    uint32_t start,end;
+    amdt_status s;
+    if(!v || !v->bidi) return AMDT_INVALID_ARGUMENT;
+    s=amdt_viewer_selection_set(v,NULL);
+    if(s!=AMDT_OK || !inside(v,x,y)) return s;
+    p=current_const(v);
+    s=amdt_cairo_bidi_page_caret_at(v->bidi,x,y,p->x,p->y,&at);
+    if(s==AMDT_OK) s=amdt_cairo_bidi_page_semantic(v->bidi,at,&caret);
+    if(s!=AMDT_OK) return s==AMDT_INVALID_ARGUMENT?AMDT_OK:s; /* no text there */
+    text=amdt_string(v->doc,amdt_get_node(v->doc,caret.node)->text);
+    start=end=caret.offset;
+    while(start && word_byte(text.data[start-1])) --start;
+    while(end<text.length && word_byte(text.data[end])) ++end;
+    if(start==end) return AMDT_OK;
+    s=amdt_selection_init(v->doc,(amdt_caret){caret.node,start},(amdt_caret){caret.node,end},&range);
+    return s==AMDT_OK?amdt_viewer_selection_set(v,&range):s;
+}
 #endif

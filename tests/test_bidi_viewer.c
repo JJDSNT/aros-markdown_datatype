@@ -99,6 +99,23 @@ static void gestures_and_actions(void)
     }
     amdt_viewer_free(other); amdt_viewer_free(v); amdt_free(d);
 }
+static void word_selection(void)
+{
+    amdt_document *d=parse("Um documento [projeto destino](#x), caf\xc3\xa9. שלום\n");
+    amdt_viewer *v=viewer(d,400,110,NULL);
+    const char *words[]={"documento","projeto","caf\xc3\xa9","שלום"};
+    const amdt_bidi_page_box *b=amdt_cairo_bidi_page_box(amdt_viewer_bidi_page(v),0);
+    int32_t x,y=(int32_t)(b->y+b->height/2); unsigned i,seen=0; char buf[64]; size_t n;
+    for(x=0;x<400;x++) {
+        OK(amdt_viewer_bidi_select_word(v,x,y));
+        if(!amdt_viewer_selection(v)) continue;
+        OK(amdt_viewer_copy_selection(v,buf,sizeof(buf),&n));
+        CHECK(!strpbrk(buf," ,."));
+        for(i=0;i<4;i++) if(!strcmp(buf,words[i])) seen|=1u<<i;
+    }
+    CHECK(seen==15); OK(amdt_viewer_bidi_select_word(v,-1,y)); CHECK(!amdt_viewer_selection(v));
+    amdt_viewer_free(v); amdt_free(d);
+}
 static amdt_bidi_page_position find(const amdt_cairo_bidi_page *p,uint32_t scope,uint32_t offset,amdt_display_affinity affinity)
 {
     const amdt_bidi_page_box *b=amdt_cairo_bidi_page_box(p,scope);
@@ -436,7 +453,7 @@ static void unicode_literal_keyboard(void)
 int main(int argc,char **argv)
 {
     unsigned groups=0; CHECK(argc==3); png_path=argv[2]; OK(host_fonts_load(argv[1],&fonts));
-    RUN(gestures_and_actions); RUN(drag_reflow_and_render); RUN(history_and_atomic_resize);
+    RUN(gestures_and_actions); RUN(word_selection); RUN(drag_reflow_and_render); RUN(history_and_atomic_resize);
     RUN(visual_keyboard_select_all); RUN(coexistence);
     RUN(vertical_geometry_oracle); RUN(vertical_preferred_x); RUN(drag_scroll_ticks); RUN(unicode_literal_keyboard);
     host_fonts_free(&fonts); printf("%u bidi viewer groups passed\n",groups); return 0;

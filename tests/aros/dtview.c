@@ -4,11 +4,19 @@
  *   dtview print FILE NAME   print, also while the object is resized
  *   dtview clip FILE         open FILE's text from the clipboard
  *   dtview faults FILE       fail each allocation of the class in turn
+ *   dtview rich FILE STEPS   the view: pictures, mouse steps of host_view, reflow
+ *   dtview several FILE...   objects in windows of their own, resized together
+ *   dtview richfaults FILE   refuse memory to the view: right picture or text
+ *   dtview cost FILE         time of layout and scrolling, memory of an object
+ *   dtview expunge NAME      a class loaded by an earlier program leaves; is the C
+ *                            library of this program still whole?
+ *   dtview flush FILE        the unused class leaves with all its memory
  *   dtview stress FILE N     open and dispose N times while layout runs
  *   dtview shot NAME         ask the host for a screenshot
  *   dtview window TEXT       wait for a window whose title contains TEXT
  * Results go to SYS:out/. */
 #include <stdio.h>
+#include <sys/time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <proto/exec.h>
@@ -32,10 +40,12 @@
 #include <datatypes/datatypesclass.h>
 #include <datatypes/textclass.h>
 #include <libraries/iffparse.h>
+#include <cybergraphx/cybergraphics.h>
+#include <proto/cybergraphics.h>
 
 #include "memory_faults.h"
 
-struct Library *DataTypesBase;
+struct Library *DataTypesBase, *CyberGfxBase;
 
 static struct DTSpecialInfo *info(Object *o)
 { return (struct DTSpecialInfo *)((struct Gadget *)o)->SpecialInfo; }
@@ -618,6 +628,343 @@ static int faults(const char *file)
     return 0;
 }
 
+/* ---- the rich view ---- */
+
+#define VIEW_UNIT 18 /* VIEW_VERT_UNIT: tells the view from text */
+
+static int is_rich(Object *o) { return info(o)->si_VertUnit == VIEW_UNIT; }
+
+static ULONG window_pixels(struct Window *w, Object *o)
+{
+    struct IBox *d = (struct IBox *)get(o, DTA_Domain);
+    ULONG *p = AllocVec(d->Width * d->Height * 4, MEMF_ANY), sum = 5381;
+    int i;
+    if (!p) return 0;
+    ReadPixelArray(p, 0, 0, d->Width * 4, w->RPort, d->Left, d->Top, d->Width, d->Height, RECTFMT_ARGB32);
+    for (i = 0; i < d->Width * d->Height; ++i) sum = (sum ^ p[i]) * 16777619u;
+    FreeVec(p);
+    return sum;
+}
+
+static void rich_state(FILE *log, struct Window *w, Object *o, const char *part)
+{
+    struct IBox *d = (struct IBox *)get(o, DTA_Domain);
+    char name[64];
+    fprintf(log, "%s rich=%d x=%d y=%d width=%d height=%d top=%ld total=%ld visible=%ld\n", part, is_rich(o),
+            w->LeftEdge + d->Left, w->TopEdge + d->Top, d->Width, d->Height, (long)get(o, DTA_TopVert),
+            (long)get(o, DTA_TotalVert), (long)get(o, DTA_VisibleVert));
+    fflush(log);
+    snprintf(name, sizeof(name), "rich-%s", part);
+    shot(name);
+}
+
+static int rich(const char *file, const char *steps)
+{
+    struct Window *w = window();
+    FILE *log = fopen("SYS:out/rich.log", "w"), *list = fopen(steps, "r"), *mlog = fopen("SYS:out/rich-mouse.log", "w");
+    char line[512], input[512], name[32];
+    int top, x1, y1, x2, y2, hold, full;
+    ULONG before;
+    Object *o;
+    if (!w || !log || !list || !mlog || !(o = show(w, file)) || !settle(w, o)) return 20;
+    full = w->Width;
+    ActivateWindow(w);
+    rich_state(log, w, o, "open");
+    SetDTAttrs(o, w, NULL, DTA_TopVert, 7, TAG_DONE);
+    settle(w, o); rich_state(log, w, o, "scrolled");
+    /* Another window over it and gone: the damage is drawn again. */
+    before = window_pixels(w, o);
+    {
+        struct Window *over = OpenWindowTags(NULL, WA_Left, 60, WA_Top, 80, WA_Width, 200, WA_Height, 150, TAG_DONE);
+        struct IntuiMessage *m;
+        int i;
+        Delay(10);
+        if (over) CloseWindow(over);
+        for (i = 0; i < 25; ++i) {
+            while ((m = (struct IntuiMessage *)GetMsg(w->UserPort))) {
+                if (m->Class == IDCMP_REFRESHWINDOW) { BeginRefresh(w); EndRefresh(w, TRUE); RefreshDTObjects(o, w, NULL, TAG_DONE); }
+                ReplyMsg((struct Message *)m);
+            }
+            Delay(1);
+        }
+        fprintf(log, "damage repaired=%d\n", window_pixels(w, o) == before);
+    }
+    ActivateWindow(w);
+
+    while (fgets(line, sizeof(line), list)) {
+        struct dtGeneral clear;
+        if (sscanf(line, "%31s %d %d %d %d %d %d", name, &top, &x1, &y1, &x2, &y2, &hold) != 7) continue;
+        Delay(60); /* not a double click with the last step */
+        clear.MethodID = DTM_CLEARSELECTED; clear.dtg_GInfo = NULL;
+        DoDTMethodA(o, w, NULL, (Msg)&clear);
+        SetDTAttrs(o, w, NULL, DTA_TopVert, top, TAG_DONE);
+        settle(w, o);
+        {
+            struct IBox *d = (struct IBox *)get(o, DTA_Domain);
+            int dx = w->LeftEdge + d->Left, dy = w->TopEdge + d->Top;
+            if (!strcmp(name, "word"))
+                snprintf(input, sizeof(input), "mousemove %d %d " "sleep 0.06 mousedown 1 sleep 0.06 mouseup 1 sleep 0.06 "
+                         "mousedown 1 sleep 0.06 mouseup 1 sleep 0.06 ", dx + x1, dy + y1);
+            else if (x1 == x2 && y1 == y2)
+                snprintf(input, sizeof(input), "mousemove %d %d sleep 0.06 mousedown 1 sleep 0.06 mouseup 1 sleep 0.06 ", dx + x1, dy + y1);
+            else
+                snprintf(input, sizeof(input), "mousemove %d %d sleep 0.06 mousedown 1 sleep 0.06 mousemove %d %d sleep 0.06 "
+                         "mousemove %d %d sleep %d.1 mouseup 1 sleep 0.06 ", dx + x1, dy + y1,
+                         dx + (x1 + x2) / 2, dy + (y1 + y2) / 2, dx + x2, dy + y2, hold);
+        }
+        mouse_result(mlog, w, o, name, input);
+        fprintf(mlog, "%s-top\t%ld\t\n", name, (long)get(o, DTA_TopVert));
+        fflush(mlog);
+        if (!strcmp(name, "drag")) {
+            BPTR fh = Open("SYS:out/rich.sel", MODE_NEWFILE);
+            struct dtWrite msg;
+            msg.MethodID = DTM_WRITE; msg.dtw_GInfo = NULL; msg.dtw_FileHandle = fh; msg.dtw_Mode = DTWM_RAW; msg.dtw_AttrList = NULL;
+            DoDTMethodA(o, w, NULL, (Msg)&msg);
+            Close(fh);
+            rich_state(log, w, o, "drag");
+        }
+    }
+    {
+        struct dtGeneral clear;
+        clear.MethodID = DTM_CLEARSELECTED; clear.dtg_GInfo = NULL;
+        DoDTMethodA(o, w, NULL, (Msg)&clear);
+    }
+    SetDTAttrs(o, w, NULL, DTA_TopVert, 0, TAG_DONE);
+    resize(w, full - 100); Delay(2); messages(w, o);
+    resize(w, full - 200); resized(w, o, full - 200); rich_state(log, w, o, "narrow");
+    SetDTAttrs(o, w, NULL, DTA_TopVert, get(o, DTA_TotalVert) - get(o, DTA_VisibleVert), TAG_DONE);
+    settle(w, o); rich_state(log, w, o, "end");
+    resize(w, full); resized(w, o, full); rich_state(log, w, o, "again");
+    {   /* without a selection: the source, and the whole document as text */
+        BPTR fh = Open("SYS:out/rich.raw", MODE_NEWFILE);
+        struct dtWrite msg;
+        struct dtGeneral copy;
+        static char text[8192];
+        LONG n;
+        msg.MethodID = DTM_WRITE; msg.dtw_GInfo = NULL; msg.dtw_FileHandle = fh; msg.dtw_Mode = DTWM_RAW; msg.dtw_AttrList = NULL;
+        DoDTMethodA(o, w, NULL, (Msg)&msg);
+        Close(fh);
+        clip_put("none", 4);
+        copy.MethodID = DTM_COPY; copy.dtg_GInfo = NULL;
+        DoDTMethodA(o, w, NULL, (Msg)&copy);
+        Delay(25);
+        n = clip_get(text, sizeof(text));
+        fprintf(log, "document copied=%ld rich=%d\n", (long)n, is_rich(o));
+    }
+    fputs("complete\n", log);
+    fclose(log); fclose(mlog); fclose(list);
+    RemoveDTObject(w, o); DisposeDTObject(o); CloseWindow(w);
+    return 0;
+}
+
+#define SEVERAL 4
+static int several(int n, char **files)
+{
+    static const WORD width[] = { 320, 500, 260, 560 };
+    struct Window *w[SEVERAL];
+    Object *o[SEVERAL];
+    ULONG alone[SEVERAL];
+    FILE *log = fopen("SYS:out/several.log", "w");
+    int i, round, good = 0, all = 0;
+    if (!log) return 20;
+    for (i = 0; i < SEVERAL; ++i) {
+        if (!(w[i] = window()) || !(o[i] = show(w[i], files[i % n]))) return 20;
+        MoveWindow(w[i], i * 15, i * 12);
+        resized(w[i], o[i], w[i]->Width);
+    }
+    for (i = 0; i < SEVERAL; ++i) { /* the picture of each, with nothing else running */
+        WindowToFront(w[i]); Delay(5);
+        resize(w[i], width[i]); resized(w[i], o[i], width[i]);
+        RefreshDTObjects(o[i], w[i], NULL, TAG_DONE);
+        alone[i] = window_pixels(w[i], o[i]);
+    }
+    for (round = 0; round < 10; ++round) {
+        for (i = 0; i < SEVERAL; ++i) resize(w[i], width[i] + 40 + round);
+        Delay(round % 3);
+        for (i = 0; i < SEVERAL; ++i) messages(w[i], o[i]);
+        for (i = 0; i < SEVERAL; ++i) resize(w[i], width[i]);
+        for (i = 0; i < SEVERAL; ++i) resized(w[i], o[i], width[i]);
+        for (i = 0; i < SEVERAL; ++i) {
+            WindowToFront(w[i]); Delay(5); messages(w[i], o[i]);
+            RefreshDTObjects(o[i], w[i], NULL, TAG_DONE);
+            ++all;
+            if (is_rich(o[i]) && window_pixels(w[i], o[i]) == alone[i]) ++good;
+        }
+    }
+    for (i = 0; i < SEVERAL; ++i) { RemoveDTObject(w[i], o[i]); DisposeDTObject(o[i]); CloseWindow(w[i]); }
+    fprintf(log, "several pictures=%d equal=%d\n", all, good);
+    fclose(log);
+    return 0;
+}
+
+static double seconds(void)
+{
+    struct timeval t;
+    gettimeofday(&t, NULL);
+    return t.tv_sec + t.tv_usec / 1e6;
+}
+
+static int cost(const char *file)
+{
+    struct Window *w = window();
+    Object *o, *first;
+    ULONG before;
+    double t, resize_time, scroll_time;
+    ULONG last = 0, now;
+    int i, total, range, drawn = 0;
+    if (!w || !(first = show(w, file)) || !settle(w, first)) return 20; /* the fonts are loaded */
+    RemoveDTObject(w, first); DisposeDTObject(first);
+    before = AvailMem(MEMF_ANY);
+    if (!(o = show(w, file)) || !settle(w, o)) return 20;
+    before -= AvailMem(MEMF_ANY);
+    total = get(o, DTA_TotalVert);
+    range = total - 25; /* every step below goes to another position */
+    t = seconds();
+    for (i = 0; i < 10; ++i) {
+        int width = w->Width + (i & 1 ? 100 : -100);
+        resize(w, width);
+        while (w->Width != width) { WaitPort(w->UserPort); messages(w, o); }
+        while (info(o)->si_Flags & (DTSIF_LAYOUT | DTSIF_LAYOUTPROC)) { Delay(1); messages(w, o); }
+    }
+    resize_time = (seconds() - t) / 10;
+    settle(w, o);
+    t = seconds();
+    for (i = 0; i < 100; ++i) SetDTAttrs(o, w, NULL, DTA_TopVert, (long)(i + 1) * (range / 3 + 1) % range, TAG_DONE);
+    scroll_time = (seconds() - t) / 100;
+    /* The same again untimed: each call drew before it returned, without any
+     * message handled in between. */
+    for (i = 0; i < 100; ++i) {
+        SetDTAttrs(o, w, NULL, DTA_TopVert, (long)(i + 1) * (range / 3 + 1) % range, TAG_DONE);
+        now = window_pixels(w, o);
+        drawn += now != last;
+        last = now;
+    }
+    printf("cost %s rich=%d units=%d memory=%lu resize_ms=%.1f scroll_ms=%.2f drawn=%d\n", file, is_rich(o), total,
+           (unsigned long)before, resize_time * 1e3, scroll_time * 1e3, drawn);
+    RemoveDTObject(w, o); DisposeDTObject(o); CloseWindow(w);
+    return 0;
+}
+
+static int loaded(const char *name)
+{
+    int found;
+    Forbid();
+    found = FindName(&SysBase->LibList, name) != NULL;
+    Permit();
+    return found;
+}
+
+static void flush(void)
+{
+    int i;
+    for (i = 0; i < 10; ++i) {
+        /* More than the system has: exec asks the libraries to leave. */
+        IPTR size = AvailMem(MEMF_TOTAL);
+        APTR block = AllocMem(size, MEMF_ANY);
+        if (block) FreeMem(block, size);
+        Delay(5);
+    }
+}
+
+static int expunge(const char *name)
+{
+    int before = loaded(name), i, good = 0;
+    char text[64];
+    FILE *f;
+    flush();
+    for (i = 0; i < 100; ++i) {
+        void *block = malloc(1000 + i);
+        snprintf(text, sizeof(text), "%d %.2f %s", i, i / 4.0, name);
+        if (!(f = fopen("SYS:out/expunge.tmp", "w"))) { free(block); continue; }
+        fputs(text, f); fclose(f);
+        if ((f = fopen("SYS:out/expunge.tmp", "r"))) {
+            char back[64] = "";
+            fgets(back, sizeof(back), f); fclose(f);
+            good += block && !strcmp(back, text) && strtol(back, NULL, 10) == i;
+        }
+        free(block);
+    }
+    printf("expunge %s before=%d after=%d good=%d\n", name, before, loaded(name), good);
+    return 0;
+}
+
+static int flushed(const char *file, const char *name)
+{
+    static struct MemoryFaults f;
+    ULONG before = 0;
+    LONG lost = 0;
+    int round, used = 0, gone = 0;
+    f.port.mp_Node.ln_Name = MEMORY_FAULTS_PORT; f.port.mp_Flags = PA_IGNORE;
+    NewList(&f.port.mp_MsgList); AddPort(&f.port);
+    for (round = 0; round < 6; ++round) {
+        struct Window *w = window();
+        Object *o;
+        if (!w || !(o = show(w, file)) || !settle(w, o)) { RemPort(&f.port); return 20; }
+        used += loaded(name);
+        RemoveDTObject(w, o); DisposeDTObject(o); CloseWindow(w);
+        flush();
+        gone += !loaded(name);
+        if (round == 1) before = AvailMem(MEMF_ANY);
+        lost = before - AvailMem(MEMF_ANY);
+    }
+    RemPort(&f.port);
+    printf("flush %s rounds=%d used=%d gone=%d lost=%ld blocks=%ld bytes=%ld\n", name, round, used, gone, (long)lost,
+           (long)f.blocks, (long)f.bytes);
+    return 0;
+}
+
+/* Whatever allocation is refused, a view on the window is right. */
+static int richfaults(const char *file)
+{
+    static struct MemoryFaults f;
+    struct Window *w;
+    Object *o;
+    ULONG good[2];
+    int n, i, full, pass, views = 0, texts = 0, wrong = 0, hits = 0, stuck = 0, recovered;
+    FILE *log = fopen("SYS:out/richfaults.log", "w");
+    f.port.mp_Node.ln_Name = MEMORY_FAULTS_PORT; f.port.mp_Flags = PA_IGNORE;
+    NewList(&f.port.mp_MsgList); AddPort(&f.port);
+    if (!log || !(w = window()) || !(o = show(w, file)) || !settle(w, o) || !is_rich(o)) { RemPort(&f.port); return 20; }
+    full = w->Width;
+    good[0] = window_pixels(w, o);
+    resize(w, full - 200); resized(w, o, full - 200);
+    good[1] = window_pixels(w, o);
+    /* First pass: the refusal finds no fonts, as the one before spoiled them.
+     * Second pass: it finds a complete view. */
+    for (pass = 0; pass < 2; ++pass)
+    for (n = 1, i = 0; n < 200000; n += 1 + n / 14, i ^= 1) {
+        int width = i ? full - 200 : full;
+        if (pass) { resize(w, width - 50); if (!resized(w, o, width - 50) || !is_rich(o)) ++stuck; }
+        f.hits = 0; f.countdown = n;
+        resize(w, width);
+        if (!resized(w, o, width)) ++stuck;
+        f.countdown = 0;
+        if (!f.hits) break;
+        ++hits;
+        if (!is_rich(o)) ++texts;
+        else if (window_pixels(w, o) == good[i]) ++views;
+        else {
+            ULONG now = window_pixels(w, o);
+            char name[32];
+            ++wrong;
+            snprintf(name, sizeof(name), "wrong-%d", n);
+            shot(name);
+            Delay(50); messages(w, o);
+            fprintf(log, "wrong n=%d width=%d hits=%ld other=%d later rich=%d right=%d same=%d\n", n, width, (long)f.hits,
+                    now == good[i ^ 1], is_rich(o), window_pixels(w, o) == good[i], window_pixels(w, o) == now);
+        }
+    }
+    resize(w, full - 1); resized(w, o, full - 1);
+    resize(w, full); resized(w, o, full);
+    recovered = is_rich(o) && window_pixels(w, o) == good[0];
+    fprintf(log, "faults hits=%d view=%d text=%d wrong=%d stuck=%d last=%d recovered=%d stack=%lu\n",
+            hits, views, texts, wrong, stuck, n, recovered, (unsigned long)f.stack);
+    fclose(log);
+    RemoveDTObject(w, o); DisposeDTObject(o); CloseWindow(w);
+    RemPort(&f.port);
+    return 0;
+}
+
 static int wait_window(const char *text)
 {
     int i, found = 0;
@@ -639,6 +986,7 @@ int main(int argc, char **argv)
     int rc = 20;
     if (argc < 3) return 20;
     if (!(DataTypesBase = OpenLibrary("datatypes.library", 39))) return 20;
+    if (!(CyberGfxBase = OpenLibrary("cybergraphics.library", 0))) return 20;
     if (!strcmp(argv[1], "view") && (argc == 4 || argc == 6)) {
         static struct TextAttr font;
         if (argc == 6) { font.ta_Name = argv[4]; font.ta_YSize = atoi(argv[5]); wanted_font = &font; }
@@ -650,6 +998,13 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "stress") && argc == 4) rc = stress(argv[2], atoi(argv[3]));
     else if (!strcmp(argv[1], "shot")) rc = shot(argv[2]) ? 0 : 10;
     else if (!strcmp(argv[1], "window")) rc = wait_window(argv[2]);
+    else if (!strcmp(argv[1], "rich") && argc == 4) rc = rich(argv[2], argv[3]);
+    else if (!strcmp(argv[1], "cost")) rc = cost(argv[2]);
+    else if (!strcmp(argv[1], "expunge")) rc = expunge(argv[2]);
+    else if (!strcmp(argv[1], "flush") && argc == 4) rc = flushed(argv[2], argv[3]);
+    else if (!strcmp(argv[1], "several")) rc = several(argc - 2, argv + 2);
+    else if (!strcmp(argv[1], "richfaults")) rc = richfaults(argv[2]);
+    CloseLibrary(CyberGfxBase);
     CloseLibrary(DataTypesBase);
     return rc;
 }

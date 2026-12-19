@@ -130,7 +130,14 @@ int main(int argc, char **argv)
         amdt_free(doc); free(line);
         puts("PASS width limit, cancellation and arguments");
     }
+    {
+        static const char in[] = "a\tb\nção “x” … \xe2\x84\xa2\xe2\x84\xa2 e\xcc\x81";
+        char out[2 * sizeof(in)];
+        size_t n = amdt_text_latin1(in, sizeof(in) - 1, out);
+        CHECK(n == 26 && !memcmp(out, "a\tb\n\xe7\xe3o \"x\" ... (TM)(TM) e", n));
+        puts("PASS plain text in ISO-8859-1");
+    }
     if (failed) return 1;
-    puts("15 text row groups passed");
+    puts("16 text row groups passed");
     return 0;
 }

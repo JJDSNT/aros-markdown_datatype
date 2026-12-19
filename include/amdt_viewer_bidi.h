@@ -32,6 +32,10 @@ amdt_status amdt_viewer_bidi_step(amdt_viewer *,int direction,int extend);
  * as step; no native key mapping or focus. */
 amdt_status amdt_viewer_bidi_vertical(amdt_viewer *,int direction,int extend);
 amdt_status amdt_viewer_bidi_select_all(amdt_viewer *);
+/* Select the word at a point of the viewport, as a double click does: the
+ * run of letters, digits, '_' and non-ASCII characters around the position,
+ * within one text leaf. Elsewhere the selection becomes empty. */
+amdt_status amdt_viewer_bidi_select_word(amdt_viewer *,int32_t x,int32_t y);
 #ifdef __cplusplus
 }
 #endif

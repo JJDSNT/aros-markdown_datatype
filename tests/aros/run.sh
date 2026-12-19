@@ -1,11 +1,11 @@
 #!/bin/sh
 # Native check on hosted x86_64: portable core tests, type detection and
-# markdown.datatype in a window and in MultiView.
+# markdown.datatype showing text, in a window and in MultiView.
 # Builds with the aros-sdk `current` pair and boots one guest composed as an
 # overlay: the reference image and inputs are read-only layers, the run writes
 # only to its own upper layer (aros-sdk POLICY section 6).
 #
-# usage: tests/aros/run.sh            (after `make deps`)
+# usage: tests/aros/run.sh            (after `make deps` and native/ports/build.sh aros)
 #   AROS_TOOLS    directory with the AROS host tools genmodule and createdtdesc
 #   AROS_RUN_TIMEOUT  seconds before the guest is killed (default 240)
 set -eu
@@ -41,6 +41,9 @@ cp $obj/native/markdown/markdown.datatype $obj/native/mdfault/mdfault.datatype \
 {
 	echo 'FailAt 21'
 	echo 'Stack 262144'
+	# The view of the class off: this run is about the text it falls back to,
+	# which also prints and copies. tests/aros/rich.sh is about the view.
+	echo 'SetEnv MarkdownFonts none'
 	for t in $tests; do
 		echo "C:$t >SYS:out/$t.txt"
 		echo "Echo >SYS:out/$t.rc \$RC"
@@ -81,33 +84,7 @@ printf 'Run >NIL: Execute S:amdt-run\n' > "$run/inputs/S/User-Startup"
 	(cd "$run/inputs" && find . -type f -exec sha256sum {} + | sort -k2)
 } > "$run/manifest.txt"
 
-unshare --user --map-current-user --keep-caps --mount sh -eu -c '
-	run=$1; image=$2
-	mount -t overlay overlay \
-		-o "lowerdir=$run/inputs:$image,upperdir=$run/upper,workdir=$run/ovl-work" "$run/merged"
-	cd "$run/merged"
-	rc=0
-	export run t="$3"
-	# The guest asks for a screenshot (empty out/NAME.req) or for mouse input
-	# (xdotool arguments in it) and waits for NAME.ok.
-	xvfb-run -a sh -c "
-		timeout \"\$t\" boot/linux/AROSBootstrap & boot=\$!
-		while sleep 0.1; do
-			# A crashed guest waits for a user: end it.
-			if grep -q \"Program failed\" \"\$run/serial.log\"; then kill \$boot; break; fi
-			for q in out/*.req; do
-				[ -f \"\$q\" ] || continue
-				n=\${q%.req}
-				if [ -s \"\$q\" ]; then xdotool \$(cat \"\$q\")
-				else sleep 0.3; import -window root \"\$run/\${n#out/}.png\"; fi
-				rm \"\$q\"; : > \"\$n.ok\"
-			done
-		done & watcher=\$!
-		rc=0; wait \$boot || rc=\$?
-		kill \$watcher 2>/dev/null; exit \$rc" > "$run/serial.log" 2>&1 || rc=$?
-	echo "bootstrap_rc=$rc" >> "$run/manifest.txt"
-' sh "$run" "$pair/guest" "${AROS_RUN_TIMEOUT:-240}"
-rm -rf "$run/ovl-work" "$run/merged"
+tests/aros/guest.sh "$run" "$pair" "${AROS_RUN_TIMEOUT:-240}"
 
 out=$run/upper/out; rc=0
 [ -f "$out/done.log" ] || { echo "guest did not finish; see $run/serial.log" >&2; exit 1; }

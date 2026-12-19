@@ -94,7 +94,8 @@ for f in pixman access access-accessors arm bits-image combine-float combine32 c
 	edge-accessors fast-path filter general glyph gradient-walker image implementation linear-gradient \
 	matrix mips noop ppc radial-gradient region16 region32 region64f riscv solid-fill timer trap utils x86 mmx sse2
 do case $f in pixman) set -- "$@" "$p/pixman.c" ;; *) set -- "$@" "$p/pixman-$f.c" ;; esac; done
-pflags="-DPIXMAN_NO_TLS -DHAVE_CONFIG_H -DUSE_SSE2=1 -DUSE_X86_MMX=1 -I$out/include -I$out/include/pixman-1 -I$out/include/config -I$p"
+# The destructor frees the implementations when a program ends or a module leaves.
+pflags="-DTOOLCHAIN_SUPPORTS_ATTRIBUTE_DESTRUCTOR=1 -DPIXMAN_NO_TLS -DHAVE_CONFIG_H -DUSE_SSE2=1 -DUSE_X86_MMX=1 -I$out/include -I$out/include/pixman-1 -I$out/include/config -I$p"
 compile "$out/obj/pixman" $pflags -- "$@"
 rm -f "$out/lib/libpixman-1.a"; $AR rcs "$out/lib/libpixman-1.a" "$out"/obj/pixman/*.o
 printf 'Name: Pixman\nDescription: pixel manipulation\nVersion: 0.46.4\nLibs: -L%s -lpixman-1 -lm\nCflags: -I%s\n' \
@@ -109,8 +110,9 @@ for n in $(cut -d' ' -f1 "$root/native/ports/pixman-tests.txt"); do
 		-L"$out/lib" -lpixman-1 -lm -o "$out/bin/px-$n"
 done
 
-# --- HarfBuzz: the single-file build of the same release, core and OpenType
-compile "$out/obj/harfbuzz" -std=c++11 -fno-exceptions -fno-rtti -fno-threadsafe-statics -- "$hb/src/harfbuzz.cc"
+# --- HarfBuzz: the single-file build of the same release, core and OpenType.
+# HB_USE_ATEXIT without HAVE_ATEXIT: destructors of statics free its tables.
+compile "$out/obj/harfbuzz" -std=c++11 -DHB_USE_ATEXIT=1 -fno-exceptions -fno-rtti -fno-threadsafe-statics -- "$hb/src/harfbuzz.cc"
 rm -f "$out/lib/libharfbuzz.a"; $AR rcs "$out/lib/libharfbuzz.a" "$out/obj/harfbuzz/harfbuzz.o"
 mkdir -p "$out/include/harfbuzz"; cp "$hb"/src/hb*.h "$out/include/harfbuzz/"
 printf 'Name: harfbuzz\nDescription: text shaping\nVersion: 14.5.0\nLibs: -L%s -lharfbuzz -lstdc++ -lm\nCflags: -I%s\n' \

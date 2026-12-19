@@ -2,6 +2,8 @@
 """Viewing checks for markdown.datatype.
 viewing.py make INPUTS                    write the documents
 viewing.py check INPUTS OUT TEST_TEXTROWS compare guest results with the host
+viewing.py rich INPUTS                    write the documents of rich.sh
+viewing.py checkrich RUN HOST_VIEW        compare the view with the host
 """
 import pathlib, re, subprocess, sys
 
@@ -146,7 +148,125 @@ def check(inputs, out, tool):
     return 0 if all(results) else 1
 
 
+WORLD = """# Ελληνικά, Русский
+
+Grego e cirílico: Ελληνικά, Русский. שלום עולם, مرحبا and 漢字 have no glyphs here.
+
+- א ב ג
+- 1 2 3
+"""
+
+
+def make_rich(inputs):
+    text = (FIXTURES / "render.md").read_bytes()
+    (inputs / "rich.md").write_bytes(text)
+    (inputs / "rich.mdfault").write_bytes(text)
+    (inputs / "big.md").write_bytes(text * 60)
+    (inputs / "plain.txt").write_text("Plain text\n" * 20)
+    (inputs / "world.md").write_bytes(WORLD.encode())
+
+
+def pixels(path, *operations):
+    return subprocess.run(["convert", path, *operations, "-depth", "8", "rgb:-"], check=True, capture_output=True).stdout
+
+
+def check_rich(run, tool):
+    out, source, results = run / "upper" / "out", run / "inputs" / "rich.md", []
+
+    def report(ok, what, detail=""):
+        results.append(bool(ok))
+        print(f"{'PASS' if ok else 'FAIL'} {what}{': ' + detail if detail else ''}")
+
+    def read(name):
+        path = out / name
+        return path.read_text(encoding="latin-1") if path.exists() else ""
+
+    plan = {}
+    for line in (run / "plan").read_bytes().decode("latin-1").splitlines():
+        step, top, text = line.split("\t", 2)
+        plan[step.split()[0]] = (step.split()[1:6], top, text)
+
+    log = read("rich.log")
+    states = {}
+    for m in re.finditer(r"^(\w+) (rich=.*)$", log, re.M):
+        states[m[1]] = {k: int(n) for k, n in re.findall(r"(\w+)=(-?\d+)", m[2])}
+    for part in ("open", "scrolled", "drag", "narrow", "end", "again"):
+        v = states.get(part)
+        shot = run / f"rich-{part}.png"
+        if not v or not v["rich"] or not shot.exists():
+            report(False, f"view {part}", str(v))
+            continue
+        want = run / f"host-{part}.png"
+        args = [tool, "png", run / "fonts", source, str(v["width"]), str(v["height"]), str(v["top"]), want]
+        subprocess.run(args + (plan["drag"][0][1:5] if part == "drag" else []), check=True)
+        size = f"{v['width']}x{v['height']}"
+        a = pixels(shot, "-crop", f"{size}+{v['x']}+{v['y']}", "+repage")
+        b = pixels(want)
+        wrong = sum(a[i:i + 3] != b[i:i + 3] for i in range(0, len(b), 3)) if len(a) == len(b) else -1
+        report(not wrong, f"view {part}: picture equals the host's",
+               f"{v['width']}x{v['height']} at {v['top']} of {v['total']}, {wrong} pixels differ")
+    v = states.get("open", {})
+    report((v.get("width"), v.get("height")) == (560, 380), "view has the size of the plan")
+    report(states.get("scrolled", {}).get("top") == 7, "view scrolls")
+    report("damage repaired=1" in log, "damage is drawn again")
+
+    mouse = {}
+    for line in read("rich-mouse.log").splitlines():
+        fields = line.split("\t", 2)
+        mouse[fields[0]] = fields[1:]
+    for step, (_, top, text) in plan.items():
+        got, where = mouse.get(step, ["missing", ""]), mouse.get(step + "-top", ["-1"])[0]
+        if top == "+":
+            report(got[0] == "ok" and int(where) > 0 and len(got[1]) > 100, f"mouse {step}: scrolls and selects", f"top {where}, {len(got[1])} characters")
+        else:
+            report(got == ["ok", text] and where == top, f"mouse {step}", f"{got}, top {where}" + ("" if got == ["ok", text] and where == top else f"; want {text!r}, top {top}"))
+
+    selection = out / "rich.sel"
+    want = plan["drag"][2].replace("\\n", "\n").encode()
+    report(selection.exists() and selection.read_bytes() == want, "raw save of a selection is its UTF-8 text")
+    raw = out / "rich.raw"
+    report(raw.exists() and raw.read_bytes() == source.read_bytes(), "raw save equals the source")
+    m = re.search(r"document copied=(\d+) rich=1", log)
+    report(m and int(m[1]) > 1000, "whole document copied as text", m[0] if m else "missing")
+    report("\ncomplete" in log, "every step finished")
+
+    m = re.search(r"pictures=(\d+) equal=(\d+)", read("several.log"))
+    report(m and m[1] == m[2] and int(m[1]) == 40, "four objects at once: pictures equal those made alone", m[0] if m else "missing")
+
+    line = read("richfaults.log").strip()
+    v = {k: int(n) for k, n in re.findall(r"(\w+)=(-?\d+)", line)}
+    report(v and v["hits"] > 20 and v["wrong"] == v["stuck"] == 0 and v["text"] and v["recovered"], "refused memory never shows a wrong picture", line or "missing")
+    report(0 < v.get("stack", 0) < 64 * 1024, "stack used by the view", f"{v.get('stack', 0)} of 131072 bytes")
+
+    flushes = re.findall(r"flush (\S+) rounds=(\d+) used=(\d+) gone=(\d+) lost=(-?\d+) blocks=(-?\d+) bytes=(-?\d+)", read("flush.txt"))
+    report(len(flushes) == 4, "classes unloaded")
+    for name, rounds, used, gone, lost, blocks, count in flushes:
+        if name != "text.datatype":
+            report(rounds == used == gone and int(lost) < 65536 and blocks == "0", f"unused {name} leaves with its memory",
+                   f"lost {lost}, not freed {blocks} blocks, {count} bytes")
+        else:
+            print(f"INFO unused {name}: gone {gone} of {rounds}, lost {lost}")
+    costs = read("cost.txt").splitlines()
+    report(len(costs) == 2 and all("rich=1" in line and "drawn=100" in line for line in costs), "costs measured, each scroll step drawn at once", "; ".join(costs))
+
+    stress = read("stress.txt").splitlines()
+    report(len(stress) == 5, "all repeated runs reported")
+    for line in stress:
+        m = re.match(r"(\S+) rounds=(\d+) lost=(-?\d+)", line)
+        report(m and int(m[3]) < 65536, "repeated open and dispose", line)
+    left = read("expunge.txt").splitlines()
+    report(left == ["expunge markdown.datatype before=1 after=0 good=100"] * 3,
+           "loaded by one program, expunged by another", "; ".join(left) or "missing")
+    report((run / "multiview.png").exists(), "MultiView shows the document")
+    print(f"{sum(results)}/{len(results)} view checks passed")
+    return 0 if all(results) else 1
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "rich":
+        sys.exit(make_rich(pathlib.Path(sys.argv[2])))
+    if len(sys.argv) == 4 and sys.argv[1] == "checkrich":
+        sys.exit(check_rich(pathlib.Path(sys.argv[2]), sys.argv[3]))
     if len(sys.argv) == 3 and sys.argv[1] == "make":
         make(pathlib.Path(sys.argv[2]))
     elif len(sys.argv) == 5 and sys.argv[1] == "check":

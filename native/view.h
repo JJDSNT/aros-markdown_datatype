@@ -1,0 +1,54 @@
+#ifndef MARKDOWN_VIEW_H
+#define MARKDOWN_VIEW_H
+
+#include <exec/types.h>
+#include <graphics/rastport.h>
+#include <intuition/screens.h>
+
+#include "amdt.h"
+
+/* The rich view of one object: the portable viewer, drawn by Cairo.
+ *
+ * The caller holds the object's si_Lock exclusively in every call. Inside,
+ * one semaphore for all objects surrounds each use of the graphics libraries,
+ * which then run on a stack allocated for the call. Order of locks: si_Lock,
+ * then that semaphore. Positions are in scroll units, sizes in pixels.
+ *
+ * A call that met a refused allocation fails, even if the libraries reported
+ * success: HarfBuzz would otherwise show wrong text as good. The view must
+ * then be freed; the fonts it used are not given to another view. */
+struct MarkdownView;
+
+#define VIEW_VERT_UNIT  18
+#define VIEW_HORIZ_UNIT 8
+
+struct ViewRange
+{
+    LONG top, visible, total;
+    LONG left, hvisible, htotal;
+};
+
+enum ViewInput { VIEW_DOWN, VIEW_WORD, VIEW_MOVE, VIEW_TICK, VIEW_UP, VIEW_CANCEL, VIEW_CLEAR };
+
+/* What an input event asks of the caller. text is UTF-8, freed with free(). */
+struct ViewResult
+{
+    BOOL  redraw, scrolled;
+    char *text;
+    ULONG length;
+};
+
+/* On a process: it can load fonts. Creates *view or changes its size, and
+ * moves it to top/left first. AMDT_CANCELLED keeps the former state. Any
+ * other failure means that this document, screen or system has no rich view
+ * now: free the view and show text. */
+amdt_status ViewLayout(struct MarkdownView **view, const amdt_document *doc, struct Screen *screen,
+                       LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable);
+void        ViewFree(struct MarkdownView *view);
+void        ViewGetRange(struct MarkdownView *view, struct ViewRange *range);
+amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LONG y, LONG top, LONG left);
+amdt_status ViewHandle(struct MarkdownView *view, enum ViewInput input, LONG x, LONG y, struct ViewResult *result);
+/* The selected text, or *text = NULL without a selection. */
+amdt_status ViewSelection(struct MarkdownView *view, char **text, ULONG *length);
+
+#endif

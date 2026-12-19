@@ -41,6 +41,10 @@ amdt_status amdt_text_parse(const void *bytes, size_t length, amdt_document **ou
 amdt_status amdt_textrows_build(const amdt_document *doc, const amdt_textrows_options *options,
                                 amdt_textrows *out);
 void amdt_textrows_free(amdt_textrows *rows);
+/* The same conversion for plain text, keeping line feeds and tabs. The
+ * output can have 4 bytes for 3 of the input: give it 2 * length. Returns
+ * its length. */
+size_t amdt_text_latin1(const char *utf8, size_t length, char *out);
 
 #ifdef __cplusplus
 }

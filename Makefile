@@ -400,6 +400,11 @@ $(BUILD)/test-bidi-viewer: tests/test_bidi_viewer.c tools/host_fonts.h $(BUILD)/
 test-bidi-viewer: $(BUILD)/test-bidi-viewer
 	$(BUILD)/test-bidi-viewer "$(CAIRO_FONT_DIR)" "$(BUILD)/markdown-bidi-viewer.png"
 
+# Everything the native class links besides the core library.
+$(BUILD)/libamdt-view.a: $(BUILD)/amdt_viewer_bidi.o $(BUILD)/amdt_cairo_bidi_page.o $(BUILD)/amdt_cairo_bidi.o $(BIDI_SHAPE_OBJS) $(BUILD)/amdt_hb.o
+	rm -f $@
+	$(AR) rcs $@ $^
+
 # Every object follows every header of the project: a stale object is worse
 # than compiling a file too many.
 $(patsubst src/%.c,$(BUILD)/%.o,$(wildcard src/*.c)) $(BUILD)/amdt_display_unicode.o \

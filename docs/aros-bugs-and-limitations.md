@@ -112,6 +112,38 @@ above.
   the steps whose standard output is checked, and the checks fail when an
   output is missing.
 
+### A shared module that links posixc.library breaks other programs (seen)
+
+`posixc.library`, `png.library` and `z.library` have one base per task
+(`options pertaskbase`). A class is loaded by one process and expunged on
+another. Linked with `-lposixc`, our class opened the base of the first and
+closed it on the second, whose own C library then crashed: seen twice in
+`____vcformat_StdCBase_relwrapper` and once in `__init_fd`, in a program that
+only used the class. It needs a module that outlives the process that loaded
+it; loading and expunging it in one process never failed. The cause follows
+from the source (`tools/genmodule/writestart.c`, `OpenLib` and `CloseLib`; the
+comment on `norootrellibs` there describes this hazard) and is not yet proved
+by a minimal program. Related: `~/aros-sdk/notes/2026-12-13-pertaskbase-reuse-across-commands.md`,
+and perhaps the lost standard output above.
+
+- **How we deal with it:** the class does not link them. `native/libc.c`
+  satisfies the references and two checks keep them out. Since then a class
+  loaded by one program and expunged by another leaves the C library of that
+  program whole (`dtview expunge` in `tests/aros/rich.sh`).
+- **To fix at the origin:** the comparison with `inference.library`, the reason
+  for each dropped dependency and the candidates for AROS are in
+  [c-runtime-in-modules.md](c-runtime-in-modules.md).
+
+### Forbid() does not protect shared data with several processors (read)
+
+In SMP builds `Forbid()` holds only the processor that calls it
+(`rom/exec/forbid.c`). A process that runs code of a module therefore cannot
+say safely "I am gone" before the module is expunged.
+
+- **How we deal with it:** counters are atomic or changed under `si_Lock`. The
+  end of the clipboard process (`native/clip.c`) still relies on `Forbid()`:
+  right with one processor, open with several. Nothing was tested on SMP.
+
 ## Limitations
 
 ### No text search (read)
@@ -166,9 +198,9 @@ datatypes.library starts the layout process with `AROS_STACKSIZE`
 and drawing `tests/fixtures/render.md` with Cairo used up to 30368 bytes of
 stack on x86-64.
 
-- **How we deal with it:** not yet, as the class does not use Cairo. When it
-  does, it must work on a stack of its own (`NewStackSwap()` or its own
-  process). 30 KB of 40 KB is no margin, and m68k starts with less than that.
+- **How we deal with it:** every use of the graphics libraries runs on a stack
+  of 128 KB allocated for that call (`native/view.c`). The most used in the
+  class was 28992 bytes. m68k was not measured.
 
 ### WritePixelArrayAlpha() does not take Cairo's transparent pixels (seen)
 
@@ -194,6 +226,9 @@ this document.
 | HarfBuzz hides a lack of memory | HarfBuzz tables loaded lazily | drop the result when an allocation was refused | a build of HarfBuzz reports the failure |
 | Stack use of layout and drawing | not identified yet: measure by library first | own stack for the renderer | the cause is fixed, or shown to be legitimate use |
 | `PrintDTObjectA()` crash | AROS datatypes.library | see its section | the fix is in the image used |
+| `posixc.library` in a shared module | genmodule, or the C libraries | `native/libc.c`, link check | a module can use a C library safely |
+| Static tables kept after expunge | contrib recipes, libstdc++ | build options, `native/libc.c` | the recipes free them |
+| End of a process in a module, SMP | exec, or a protocol for modules | `Forbid()`, one processor only | AROS offers a safe way |
 | Standard output lost | unknown | order of the test steps | the cause is known |
 
 The semaphore protects only this class. Other programs using the same
@@ -218,10 +253,8 @@ Cairo keeps the last 256 released scaled fonts, each with its font file.
 Loading and releasing our 7 fonts for every object kept about 4.2 MB each time
 and levelled off at 183 MB on the host. The test system has 256 MB.
 
-- **How we deal with it:** the class must load its fonts once and share them
-  among its objects; with that, 20 objects leave nothing behind. It must also
-  call `cairo_debug_reset_static_data()` when it is expunged, or the memory
-  stays allocated.
+- **How we deal with it:** the class loads its fonts once, shares them among
+  its objects, and calls `cairo_debug_reset_static_data()` when it is expunged.
 
 ### HarfBuzz hides a lack of memory (seen, on every system)
 
@@ -230,9 +263,28 @@ table were empty: default metrics, no ligatures, no kerning. It reports no
 error, and the font may stay that way. Of the injected allocation failures, 22
 gave a wrong picture without an error (684 injected on the host, 543 on AROS).
 
-- **How we deal with it:** counted in `tests/test_render_memory.c`, not solved.
-  In the class, `native/memory.c` can record a refused allocation, so that the
-  class drops the result and the fonts loaded meanwhile.
+- **How we deal with it:** `native/memory.c` counts refused allocations. If the
+  count moves during an operation, `native/view.c` drops the result and the
+  fonts, whatever the libraries reported, and the document is shown as text
+  until the next layout. 166 refusals gave 166 times text, no wrong picture.
+
+### Static tables are not freed when a module leaves (seen)
+
+Each load and expunge of the class lost about 85 KB, in 10 blocks: 72704 bytes
+of the libstdc++ emergency pool for exceptions, 5 Pixman implementations of
+2064 bytes, and HarfBuzz's function tables and languages. A program does not
+notice; a module that comes and goes does.
+
+- **libstdc++:** linked only for `std::__throw_system_error()`, which
+  HarfBuzz's `std::mutex` refers to. `native/libc.c` defines it. Origin: a
+  HarfBuzz build without `std::mutex`, or the pool in the AROS libstdc++.
+- **Pixman:** has a destructor, off in the configuration used. The port now
+  sets `TOOLCHAIN_SUPPORTS_ATTRIBUTE_DESTRUCTOR`. Origin: the contrib recipe.
+- **HarfBuzz:** frees its tables only with `HB_USE_ATEXIT`, which the port now
+  sets. Origin: the contrib recipe.
+
+With all three the class leaves no block and no byte behind after 6 cycles
+(`dtview flush` in `tests/aros/rich.sh`).
 
 ### Building notes
 

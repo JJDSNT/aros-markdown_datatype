@@ -54,6 +54,20 @@ static size_t convert(const unsigned char *s, size_t n, char out[4], size_t *cou
     return used;
 }
 
+size_t amdt_text_latin1(const char *utf8, size_t length, char *out)
+{
+    const unsigned char *s = (const unsigned char *)utf8;
+    char bytes[4];
+    size_t i = 0, n = 0, count;
+    while (i < length) {
+        if (s[i] == '\n' || s[i] == '\t') { out[n++] = (char)s[i++]; continue; }
+        i += convert(s + i, length - i, bytes, &count);
+        memcpy(out + n, bytes, count);
+        n += count;
+    }
+    return n;
+}
+
 static int measure(void *context, const char *utf8, size_t available, amdt_style style,
                    amdt_metrics *m)
 {

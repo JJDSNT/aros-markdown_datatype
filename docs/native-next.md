@@ -19,7 +19,8 @@ Track A, the DataType, in this repository:
 
 1. [The bidi compositor](bidi-compositor.md) without fixed ceilings, with
    substitutes, compact spacing, bounded memory and linear cost.
-2. The compositor in the class: shared fonts, own stack of a measured size,
+2. Done on hosted x86-64, see [native-class.md](native-class.md).
+   The compositor in the class: shared fonts, own stack of a measured size,
    serialized rendering, refusal of results made without memory, contingency
    through `text.datatype`.
 3. Retirement of the original page compositor, in its own commit, after proof
@@ -31,7 +32,9 @@ useful to every consumer. It does not hold up track A, but blocks production:
 1. FreeType: unchecked allocation and alignment in the AROS `ftsystem.c`.
 2. Stack: find which library and function uses it, then decide.
 3. HarfBuzz: report a table that could not be loaded.
-4. Cairo mutexes (C1a), Pixman per-task data (C1b), both together (C1c).
+4. The C library in shared modules: a minimal reproduction first, then one of
+   the [candidates](c-runtime-in-modules.md#candidates-for-a-solution-in-aros).
+5. Cairo mutexes (C1a), Pixman per-task data (C1b), both together (C1c).
 
 A workaround of track A goes when its item in track B is qualified: see
 [the table](aros-bugs-and-limitations.md#workarounds-and-when-they-go).

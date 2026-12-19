@@ -1,0 +1,61 @@
+# markdown.datatype: how the class works
+
+Date: 2026-12-19. Measured on hosted x86-64 AROS only.
+
+| File | Contents |
+|---|---|
+| `native/markdownclass.c` | BOOPSI methods; the choice between view and text |
+| `native/view.c` | the rich view: fonts, stack, serialization, input |
+| `native/clip.c` | clipboard and IFF FTXT |
+| `native/memory.c` | allocation for the class and the libraries, budget |
+| `native/libc.c` | runtime functions that must not come from AROS libraries: [why](c-runtime-in-modules.md) |
+
+## View and text
+
+A layout makes the view. If it cannot, the superclass shows the document as
+text: no font found, memory refused, a screen of fewer than 15 bits, or a side
+over 4096 pixels. The next layout tries the view again. The text lines are also
+made, when needed, for printing and for copying the whole document. Nothing
+lets the user choose a second renderer.
+
+Fonts come from `FONTS:TrueType` (DejaVu, else Vera). The variable
+`MarkdownFonts` names another directory; `none` turns the view off and exists
+for the tests.
+
+## Rules
+
+- **Locks:** the object's `si_Lock`, then one semaphore of the class around every
+  use of the graphics libraries. Between blocks of a long layout the semaphore
+  is offered to others.
+- **A drawing that finds `si_Lock` taken** counts itself in `missed` and tries
+  once more. Whoever releases the lock compares the counter with the value last
+  answered and asks for a new drawing. The counter is never reset, so no
+  request is lost; the worst case is one drawing too many.
+- **A gesture** belongs to whoever received `GM_GOACTIVE`, view or superclass.
+  If the kind of display changes meanwhile, it ends. A new view does not
+  inherit it.
+- **Without `si_Lock`** only `rich` is read, to choose the path.
+- **Memory:** blocks of 64 KB or more are refused if less than an eighth of the
+  memory would stay free. A refused allocation invalidates the result.
+
+These follow from reading the code and from tests on one processor. SMP was not
+tested; the end of the clipboard process is known not to be safe there.
+
+## Measured
+
+| | 78 units | 4555 units (60 times as long) |
+|---|---:|---:|
+| Memory of an object, fonts loaded | 158 KB | 3.4 MB |
+| Resize until drawn (waits in steps of 20 ms) | 103 ms | 113 ms |
+| One scroll step, drawn | 0.85 ms | 0.95 ms |
+
+Pictures at six states equal those of the host pixel by pixel. Stack used:
+27688 to 28992 bytes in three runs.
+
+## Not done
+
+External links are not opened. Drag selection of the client
+(`DTA_SelectDomain`) has no view of its own. Printing and IFF of the whole
+document are text in ISO-8859-1. Search is not possible. Not qualified: m68k,
+big-endian machines, SMP, and production use while the FreeType defect in
+[aros-bugs-and-limitations.md](aros-bugs-and-limitations.md) is open.

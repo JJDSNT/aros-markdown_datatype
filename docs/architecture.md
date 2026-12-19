@@ -51,7 +51,7 @@ port numbers are in [native-next.md](native-next.md#graphics-ports-on-hosted-aro
 1. Done: the [bidi compositor](bidi-compositor.md) has no fixed ceiling on
    document size, shows a substitute for what no font can draw, and has the
    compact spacing.
-2. Integrate it in the class.
+2. Done on hosted x86-64: it is [in the class](native-class.md).
 3. Retire the original page compositor (`amdt_cairo_page_build` for whole
    documents, its ink index and the `UNICODE_BREAKS` variant), in a commit of
    its own, only when every function and regression test it has is shown to be

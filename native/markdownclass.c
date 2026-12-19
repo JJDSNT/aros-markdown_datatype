@@ -1,8 +1,10 @@
 /* markdown.datatype: read-only Markdown for DataTypes clients.
  *
- * A subclass of text.datatype. The superclass loads the file, owns the font
- * and draws, scrolls, selects and copies the line list; this class parses
- * the source once and rebuilds that list for the width of the object. */
+ * A subclass of text.datatype. The superclass loads the file; this class
+ * parses the source once and shows it through view.c. The superclass's line
+ * list is made when it is needed: to print, to save or copy the whole
+ * document, and to show the document when there is no view (no usable font,
+ * not enough memory, a screen with few colours). */
 #include <stdlib.h>
 #include <string.h>
 
@@ -14,6 +16,7 @@
 #include <datatypes/datatypes.h>
 #include <datatypes/datatypesclass.h>
 #include <datatypes/textclass.h>
+#include <devices/inputevent.h>
 
 #include <clib/alib_protos.h>
 #include <proto/exec.h>
@@ -23,9 +26,11 @@
 #include <proto/utility.h>
 #include <proto/datatypes.h>
 
+#include <aros/atomic.h>
 #include <aros/symbolsets.h>
 
 #include "markdown_intern.h"
+#include "clip.h"
 
 ADD2LIBS("datatypes/text.datatype", 0, struct Library *, TextBase)
 
@@ -180,6 +185,62 @@ static amdt_status RebuildLines(Class *cl, Object *o, struct List *linelist,
     return AMDT_OK;
 }
 
+/* Releases si_Lock. A GM_RENDER that found it taken drew nothing: ask for
+ * another one.
+ *
+ * GM_RENDER counts itself in missed and then tries the lock once more. If
+ * that fails too, the lock is released after the count, so this function, in
+ * whoever releases it, sees the count. Nobody resets missed, so no request
+ * can be wiped out; two processes here at once ask twice at worst. Every
+ * release of si_Lock while there is a view must come here. The two in
+ * datatypes.library need not: its layout process sends DTA_Sync after its
+ * release, and its input methods do not run for a view. */
+static void Unlock(Class *cl, Object *o, struct GadgetInfo *ginfo)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+
+    ULONG                 missed;
+
+    ReleaseSemaphore(&si->si_Lock);
+    __sync_synchronize(); /* the release before the read, on every processor */
+    missed = data->missed;
+    /* Without a GadgetInfo no window hears it: leave it to the next one. */
+    if (missed != data->answered && ginfo)
+    {
+        struct TagItem tags[] = { { GA_ID, G(o)->GadgetID }, { DTA_Sync, TRUE }, { TAG_DONE, 0 } };
+
+        data->answered = missed;
+        Notify(o, ginfo, tags);
+    }
+}
+
+/* For the superclass methods that read the line list while a view shows the
+ * document. Takes si_Lock for the time of the text layout only. */
+static void NeedLines(Class *cl, Object *o, struct GadgetInfo *ginfo)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    struct TextFont      *font = NULL;
+    struct List          *linelist = NULL;
+    struct IBox          *domain = NULL;
+
+    if (!data->rich)
+        return;
+    ObtainSemaphore(&si->si_Lock);
+    if (data->view && GetDTAttrs(o, DTA_TextFont,  (IPTR)&font,
+                                    DTA_Domain,    (IPTR)&domain,
+                                    TDTA_LineList, (IPTR)&linelist,
+                                    TAG_DONE) == 3 && font && domain && linelist)
+    {
+        ULONG width = domain->Width > 0 ? domain->Width : 1;
+
+        if (!data->lines || data->width != width)
+            RebuildLines(cl, o, linelist, font, width, FALSE);
+    }
+    Unlock(cl, o, ginfo);
+}
+
 static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
 {
     struct MarkdownData  *data = INST_DATA(cl, o);
@@ -187,9 +248,11 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
     struct TextFont      *font;
     struct List          *linelist;
     struct IBox          *domain;
+    struct ViewRange      range;
     STRPTR                title;
-    amdt_status           status = AMDT_OK;
-    ULONG                 width, unit, total, visible, htotal, hvisible, top, left;
+    amdt_status           status = AMDT_LIMIT;
+    ULONG                 width, height, vunit, hunit, nominalv, nominalh, missed;
+    struct MarkdownView  *before;
 
     if (GetDTAttrs(o, DTA_TextFont,  (IPTR)&font,
                       DTA_Domain,    (IPTR)&domain,
@@ -203,56 +266,290 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
 
     ObtainSemaphore(&si->si_Lock);
 
-    width = domain->Width > 0 ? domain->Width : 1;
-    if (msg->gpl_Initial || data->width != width)
-        status = RebuildLines(cl, o, linelist, font, width, cancellable);
+    width  = domain->Width  > 0 ? domain->Width  : 1;
+    height = domain->Height > 0 ? domain->Height : 1;
+    if (msg->gpl_Initial)
+        data->width = 0; /* the font may have changed */
 
-    unit     = font->tf_XSize; /* the superclass adopts si_HorizUnit */
-    total    = data->lines ? data->lines->rows.rows : 0;
-    visible  = domain->Height > 0 ? domain->Height / font->tf_YSize : 0;
-    htotal   = ((data->lines ? data->lines->rows.width : 0) + unit - 1) / unit;
-    hvisible = width / unit;
-    top      = total  > visible  ? total  - visible  : 0;
-    left     = htotal > hvisible ? htotal - hvisible : 0;
-    if (si->si_TopVert >= 0 && (ULONG)si->si_TopVert < top)
-        top = si->si_TopVert;
-    if (si->si_TopHoriz >= 0 && (ULONG)si->si_TopHoriz < left)
-        left = si->si_TopHoriz;
+    /* Positions change their unit between view and text. */
+    before = data->view;
+    if (data->failed)
+        data->failed = FALSE;
+    else
+        status = ViewLayout(&data->view, data->doc, msg->gpl_GInfo ? msg->gpl_GInfo->gi_Screen : NULL,
+                            data->view ? si->si_TopVert  : (LONG)(si->si_TopVert  * si->si_VertUnit  / VIEW_VERT_UNIT),
+                            data->view ? si->si_TopHoriz : (LONG)(si->si_TopHoriz * si->si_HorizUnit / VIEW_HORIZ_UNIT),
+                            width, height, cancellable);
+    if (status == AMDT_OK)
+    {
+        ViewGetRange(data->view, &range);
+        vunit    = VIEW_VERT_UNIT;
+        hunit    = VIEW_HORIZ_UNIT;
+        nominalv = 480;
+        nominalh = 640;
+    }
+    else if (status != AMDT_CANCELLED)
+    {
+        ULONG last, rows, columns;
 
-    si->si_VertUnit  = font->tf_YSize;
-    si->si_VisVert   = visible;
-    si->si_TotVert   = total;
-    si->si_HorizUnit = unit;
-    si->si_VisHoriz  = hvisible;
-    si->si_TotHoriz  = htotal;
+        if (data->view)
+        {
+            ViewFree(data->view);
+            data->view   = NULL;
+            data->width  = 0;
+        }
+        status = AMDT_OK;
+        if (data->width != width)
+            status = RebuildLines(cl, o, linelist, font, width, cancellable);
 
-    ReleaseSemaphore(&si->si_Lock);
+        vunit    = font->tf_YSize;
+        hunit    = font->tf_XSize; /* the superclass adopts si_HorizUnit */
+        nominalv = 24 * vunit;
+        nominalh = 80 * hunit;
+        rows     = data->lines ? data->lines->rows.rows : 0;
+        columns  = ((data->lines ? data->lines->rows.width : 0) + hunit - 1) / hunit;
+        range.total    = rows;
+        range.visible  = height / vunit;
+        range.htotal   = columns;
+        range.hvisible = width / hunit;
+        last      = rows > (ULONG)range.visible ? rows - range.visible : 0;
+        range.top = si->si_TopVert < 0 ? last : si->si_TopVert * (si->si_VertUnit > 0 ? (ULONG)si->si_VertUnit : vunit) / vunit;
+        if ((ULONG)range.top > last)
+            range.top = last;
+        last       = columns > (ULONG)range.hvisible ? columns - range.hvisible : 0;
+        range.left = si->si_TopHoriz < 0 ? last : si->si_TopHoriz * (si->si_HorizUnit > 0 ? (ULONG)si->si_HorizUnit : hunit) / hunit;
+        if ((ULONG)range.left > last)
+            range.left = last;
+    }
+
+    /* A gesture belongs to the view that it began in. */
+    if (data->view != before)
+        data->pressed = FALSE;
 
     /* Cancelled means that a layout for a newer size follows. */
     if (status != AMDT_CANCELLED)
     {
         struct TagItem tags[] =
         {
-            { GA_ID,            G(o)->GadgetID      },
-            { DTA_VisibleVert,  visible             },
-            { DTA_TotalVert,    total               },
-            { DTA_NominalVert,  24 * font->tf_YSize },
-            { DTA_VertUnit,     font->tf_YSize      },
-            { DTA_TopVert,      top                 },
-            { DTA_VisibleHoriz, hvisible            },
-            { DTA_TotalHoriz,   htotal              },
-            { DTA_NominalHoriz, 80 * font->tf_XSize },
-            { DTA_HorizUnit,    unit                },
-            { DTA_TopHoriz,     left                },
-            { DTA_Title,        (IPTR)title         },
-            { DTA_Busy,         FALSE               },
-            { DTA_Sync,         TRUE                },
-            { TAG_DONE,         0                   }
+            { GA_ID,            G(o)->GadgetID },
+            { DTA_VisibleVert,  range.visible  },
+            { DTA_TotalVert,    range.total    },
+            { DTA_NominalVert,  nominalv       },
+            { DTA_VertUnit,     vunit          },
+            { DTA_TopVert,      range.top      },
+            { DTA_VisibleHoriz, range.hvisible },
+            { DTA_TotalHoriz,   range.htotal   },
+            { DTA_NominalHoriz, nominalh       },
+            { DTA_HorizUnit,    hunit          },
+            { DTA_TopHoriz,     range.left     },
+            { DTA_Title,        (IPTR)title    },
+            { DTA_Busy,         FALSE          },
+            { DTA_Sync,         TRUE           },
+            { TAG_DONE,         0              }
         };
-        Notify(o, msg->gpl_GInfo, tags);
-    }
 
-    return total;
+        if (!data->view && si->si_VertUnit != (LONG)vunit)
+            SetAttrs(o, DTA_TopVert, range.top, DTA_TopHoriz, range.left, TAG_DONE); /* was in the view's unit */
+        si->si_VertUnit  = vunit;
+        si->si_VisVert   = range.visible;
+        si->si_TotVert   = range.total;
+        si->si_HorizUnit = hunit;
+        si->si_VisHoriz  = range.hvisible;
+        si->si_TotHoriz  = range.htotal;
+        if (data->view)
+        {
+            si->si_TopVert  = range.top;
+            si->si_TopHoriz = range.left;
+        }
+        data->rich = data->view != NULL;
+        ReleaseSemaphore(&si->si_Lock);
+        __sync_synchronize();
+        missed = data->missed;
+        if (msg->gpl_GInfo)
+            data->answered = missed; /* DTA_Sync is among the tags */
+        Notify(o, msg->gpl_GInfo, tags);
+        return range.total;
+    }
+    Unlock(cl, o, msg->gpl_GInfo);
+
+    return si->si_TotVert;
+}
+
+/* The view cannot draw (memory): lay out again, which then gives text. */
+static void GiveUpView(Class *cl, Object *o, struct GadgetInfo *ginfo)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+    struct gpLayout      layout;
+
+    if (data->failed || !ginfo)
+        return;
+    data->failed       = TRUE;
+    data->pressed      = FALSE;
+    layout.MethodID    = GM_LAYOUT;
+    layout.gpl_GInfo   = ginfo;
+    layout.gpl_Initial = FALSE;
+    DoAsyncLayout(o, &layout);
+}
+
+/* The caller holds si_Lock. */
+static void DrawView(Class *cl, Object *o, struct GadgetInfo *ginfo, struct RastPort *rp)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    struct IBox          *domain = NULL;
+
+    if (GetDTAttrs(o, DTA_Domain, (IPTR)&domain, TAG_DONE) == 1 && domain &&
+        ViewDraw(data->view, rp, domain->Left, domain->Top, si->si_TopVert, si->si_TopHoriz) != AMDT_OK)
+        GiveUpView(cl, o, ginfo);
+}
+
+IPTR Markdown__GM_RENDER(Class *cl, Object *o, struct gpRender *msg)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+
+    if (!data->rich)
+        return DoSuperMethodA(cl, o, (Msg)msg);
+    /* The end of the layout asks for a new drawing. */
+    if (si->si_Flags & DTSIF_LAYOUT)
+        return 0;
+    if (!AttemptSemaphore(&si->si_Lock))
+    {
+        AROS_ATOMIC_INC(data->missed); /* see Unlock() */
+        __sync_synchronize();
+        if (!AttemptSemaphore(&si->si_Lock))
+            return 0;
+    }
+    if (data->view && !(si->si_Flags & DTSIF_LAYOUT))
+        DrawView(cl, o, msg->gpr_GInfo, msg->gpr_RPort);
+    Unlock(cl, o, msg->gpr_GInfo);
+
+    return 1;
+}
+
+/* An event for the view; the caller holds si_Lock. */
+static void Handle(Class *cl, Object *o, struct GadgetInfo *ginfo, enum ViewInput input, LONG x, LONG y)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    struct ViewResult     result;
+    struct RastPort      *rp;
+
+    if (ViewHandle(data->view, input, x, y, &result) != AMDT_OK)
+    {
+        free(result.text);
+        GiveUpView(cl, o, ginfo);
+        return;
+    }
+    if (result.scrolled)
+    {
+        struct ViewRange range;
+
+        ViewGetRange(data->view, &range);
+        si->si_TopVert  = range.top;
+        si->si_TopHoriz = range.left;
+    }
+    if (result.redraw && (rp = ObtainGIRPort(ginfo)))
+    {
+        DrawView(cl, o, ginfo, rp);
+        ReleaseGIRPort(rp);
+    }
+    if (result.scrolled)
+    {
+        struct TagItem tags[] =
+        {
+            { GA_ID,        G(o)->GadgetID  },
+            { DTA_TopVert,  si->si_TopVert  },
+            { DTA_TopHoriz, si->si_TopHoriz },
+            { TAG_DONE,     0               }
+        };
+        Notify(o, ginfo, tags);
+    }
+    if (result.text)
+        ClipTextLater(result.text, result.length);
+}
+
+/* Also GM_HANDLEINPUT. */
+IPTR Markdown__GM_GOACTIVE(Class *cl, Object *o, struct gpInput *msg)
+{
+    struct MarkdownData  *data  = INST_DATA(cl, o);
+    struct DTSpecialInfo *si    = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    struct InputEvent    *event = msg->gpi_IEvent;
+    LONG                  x = msg->gpi_Mouse.X, y = msg->gpi_Mouse.Y;
+    IPTR                  retval = GMR_MEACTIVE;
+
+    /* Who gets GM_GOACTIVE gets all up to GM_GOINACTIVE, or the gesture ends:
+     * a layout may change between view and text in the middle of it. */
+    if (msg->MethodID == GM_GOACTIVE)
+        data->active = data->rich;
+    if (data->active != data->rich)
+        return GMR_NOREUSE;
+    if (!data->active)
+        return DoSuperMethodA(cl, o, (Msg)msg);
+    if (!event)
+        return GMR_NOREUSE; /* activated without the mouse: nothing to do */
+    if (!AttemptSemaphore(&si->si_Lock))
+        return GMR_NOREUSE;
+    if (!data->view || (si->si_Flags & DTSIF_LAYOUT))
+        retval = GMR_NOREUSE;
+    else if (event->ie_Class == IECLASS_TIMER)
+    {
+        if (data->pressed)
+            Handle(cl, o, msg->gpi_GInfo, VIEW_TICK, x, y);
+    }
+    else if (event->ie_Class == IECLASS_RAWMOUSE && event->ie_Code == SELECTDOWN)
+    {
+        ULONG secs = event->ie_TimeStamp.tv_secs, micros = event->ie_TimeStamp.tv_micro;
+        BOOL  twice = data->secs && DoubleClick(data->secs, data->micros, secs, micros);
+
+        Handle(cl, o, msg->gpi_GInfo, twice ? VIEW_WORD : VIEW_DOWN, x, y);
+        data->pressed = TRUE;
+        data->secs    = twice ? 0 : secs;
+        data->micros  = micros;
+    }
+    else if (event->ie_Class == IECLASS_RAWMOUSE && event->ie_Code == SELECTUP)
+    {
+        retval = GMR_NOREUSE;
+        if (data->pressed)
+        {
+            char *text;
+            ULONG length;
+
+            data->pressed = FALSE;
+            Handle(cl, o, msg->gpi_GInfo, VIEW_UP, x, y);
+            /* As the superclass: what was selected goes to the clipboard,
+             * unless the client uses drag selection for itself. */
+            if (!data->failed && !(si->si_Flags & DTSIF_DRAGSELECT) &&
+                ViewSelection(data->view, &text, &length) == AMDT_OK && text)
+                ClipTextLater(text, length);
+        }
+    }
+    else if (event->ie_Class == IECLASS_RAWMOUSE && data->pressed)
+        Handle(cl, o, msg->gpi_GInfo, VIEW_MOVE, x, y);
+    Unlock(cl, o, msg->gpi_GInfo);
+
+    return retval;
+}
+
+IPTR Markdown__GM_GOINACTIVE(Class *cl, Object *o, struct gpGoInactive *msg)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+
+    if (!data->active)
+        return DoSuperMethodA(cl, o, (Msg)msg);
+    data->active = FALSE;
+    /* If a layout has the lock, the next press ends the old gesture. */
+    if (AttemptSemaphore(&si->si_Lock))
+    {
+        BOOL pressed = data->pressed;
+
+        data->pressed = FALSE;
+        if (data->view && pressed)
+            Handle(cl, o, msg->gpgi_GInfo, VIEW_CANCEL, 0, 0);
+        Unlock(cl, o, msg->gpgi_GInfo);
+    }
+    return 0;
 }
 
 IPTR Markdown__OM_NEW(Class *cl, Object *o, struct opSet *msg)
@@ -291,6 +588,7 @@ IPTR Markdown__OM_DISPOSE(Class *cl, Object *o, Msg msg)
     /* The list is in the superclass data, its nodes are ours. */
     if (GetDTAttrs(o, TDTA_LineList, (IPTR)&linelist, TAG_DONE) && linelist)
         NewList(linelist);
+    ViewFree(data->view);
     FreeLines(data->lines);
     FreeLines(data->retired);
     amdt_free(data->doc);
@@ -349,29 +647,96 @@ IPTR Markdown__DTM_ASYNCLAYOUT(Class *cl, Object *o, struct gpLayout *msg)
     return Layout(cl, o, msg, TRUE);
 }
 
-/* Also DTM_WRITE and DTM_PRINT. The superclass reads the line list, possibly on another
- * process, while a layout may replace it. Holding si_Lock instead would stop
- * the application at its next layout until the printer is done. */
-IPTR Markdown__DTM_COPY(Class *cl, Object *o, Msg msg)
+/* The superclass reads the line list, possibly on another process, while a
+ * layout may replace it. Holding si_Lock all that time would stop the application
+ * at its next layout until the printer is done. */
+static IPTR ReadLines(Class *cl, Object *o, Msg msg)
 {
     struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
     struct MarkdownLines *unused = NULL;
     IPTR                  retval;
 
-    Forbid();
+    ObtainSemaphore(&si->si_Lock);
     data->readers++;
-    Permit();
+    Unlock(cl, o, ((struct dtGeneral *)msg)->dtg_GInfo);
 
+    NeedLines(cl, o, ((struct dtGeneral *)msg)->dtg_GInfo);
     retval = DoSuperMethodA(cl, o, msg);
 
-    Forbid();
+    ObtainSemaphore(&si->si_Lock);
     if (!--data->readers)
     {
         unused        = data->retired;
         data->retired = NULL;
     }
-    Permit();
+    Unlock(cl, o, ((struct dtGeneral *)msg)->dtg_GInfo);
     FreeLines(unused);
 
     return retval;
+}
+
+/* The text selected in the view, or NULL. */
+static char *Selected(Class *cl, Object *o, struct GadgetInfo *ginfo, ULONG *length)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    char                 *text = NULL;
+
+    if (!data->rich)
+        return NULL;
+    ObtainSemaphore(&si->si_Lock);
+    if (data->view)
+        ViewSelection(data->view, &text, length);
+    Unlock(cl, o, ginfo);
+    return text;
+}
+
+IPTR Markdown__DTM_CLEARSELECTED(Class *cl, Object *o, struct dtGeneral *msg)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+
+    if (!data->rich)
+        return DoSuperMethodA(cl, o, (Msg)msg);
+    ObtainSemaphore(&si->si_Lock);
+    if (data->view)
+        Handle(cl, o, msg->dtg_GInfo, VIEW_CLEAR, 0, 0);
+    Unlock(cl, o, msg->dtg_GInfo);
+    return 1;
+}
+
+/* The selection, or the whole document as text. */
+IPTR Markdown__DTM_COPY(Class *cl, Object *o, struct dtGeneral *msg)
+{
+    ULONG length;
+    char *text = Selected(cl, o, msg->dtg_GInfo, &length);
+
+    if (!text)
+        return ReadLines(cl, o, (Msg)msg);
+    ClipText(text, length);
+    free(text);
+    return 1;
+}
+
+/* Raw is the selected text, or the source; IFF is FTXT. */
+IPTR Markdown__DTM_WRITE(Class *cl, Object *o, struct dtWrite *msg)
+{
+    ULONG length;
+    char *text = msg->dtw_FileHandle ? Selected(cl, o, msg->dtw_GInfo, &length) : NULL;
+    IPTR  retval;
+
+    if (!text)
+        return ReadLines(cl, o, (Msg)msg);
+    if (msg->dtw_Mode == DTWM_RAW)
+        retval = Write(msg->dtw_FileHandle, text, length) == (LONG)length;
+    else
+        retval = WriteText(msg->dtw_FileHandle, text, length);
+    free(text);
+    return retval;
+}
+
+IPTR Markdown__DTM_PRINT(Class *cl, Object *o, Msg msg)
+{
+    return ReadLines(cl, o, msg);
 }
