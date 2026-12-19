@@ -1,0 +1,8 @@
+# Development instructions
+
+AROS toolchains, SDKs and working rules live in `~/aros-sdk` (own git repository). Follow `~/aros-sdk/POLICY.md` and `~/aros-sdk/WORKFLOW.md`; read and update `~/aros-sdk/WORKSPACES.md` before creating, switching, building in, testing with or deleting any AROS worktree, build, image or shared host resource. Work only in directories your agent owns.
+
+Project notes:
+
+- `docs/native-next.md` is the work-order checklist; the R0-R6 gates it references stay authoritative. Host success is not a native gate pass.
+- `make test` needs no AROS SDK. `tests/aros/run.sh` is the native check; builds and runs stay in the ignored `build/`.

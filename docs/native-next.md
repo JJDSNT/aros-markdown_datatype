@@ -120,6 +120,30 @@ remains independent of Sapience, Bellatrix and other application projects.
   verifying architecture/build ID, provenance and hashes; local tooling
   does not require Bellatrix or Sapience.
 
+## Native checkpoint: portable core and type detection (2026-12-19)
+
+`tests/aros/run.sh` boots hosted x86-64 (aros-sdk pair `2026-12-12-37ec9a91d0-image`)
+and checks, in the guest:
+
+- the four portable core test programs, and that the semantic JSON of
+  `tests/fixtures/render.md` is byte-identical to the Linux host output;
+- `native/Markdown.dtd` against 28 files: 19 Markdown documents, 9 others
+  that must keep their previous type.
+
+Detection design: datatypes.library classifies the first 64 bytes, and any
+UTF-8 continuation byte 0x80-0x9F (except 0x9B) makes a file binary. ASCII
+files with no specific type are also looked up in the binary list, so one
+`DTF_BINARY` descriptor with a name pattern covers both; no AROS change is
+needed. `Priority=3` puts the name ahead of two- and three-letter signatures
+(`P1`, `DOS`, `ID3`) that real documents can start with. Consequences: a
+binary file named `.md` (for example a Mega Drive ROM) is also selected, so
+the class must reject it cleanly; IFF files are still recognised as IFF.
+
+Do not install the descriptor without the class: opening a Markdown file then
+fails with DTERROR_UNKNOWN_DATATYPE (2000), where plain ASCII ones used to
+open as text. This is partial R0/R1 evidence, not an accepted gate: the class,
+clipboard sources and big-endian m68k remain open.
+
 ## Native sequence once SDK and hosted/test targets are available
 
 | Work | Existing gate | Acceptance evidence |

@@ -1,0 +1,9 @@
+# DataType Description for Markdown
+Name=Markdown
+Version=$VER: Markdown 0.1 (19.12.2026)
+BaseName=markdown
+Pattern=#?.(md|markdown)
+GroupID=text
+ID=mkdn
+Flags=DTF_BINARY
+Priority=3

@@ -6,7 +6,7 @@ This is an independent contribution to the native AROS document infrastructure.
 
 ## Status
 
-Portable core implementation began — **no AROS binary or installed DataType exists in this repository yet.**
+Portable core implementation began — **no DataType class exists in this repository yet.** The portable core passes its tests on hosted x86-64 AROS and a type descriptor is qualified there; see the [native checkpoint](docs/native-next.md#native-checkpoint-portable-core-and-type-detection-2026-12-19).
 
 The first source audit identified the existing AROS HTML and AmigaGuide DataTypes, fixed-font restrictions in the text superclass, and UTF-8 detection and rendering constraints. A Linux host smoke probe of MD4C v0.6.0 has validated the event-oriented parser approach, but AROS runtime qualification is still pending.
 
