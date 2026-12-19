@@ -118,7 +118,7 @@ Add these qualification tasks to R3/R5 of research 0001:
 | C2: native rendering | DataType GM_RENDER blits an opaque Cairo surface/tile to its clipped RastPort; correct RGB swatches, UTF-8 accented words, fonts of different sizes, line/ruler/box. No app-level MUI dependency. Validate endian/stride and HIDD vs low-depth failure/fallback. |
 | C3: Unicode | Explicit UTF-8 validation; missing charset data fallback; charset legacy mapping (optional); utf8proc grapheme boundaries; same-font HarfBuzz/Cairo glyph positioning. Mixed scripts, NFC/NFD, clipping and selection/copy logical order. No incorrect claims of full bidi/fallback. |
 | C4: scalability and interaction | Reflow without reparsing, font fallback, link hit-test, table width, local images via native DataTypes, dirty tile scrolling, memory cap, resize/cancel/close. Mixed-direction/break opportunities using measured ICU or equivalent if full profile demands it. |
-| C5: architectural selection | Compare installed size, CPU, peak resident memory, quality and port compatibility across line-list/plain native backend and Cairo backend. Decide production class, release feature set, contribution repository and licenses. |
+| C5: architectural selection | Compare installed size, CPU, peak resident memory, quality and port compatibility across line-list/plain native backend and Cairo backend. Decide production class, release feature set, contribution repository and licenses. **Closed 2026-12-19** as a choice between architectures: see [the decision](../architecture.md). Licences and contribution repository stay open. |
 
 All C gates are pending native qualification. No new dependencies have been imported or AROS core files changed in this research round.
 

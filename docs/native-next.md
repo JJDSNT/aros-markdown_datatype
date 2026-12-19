@@ -6,6 +6,9 @@ not a new independent roadmap. Keep R0–R6 as the authoritative acceptance
 gates. Do not count host success as a native gate pass. The DataType
 remains independent of Sapience, Bellatrix and other application projects.
 
+The architecture, including which renderer ships, is settled in
+[architecture.md](architecture.md).
+
 ## What can be advanced before AROS access
 
 - [x] Portable semantic parser/layout/shaping, host Cairo image rendering,

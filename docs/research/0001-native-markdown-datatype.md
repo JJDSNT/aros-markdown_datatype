@@ -138,7 +138,7 @@ The initial descriptor, parser and serialized renderer proofs are not blocked on
 ## 8. Open decisions
 
 1. Descriptor recognition strategy (DTF_BINARY, checker or targeted UTF-8 detector fix) and public group/ID.
-2. Final rich rendering backend, fonts/shaping and UTF-8 clipboard policy.
+2. Final rich rendering backend, fonts/shaping and UTF-8 clipboard policy. Backend settled 2026-12-19: [one rich renderer](../architecture.md).
 3. Which GFM features are mandatory for initial release; raw HTML inert-text vs omission; optional footnotes/admonitions later.
 4. Exact external-link and local-image policy; picture DataType failure/fallback.
 5. Licensing for original code and third-party imports, AROS-compatible build/packaging, resource limits based on measured m68k footprint.
