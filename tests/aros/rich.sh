@@ -4,25 +4,34 @@
 # objects at once, refused memory, leaks, and MultiView.
 #
 # usage: tests/aros/rich.sh      (after native/ports/build.sh and tests.sh, host and aros)
+#   PROFILE       cairo or bidi (default)
+#   BUILD_ONLY=1  stop before the guest
 #   AROS_RUN_TIMEOUT  seconds before the guest is killed (default 400)
 set -eu
 cd "$(dirname "$0")/../.."
 root=$PWD
 pair=$(realpath -e "$HOME/aros-sdk/hosted-x86_64/current")
-obj=build/aros; run=$root/build/aros-rich; host=build/render-host
+profile=${PROFILE:-bidi}
+case $profile in
+bidi) host=build/render-host bidi=1 ;;
+cairo) host=build/render-host-cairo bidi=0 ;;
+*) echo "PROFILE=$profile has no rich view" >&2; exit 2 ;;
+esac
+obj=build/aros; run=$root/build/aros-rich-$profile
 "$HOME/aros-sdk/tools/disk-check.sh" "$root/build"
 
-make -j4 -f native/Makefile PAIR="$pair" BUILD=$obj
-make -j4 -f native/Makefile PAIR="$pair" BUILD=$obj MODULE=mdfault \
+make -j4 -f native/Makefile PROFILE=$profile PAIR="$pair" BUILD=$obj
+make -j4 -f native/Makefile PROFILE=$profile PAIR="$pair" BUILD=$obj MODULE=mdfault \
 	DESCRIPTOR=tests/aros/Mdfault.dtd MODULE_DEFS=-DAMDT_TEST_FAULTS
-for m in markdown mdfault; do python3 tests/aros/module_libraries.py $obj/native/$m/$m.datatype "$pair/guest"; done
-"$pair/bin/x86_64-aros-gcc" -O2 -Wall -Wextra -Wno-pointer-sign -Werror -Inative tests/aros/dtview.c -o $obj/dtview
+for m in markdown mdfault; do python3 tests/aros/module_libraries.py $obj/$profile/$m/$m.datatype "$pair/guest"; done
+"$pair/bin/x86_64-aros-gcc" -O2 -Wall -Wextra -Wno-pointer-sign -Werror -Inative tests/aros/dtview.c -o $obj/$profile/dtview
 ports="env PKG_CONFIG_LIBDIR=$root/build/ports/host/lib/pkgconfig pkg-config"
-make -j4 BUILD=$host HB_CFLAGS="$($ports --cflags harfbuzz)" HB_LIBS= \
+make -j4 BUILD=$host BIDI=$bidi HB_CFLAGS="$($ports --cflags harfbuzz)" HB_LIBS= \
 	CAIRO_CFLAGS="$($ports --cflags cairo freetype2)" CAIRO_LIBS= $host/libamdt-view.a $host/libamdt.a
 gcc -O2 -Wall -Wextra -Iinclude $($ports --cflags cairo) tests/aros/host_view.c $host/libamdt-view.a $host/libamdt.a \
 	$($ports --static --libs harfbuzz cairo freetype2) -o $host/host-view
 
+[ "${BUILD_ONLY:-0}" = 0 ] || exit 0
 rm -rf "$run"
 mkdir -p "$run/inputs/C" "$run/inputs/S" "$run/inputs/out" "$run/inputs/Classes/DataTypes" \
 	"$run/inputs/Devs/DataTypes" "$run/fonts" "$run/upper" "$run/ovl-work" "$run/merged"
@@ -30,10 +39,10 @@ mkdir -p "$run/inputs/C" "$run/inputs/S" "$run/inputs/out" "$run/inputs/Classes/
 for f in Sans=VeraSans Sans-Bold=VeraSansBold Sans-Oblique=VeraSansItalic Sans-BoldOblique=VeraSansBoldItalic SansMono=VeraMono; do
 	ln -s "$pair/guest/Fonts/TrueType/${f#*=}.ttf" "$run/fonts/DejaVu${f%=*}.ttf"
 done
-cp $obj/dtview "$run/inputs/C/"
-cp $obj/native/markdown/markdown.datatype $obj/native/mdfault/mdfault.datatype "$run/inputs/Classes/DataTypes/"
+cp $obj/$profile/dtview "$run/inputs/C/"
+cp $obj/$profile/markdown/markdown.datatype $obj/$profile/mdfault/mdfault.datatype "$run/inputs/Classes/DataTypes/"
 mkdir -p "$run/inputs/new"
-cp $obj/native/markdown/Markdown $obj/native/mdfault/Mdfault "$run/inputs/new/"
+cp $obj/$profile/markdown/Markdown $obj/$profile/mdfault/Mdfault "$run/inputs/new/"
 python3 tests/aros/viewing.py rich "$run/inputs"
 $host/host-view plan "$run/fonts" "$run/inputs/rich.md" 560 380 > "$run/plan"
 cut -f1 "$run/plan" > "$run/inputs/steps"

@@ -92,6 +92,12 @@ static amdt_status egc_script(const char *s,const unsigned char *flags,uint32_t 
         if(cp=='\t') *substitute=AMDT_SHAPED_BLANK;
         else if(hb_unicode_general_category(u,cp)==HB_UNICODE_GENERAL_CATEGORY_CONTROL)
             *substitute=AMDT_SHAPED_MISSING;
+#ifdef AMDT_WITHOUT_BIDI
+        /* Better a mark than letters in the wrong order. The three are the
+         * right-to-left characters that several scripts share. */
+        else if(hb_script_get_horizontal_direction(sc)==HB_DIRECTION_RTL ||
+                cp==0x61b || cp==0x61f || cp==0x640) *substitute=AMDT_SHAPED_MISSING;
+#endif
         if(script==HB_SCRIPT_COMMON && sc!=HB_SCRIPT_INHERITED && sc!=HB_SCRIPT_UNKNOWN) script=sc;
     } while(*pos<end && !boundary(flags,*pos));
     *out=script; return AMDT_OK;

@@ -7,36 +7,40 @@
 #
 # usage: tests/aros/run.sh            (after `make deps` and native/ports/build.sh aros)
 #   AROS_TOOLS    directory with the AROS host tools genmodule and createdtdesc
+#   PROFILE       native, cairo or bidi (default)
+#   BUILD_ONLY=1  stop before the guest
 #   AROS_RUN_TIMEOUT  seconds before the guest is killed (default 240)
 set -eu
 cd "$(dirname "$0")/../.."
 root=$PWD
 pair=$(realpath -e "$HOME/aros-sdk/hosted-x86_64/current")
+profile=${PROFILE:-bidi}
 obj=build/aros
-run=$root/build/aros-run
+run=$root/build/aros-run-$profile
 tests="test-amdt test-layout test-interaction test-display test-textrows"
 "$HOME/aros-sdk/tools/disk-check.sh" "$root/build"
 
 targets=; for t in $tests amdt-dump; do targets="$targets $obj/$t"; done
 make -j4 BUILD=$obj CC="$pair/bin/x86_64-aros-gcc" AR="$pair/bin/x86_64-aros-ar" $targets
 make -j4 BUILD=build/host build/host/amdt-dump build/host/test-textrows
-make -f native/Makefile PAIR="$pair" BUILD=$obj
-make -f native/Makefile PAIR="$pair" BUILD=$obj MODULE=mdfault \
+make -f native/Makefile PROFILE=$profile PAIR="$pair" BUILD=$obj
+make -f native/Makefile PROFILE=$profile PAIR="$pair" BUILD=$obj MODULE=mdfault \
 	DESCRIPTOR=tests/aros/Mdfault.dtd MODULE_DEFS=-DAMDT_TEST_FAULTS
 for t in dtprobe dtview; do
-	"$pair/bin/x86_64-aros-gcc" -O2 -Wall -Wextra -Wno-pointer-sign -Werror -Inative tests/aros/$t.c -o $obj/$t
+	"$pair/bin/x86_64-aros-gcc" -O2 -Wall -Wextra -Wno-pointer-sign -Werror -Inative tests/aros/$t.c -o $obj/$profile/$t
 done
 
+[ "${BUILD_ONLY:-0}" = 0 ] || exit 0
 rm -rf "$run"
 mkdir -p "$run/inputs/C" "$run/inputs/S" "$run/inputs/out" "$run/inputs/new" \
 	"$run/inputs/Classes/DataTypes" \
 	"$run/upper" "$run/ovl-work" "$run/merged"
-for t in $tests amdt-dump dtprobe dtview; do cp "$obj/$t" "$run/inputs/C/"; done
+for t in $tests amdt-dump $profile/dtprobe $profile/dtview; do cp "$obj/$t" "$run/inputs/C/"; done
 cp tests/fixtures/render.md "$run/inputs/render.md"
 python3 tests/aros/detection.py make "$run/inputs/cases"
 python3 tests/aros/viewing.py make "$run/inputs"
-cp $obj/native/markdown/Markdown $obj/native/mdfault/Mdfault "$run/inputs/new/"
-cp $obj/native/markdown/markdown.datatype $obj/native/mdfault/mdfault.datatype \
+cp $obj/$profile/markdown/Markdown $obj/$profile/mdfault/Mdfault "$run/inputs/new/"
+cp $obj/$profile/markdown/markdown.datatype $obj/$profile/mdfault/mdfault.datatype \
 	"$run/inputs/Classes/DataTypes/"
 {
 	echo 'FailAt 21'

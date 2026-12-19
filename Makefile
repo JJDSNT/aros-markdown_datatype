@@ -240,7 +240,14 @@ else
 $(error Unsupported SHEENBIDI_VERSION $(SHEENBIDI_VERSION))
 endif
 BIDI_INPUTS = $(wildcard $(SHEENBIDI_DIR)/Headers/*.h $(SHEENBIDI_DIR)/Headers/SheenBidi/*.h $(SHEENBIDI_DIR)/Source/*.h $(SHEENBIDI_DIR)/Source/*.c $(SHEENBIDI_DIR)/Source/*/*.h $(SHEENBIDI_DIR)/Source/*/*.c)
+# BIDI=0: left-to-right text only, without SheenBidi. Needs a BUILD of its own.
+BIDI ?= 1
+ifeq ($(BIDI),0)
+CPPFLAGS += -DAMDT_WITHOUT_BIDI=1
+BIDI_OBJS = $(BUILD)/amdt_bidi.o
+else
 BIDI_OBJS = $(BUILD)/amdt_bidi.o $(BUILD)/sheenbidi.o
+endif
 
 .PHONY: bidi-deps check-bidi-deps test-bidi test-bidi-properties test-bidi-alloc
 bidi-deps:
@@ -271,8 +278,13 @@ endif
 $(BUILD)/sheenbidi.o: $(SHEENBIDI_DIR)/Source/SheenBidi.c $(BIDI_INPUTS) $(BIDI_OVERRIDE) | $(BUILD) check-bidi-deps
 	$(CC) $(CPPFLAGS) $(BIDI_INCLUDES) $(BIDI_PROVIDER_FLAGS) -DSB_CONFIG_UNITY $(CFLAGS) $(DEP_WARN) -c $< -o $@
 
+ifeq ($(BIDI),0)
+$(BUILD)/amdt_bidi.o: src/amdt_bidi.c include/amdt_bidi.h include/amdt_display.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+else
 $(BUILD)/amdt_bidi.o: src/amdt_bidi.c include/amdt_bidi.h include/amdt_display.h $(BIDI_INPUTS) | $(BUILD) check-bidi-deps
 	$(CC) $(CPPFLAGS) $(BIDI_INCLUDES) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+endif
 
 $(BUILD)/test-bidi: tests/test_bidi.c $(BIDI_OBJS) $(BUILD)/libamdt.a
 	$(CC) $(CPPFLAGS) $(BIDI_INCLUDES) $(CFLAGS) $(CORE_WARN) $< $(BIDI_OBJS) $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
@@ -400,8 +412,15 @@ $(BUILD)/test-bidi-viewer: tests/test_bidi_viewer.c tools/host_fonts.h $(BUILD)/
 test-bidi-viewer: $(BUILD)/test-bidi-viewer
 	$(BUILD)/test-bidi-viewer "$(CAIRO_FONT_DIR)" "$(BUILD)/markdown-bidi-viewer.png"
 
+RICH_OBJS = $(BUILD)/amdt_viewer_bidi.o $(BUILD)/amdt_cairo_bidi_page.o $(BUILD)/amdt_cairo_bidi.o $(BIDI_SHAPE_OBJS) $(BUILD)/amdt_hb.o
+$(BUILD)/page-hash: tests/page_hash.c tools/host_fonts.h $(RICH_OBJS) $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(RICH_OBJS) $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
+# only in a build with BIDI=0
+$(BUILD)/test-ltr: tests/test_ltr.c tools/host_fonts.h $(RICH_OBJS) $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(RICH_OBJS) $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
+
 # Everything the native class links besides the core library.
-$(BUILD)/libamdt-view.a: $(BUILD)/amdt_viewer_bidi.o $(BUILD)/amdt_cairo_bidi_page.o $(BUILD)/amdt_cairo_bidi.o $(BIDI_SHAPE_OBJS) $(BUILD)/amdt_hb.o
+$(BUILD)/libamdt-view.a: $(RICH_OBJS)
 	rm -f $@
 	$(AR) rcs $@ $^
 

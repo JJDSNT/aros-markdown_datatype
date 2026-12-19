@@ -5,7 +5,8 @@
 extern "C" {
 #endif
 
-/* Optional Unicode 15.1 UAX #9 provider; internal API, not an AROS ABI.
+/* Optional UAX #9 provider; internal API, not an AROS ABI. Built with
+ * AMDT_WITHOUT_BIDI it needs no library, and everything has level 0.
  * Native-endian UTF-32 is private; public positions are logical UTF-8 bytes.
  * A single analysis is confined to its owner task. No mutable global cache. */
 typedef enum {

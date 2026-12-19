@@ -42,6 +42,7 @@ struct ViewResult
  * moves it to top/left first. AMDT_CANCELLED keeps the former state. Any
  * other failure means that this document, screen or system has no rich view
  * now: free the view and show text. */
+#ifndef AMDT_NO_VIEW
 amdt_status ViewLayout(struct MarkdownView **view, const amdt_document *doc, struct Screen *screen,
                        LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable);
 void        ViewFree(struct MarkdownView *view);
@@ -50,5 +51,19 @@ amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LON
 amdt_status ViewHandle(struct MarkdownView *view, enum ViewInput input, LONG x, LONG y, struct ViewResult *result);
 /* The selected text, or *text = NULL without a selection. */
 amdt_status ViewSelection(struct MarkdownView *view, char **text, ULONG *length);
+#else
+/* PROFILE=native: every document is shown by the superclass. */
+static inline amdt_status ViewLayout(struct MarkdownView **view, const amdt_document *doc, struct Screen *screen,
+                                     LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable)
+{ return AMDT_LIMIT; }
+static inline void ViewFree(struct MarkdownView *view) { }
+static inline void ViewGetRange(struct MarkdownView *view, struct ViewRange *range) { *range = (struct ViewRange){ 0 }; }
+static inline amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LONG y, LONG top, LONG left)
+{ return AMDT_LIMIT; }
+static inline amdt_status ViewHandle(struct MarkdownView *view, enum ViewInput input, LONG x, LONG y, struct ViewResult *result)
+{ *result = (struct ViewResult){ 0 }; return AMDT_LIMIT; }
+static inline amdt_status ViewSelection(struct MarkdownView *view, char **text, ULONG *length)
+{ *text = NULL; return AMDT_OK; }
+#endif
 
 #endif

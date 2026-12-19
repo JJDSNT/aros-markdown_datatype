@@ -10,20 +10,38 @@ BUILD ?= build/aros
 MODULE ?= markdown
 DESCRIPTOR ?= native/Markdown.dtd
 MODULE_DEFS ?=
-OUT = $(BUILD)/native/$(MODULE)
+# What the class can show, chosen here and never at run time:
+#   native  text drawn by text.datatype; no graphics library
+#   cairo   the rich view, for left-to-right text
+#   bidi    the rich view, for text of both directions
+PROFILE ?= bidi
+ifeq ($(filter native cairo bidi,$(PROFILE)),)
+$(error PROFILE is native, cairo or bidi, not "$(PROFILE)")
+endif
+OUT = $(BUILD)/$(PROFILE)/$(MODULE)
 # The graphics libraries of native/ports/build.sh, and the renderer's objects.
 PORTS ?= $(CURDIR)/build/ports/aros
-RENDER ?= build/render-aros
+RENDER ?= build/render-aros$(if $(filter cairo,$(PROFILE)),-cairo)
 PORTS_CONFIG = PKG_CONFIG_LIBDIR=$(PORTS)/lib/pkgconfig pkg-config
+ifeq ($(PROFILE),native)
+PROFILE_CFLAGS = -DAMDT_NO_VIEW
+PROFILE_LIBS = -lstdc
+VIEW =
+VIEW_OBJECTS =
+else
 PORTS_CFLAGS := $(shell $(PORTS_CONFIG) --cflags cairo freetype2 harfbuzz)
 # What native/libc.c replaces must not be linked; it says why.
 NOT_IN_A_CLASS = posixc stdcio stdc++ png z
 PORTS_LIBS := $(filter-out $(NOT_IN_A_CLASS:%=-l%), \
 	$(shell $(PORTS_CONFIG) --static --libs harfbuzz cairo freetype2)) -lstdc
+PROFILE_CFLAGS = $(PORTS_CFLAGS)
+PROFILE_LIBS = $(PORTS_LIBS)
+VIEW = $(RENDER)/libamdt-view.a
+VIEW_OBJECTS = $(OUT)/view.o $(OUT)/libc.o
+endif
 CC = $(PREFIX)gcc
 NATIVE_CFLAGS = -std=gnu11 -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-pointer-sign -Iinclude -Inative -I$(OUT) $(MODULE_DEFS)
 CORE = $(BUILD)/libamdt.a
-VIEW = $(RENDER)/libamdt-view.a
 
 .PHONY: all core renderer
 all: $(OUT)/$(MODULE).datatype $(OUT)/.descriptor
@@ -32,8 +50,10 @@ core:
 	$(MAKE) BUILD=$(BUILD) CC="$(CC)" AR="$(PREFIX)ar" $(CORE)
 $(CORE): core
 renderer:
-	$(MAKE) BUILD=$(RENDER) CC="$(CC)" AR="$(PREFIX)ar" HB_CFLAGS="$(PORTS_CFLAGS)" HB_LIBS= CAIRO_CFLAGS="$(PORTS_CFLAGS)" CAIRO_LIBS= $(VIEW)
+	$(MAKE) BUILD=$(RENDER) BIDI=$(if $(filter bidi,$(PROFILE)),1,0) CC="$(CC)" AR="$(PREFIX)ar" HB_CFLAGS="$(PORTS_CFLAGS)" HB_LIBS= CAIRO_CFLAGS="$(PORTS_CFLAGS)" CAIRO_LIBS= $(VIEW)
+ifneq ($(VIEW),)
 $(VIEW): renderer
+endif
 
 $(OUT)/.generated: native/markdown.conf $(GENMODULE)
 	mkdir -p $(OUT)
@@ -45,14 +65,14 @@ $(OUT)/start.o $(OUT)/end.o: $(OUT)/%.o: $(OUT)/.generated native/markdown_inter
 	$(CC) $(NATIVE_CFLAGS) -Wno-unused -include $(MODULE)_libdefs.h -c $(OUT)/$(MODULE)_$*.c -o $@
 
 $(OUT)/markdownclass.o $(OUT)/view.o $(OUT)/clip.o $(OUT)/libc.o: $(OUT)/%.o: native/%.c $(wildcard native/*.h include/*.h) $(OUT)/.generated
-	$(CC) $(NATIVE_CFLAGS) $(PORTS_CFLAGS) -Werror -c $< -o $@
+	$(CC) $(NATIVE_CFLAGS) $(PROFILE_CFLAGS) -Werror -c $< -o $@
 
 $(OUT)/memory.o: native/memory.c native/memory_faults.h | $(OUT)/.generated
 	$(CC) $(NATIVE_CFLAGS) -fno-builtin -Werror -c $< -o $@
 
-OBJECTS = $(OUT)/start.o $(OUT)/markdownclass.o $(OUT)/view.o $(OUT)/clip.o $(OUT)/libc.o $(OUT)/memory.o
+OBJECTS = $(OUT)/start.o $(OUT)/markdownclass.o $(OUT)/clip.o $(VIEW_OBJECTS) $(OUT)/memory.o
 $(OUT)/$(MODULE).datatype: $(OBJECTS) $(VIEW) $(CORE) $(OUT)/end.o
-	$(CC) -nostartfiles -static $(OBJECTS) $(VIEW) $(CORE) $(PORTS_LIBS) $(OUT)/end.o -Wl,-Map,$@.map -o $@.debug
+	$(CC) -nostartfiles -static $(OBJECTS) $(VIEW) $(CORE) $(PROFILE_LIBS) $(OUT)/end.o -Wl,-Map,$@.map -o $@.debug
 	@! grep -E 'lib(posixc|stdcio|stdc\+\+|png|z)\.a\(' $@.map || { echo "$@: see native/libc.c" >&2; rm $@.debug; exit 1; }
 	$(PREFIX)strip --strip-unneeded -o $@ $@.debug
 
