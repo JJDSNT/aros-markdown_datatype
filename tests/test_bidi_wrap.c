@@ -348,6 +348,55 @@ static void measured_words(void)
     CHECK(measured>lines/2);
     printf("  %u of %u lines measured by words, all equal to the shaped ones\n",measured,lines);
 }
+static uint64_t lines_hash(const amdt_bidi_wrapped *w)
+{
+    uint64_t h=14695981039346656037u; uint32_t i,k;
+    for(i=0;i<amdt_bidi_wrap_count(w);i++) {
+        const amdt_bidi_wrapped_line *l=amdt_bidi_wrap_get(w,i);
+        const uint32_t v[]={l->paragraph,l->offset,l->length,l->visible_length,l->y,l->width,l->ascent,l->descent,l->flags,l->base_level};
+        for(k=0;k<sizeof(v)/sizeof(v[0]);k++) h=(h^v[k])*1099511628211u;
+    }
+    return h;
+}
+/* Far more words than the table can hold. It is a memory of measures, not a
+ * limit: the lines are the same without it, with the smallest one, with the
+ * largest one, and with one full of the words of another text. */
+static void more_words_than_places(void)
+{
+    enum { WORDS=20000 };
+    char *text=malloc(WORDS*16u),*other=malloc(WORDS*16u);
+    static const uint32_t widths[]={90,333,600,1500};
+    uint32_t i,t,k,pass,n=0,m=0,lines=0,measured=0;
+    fixture f,g;
+    CHECK(text && other);
+    for(i=0;i<WORDS;i++) { /* the number in letters makes each word distinct */
+        uint32_t v=i,j; char tail[5]; for(j=0;j<4;j++) { tail[j]=(char)('a'+v%26); v/=26; } tail[4]=0;
+        n+=(uint32_t)sprintf(text+n,"%s%s%s ",i%7?"":"AV",tail,i%5?"":"fi");
+        m+=(uint32_t)sprintf(other+m,"%sx%s ",tail,i%3?"":"To");
+    }
+    text[n-1]=other[m-1]=0; f=build(text,AMDT_BIDI_AUTO_LTR); g=build(other,AMDT_BIDI_AUTO_LTR);
+    for(t=0;t<sizeof(widths)/sizeof(widths[0]);t++) {
+        uint64_t expected=0;
+        for(k=0;k<4;k++) {
+            amdt_bidi_words *words=k?amdt_bidi_words_create(k==1?1u:n):NULL;
+            amdt_bidi_wrap_options o; amdt_bidi_wrapped *w=NULL;
+            CHECK(!k || words);
+            amdt_bidi_wrap_options_init(&o); o.width=widths[t]*64u; o.words=words; o.measure=k!=0;
+            if(k==3) { OK(amdt_bidi_wrap_build(g.analysis,&fonts,&o,&w)); amdt_bidi_wrap_free(w); w=NULL; }
+            for(pass=0;pass<3;pass++) { /* again, with what the pass before left */
+                OK(amdt_bidi_wrap_build(f.analysis,&fonts,&o,&w));
+                if(!k && !pass) { expected=lines_hash(w); lines+=amdt_bidi_wrap_count(w); }
+                CHECK(lines_hash(w)==expected);
+                if(k==2 && !pass) measured+=amdt_bidi_wrap_statistics(w).measured;
+                amdt_bidi_wrap_free(w); w=NULL;
+            }
+            amdt_bidi_words_free(words);
+        }
+    }
+    CHECK(measured==lines);
+    release(&f); release(&g); free(text); free(other);
+    printf("  %u distinct words, table of at most 2048: %u lines, the same in every way\n",(unsigned)WORDS,lines);
+}
 static void moderate_scope(void)
 {
     unsigned i; char text[4001];
@@ -403,7 +452,7 @@ int main(int argc,char **argv)
     bold=load_hb(path); cjk=load_hb(argv[2]);
     CHECK(host_fonts_load(argv[1],&cairo_fonts)==AMDT_OK);
     RUN(exact_fit_and_trimming); RUN(mixed_reflow_and_logical_copy); RUN(cjk_grapheme_code);
-    RUN(mandatory_and_empty); RUN(budgets_and_cancel); RUN(same_as_exhaustive_search); RUN(measured_words); RUN(moderate_scope); RUN(real_pixels);
+    RUN(mandatory_and_empty); RUN(budgets_and_cancel); RUN(same_as_exhaustive_search); RUN(measured_words); RUN(more_words_than_places); RUN(moderate_scope); RUN(real_pixels);
     host_fonts_free(&cairo_fonts);
     amdt_hb_font_free(cjk); amdt_hb_font_free(bold); amdt_hb_font_free(regular);
     printf("%u bidi line-fitting/raster groups passed\n",groups);
