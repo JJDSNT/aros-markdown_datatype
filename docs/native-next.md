@@ -22,8 +22,8 @@ cache per renderer. R0-R6 stay the acceptance criteria.
 | A1 | Optimization of the [bidi compositor](bidi-compositor.md): no fixed ceilings, substitutes, bounded memory, linear cost | done |
 | A2 | [Native integration](native-class.md): shared fonts, own stack, serialized rendering, results made without memory refused, text as contingency | done on hosted x86-64 |
 | A3 | [Comparison](renderer-comparison.md) under equal conditions (gate C5) and incorporation of the optimizations | done: text rows by block, left-to-right shortcut, guess of breaks, adding of words, rare cancellation questions |
-| A4 | Internal convergence, [build profiles](build-profiles.md), comparative qualification | convergence shown, three profiles built, matrix automated and passing on hosted x86-64. Missing: i386 run, m68k, big-endian, SMP |
-| A5 | Architectural consolidation and final qualification for production | not started. Needs A4, FreeType (F1) and a decision on the profiles and the original compositor |
+| A4 | Internal convergence, [build profiles](build-profiles.md), comparative qualification | done, for Linux and hosted AROS x86-64: [criteria and evidence](build-profiles.md#qualified-scope). Nothing is claimed for other systems |
+| A5 | Portability, robustness and final qualification for production | open: [what it needs](#what-a5-needs) |
 
 ### Track B, the libraries
 
@@ -34,11 +34,34 @@ are the only plan for it. It does not hold up track A, except that step 1
 track B is qualified: see
 [the table](aros-bugs-and-limitations.md#workarounds-and-when-they-go).
 
+### What A5 needs
+
+"Compiled" is not "run". Nothing measured on x86-64 stands for another system.
+
+| Requirement | State |
+|---|---|
+| m68k: build, run, time, memory and stack of the three profiles | not compiled: no toolchain of central quality here |
+| Big-endian: pixels, clipboard, file sizes | not run; comes with m68k |
+| i386: run | our code compiles for the three profiles; never run |
+| Several processors | not run; blocked by the life cycle of the copy process |
+| FreeType without memory (F1) | open; blocks production |
+| Choice between the profiles for each system | after the figures of m68k |
+
 ### Known weak points, not planned yet
 
 - A large code block is remade whole when it comes back into view: up to 21 ms
   on the host, 11 ms on average for far jumps in the class.
-- Shaping of words is now the greatest part of the layout of prose.
+- Prose takes 1.6 to 2.6 times the time of the prototype of the original
+  compositor. Where it goes, and what could still be taken over, is in
+  [renderer-comparison.md](renderer-comparison.md#what-is-left). Best next
+  step: a word table that grows with the text.
+- One block is laid out without a question inside its longest steps, so the
+  wait after a cancellation grows with the largest block: about 0.2 ms for each
+  KB on this machine, 50 ms at worst of what was measured.
+  Parsing a file cannot be cancelled: 0.04 ms for each KB.
+- A single stretch of 524,289 to 1,048,575 characters without any break is
+  shown as text rows: a limit of HarfBuzz 14.5.0
+  ([C13](upstream-contributions.md#c-cairo-pixman-harfbuzz)).
 - The user is not told how many characters were replaced by marks.
 
 ### Pending, as set by the owner on 2026-12-19

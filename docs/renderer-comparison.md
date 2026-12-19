@@ -403,3 +403,34 @@ the same lines and pictures. It is 2 to 3 times as fast on prose and tables as
 before, but not as fast as a compositor that only knows left-to-right text. The difference,
 20 to 60 ms for documents of 350 KB on this machine, was judged too small for a
 second compositor. On a slow processor it may not be: that is for m68k to show.
+
+## What is left
+
+Where the product spends its first layout (`profile.c`, Linux, width 620):
+
+| | en, 340 KB | pt, 371 KB |
+|---|---:|---:|
+| Shaping words: HarfBuzz and our wrapper | 27.6 ms | 44.9 ms |
+| Fitting lines | 11.7 ms | 20.0 ms |
+| Graphemes and breaks, libunibreak | 8.9 ms | 25.1 ms |
+| Display text of each paragraph | 4.8 ms | 7.3 ms |
+| Levels, items, page | 5.1 ms | 11.6 ms |
+| Total | 57.9 ms | 108.8 ms |
+
+Candidates, best first. None is needed for correctness.
+
+| What | Gain | Cost | State |
+|---|---|---|---|
+| A word table that grows with the text. en has about 10,000 distinct words and pt 16,000, for 2048 places, so most are measured again at every width. This is the greatest difference from the prototype, which keeps them all | 16,384 places: en 52 to 42 ms, resize 45 to 28; pt 109 to 94, resize 87 to 68. Same lines at every size | 670 KB for such documents, where the page itself keeps 650; none for small ones | tried; left out for memory. 2048 places stay for now |
+| Keep display text, breaks and levels of a paragraph for the next width, or the breaks alone | up to 23% of pt and 15% of en, on resize only | one byte for each byte of text, for breaks alone | not tried. Not a second cache of words |
+| Take accents and typographic quotes past libunibreak, as plain Latin already is | part of the 25 ms of pt | more rules of our own, to be proved against the provider | not tried |
+| Use one HarfBuzz buffer again for all words | part of our wrapper, 11% | an owner for the buffer | not tried |
+
+Not transferable: the prototype never looks for breaks beyond spaces, keeps no
+text for paragraphs and knows no right-to-left text. What it saves there is
+coverage that the product must have.
+
+For the word table, two ways are to be looked into when other systems have been
+measured: a size chosen from the memory that is free and from the document, and
+a limit set for each build profile. Either must keep what is tested now: the
+table changes time only, never the lines or how much text can be shown.

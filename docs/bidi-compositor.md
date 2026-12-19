@@ -42,7 +42,7 @@ they differ, the line still fits and loses nothing; only the break moves.
 ### Adding words
 
 Most lines of Latin text need no search. Each word is shaped once, between two
-spaces, and kept in a table of at most 2048 words (about 110 KB), which passes to
+spaces, and kept in a table of at most 2048 words (about 110 KB; more words are only measured again), which passes to
 the next width. When HarfBuzz reports that it is safe to break on both sides,
 the width of a line is exactly the sum. Anything else (other scripts, marks,
 kerning across the space) goes to the exact search above. A test compares 7307
