@@ -318,8 +318,23 @@ static void limits_cancel_and_existing_layout(void)
     CHECK(amdt_layout_build(d,&o,&failed)==AMDT_LIMIT && !failed);
     o=options(3); o.max_extent=10;
     CHECK(amdt_layout_build(d,&o,&failed)==AMDT_LIMIT && !failed);
-    o=options(100); o.cancel=cancel; o.cancel_context=&n;
+    n=1; o=options(100); o.cancel=cancel; o.cancel_context=&n;
     CHECK(amdt_layout_build(d,&o,&failed)==AMDT_CANCELLED && !failed);
+    {
+        /* Asked often enough to stop soon, but not for every unit: the answer
+         * can cost more than the unit. Stopping works at every question. */
+        enum { WORDS=4000 };
+        char *text=malloc(WORDS*4+1);
+        amdt_document *big;
+        unsigned asked,k;
+        CHECK(text); for(k=0;k<WORDS;k++) memcpy(text+k*4,"abc ",4);
+        text[WORDS*4]=0; big=parse(text); free(text);
+        n=UINT32_MAX; CHECK(amdt_layout_build(big,&o,&failed)==AMDT_OK);
+        asked=UINT32_MAX-n; amdt_layout_free(failed); failed=NULL;
+        CHECK(asked>=WORDS*4/1024 && asked<=WORDS*4/64);
+        for(k=1;k<=asked;k++) { n=k; CHECK(amdt_layout_build(big,&o,&failed)==AMDT_CANCELLED && !failed); }
+        amdt_free(big);
+    }
     expect_line(d,original,0,"abc def ghi jkl");
     amdt_layout_free(original); amdt_free(d);
 }
@@ -435,7 +450,7 @@ static void table_allocation_and_cancel(void)
     amdt_layout_options o=options(40);
     alloc_state a={0,0,0};
     size_t total,i;
-    unsigned countdown=35;
+    unsigned countdown;
     amdt_layout *l=NULL;
     o.allocator.context=&a; o.allocator.allocate=alloc; o.allocator.resize=resize; o.allocator.release=release;
     l=build(d,o); total=a.calls;
@@ -448,7 +463,25 @@ static void table_allocation_and_cancel(void)
         CHECK(amdt_layout_build(d,&o,&l)==AMDT_OUT_OF_MEMORY && !l && !a.live);
     }
     a.calls=0; a.fail_at=0; o.cancel=cancel; o.cancel_context=&countdown;
-    CHECK(amdt_layout_build(d,&o,&l)==AMDT_CANCELLED && !l && !a.live);
+    {
+        /* Stopping works at every question, also inside the table. */
+        static const char row[]="| several words here | x |\n";
+        enum { ROWS=1000 };
+        static const char head[]="| header | right |\n| --- | ---: |\n";
+        char *text=malloc(sizeof(head)+ROWS*sizeof(row));
+        amdt_document *big;
+        unsigned asked,k;
+        CHECK(text); memcpy(text,head,sizeof(head));
+        for(k=0;k<ROWS;k++) memcpy(text+sizeof(head)-1+k*(sizeof(row)-1),row,sizeof(row));
+        big=parse(text); free(text);
+        countdown=UINT32_MAX; CHECK(amdt_layout_build(big,&o,&l)==AMDT_OK);
+        asked=UINT32_MAX-countdown; amdt_layout_free(l); l=NULL;
+        CHECK(asked>ROWS/200 && asked<ROWS);
+        for(k=1;k<=asked;k++) {
+            countdown=k; CHECK(amdt_layout_build(big,&o,&l)==AMDT_CANCELLED && !l && !a.live);
+        }
+        amdt_free(big);
+    }
     o.cancel=NULL; o.max_table_cells=7;
     CHECK(amdt_layout_build(d,&o,&l)==AMDT_LIMIT && !l && !a.live);
     printf("  %zu table allocation failure points, cancel and aggregate cap\n",total);

@@ -18,6 +18,7 @@ typedef struct {
     size_t text_cap,run_cap;
     uint32_t input,nodes;
     amdt_status error;
+    uint32_t steps; /* see poll */
     amdt_display_run gap;
     int has_gap,line_has_text;
 } builder;
@@ -46,8 +47,9 @@ void amdt_display_free(amdt_display *d)
 
 static int fail(builder *b,amdt_status error)
 { if(b->error==AMDT_OK) b->error=error; return 0; }
+/* Called for every character: ask at the first one and then now and then. */
 static int poll(builder *b)
-{ return !(b->opt.cancel && b->opt.cancel(b->opt.cancel_context)) || fail(b,AMDT_CANCELLED); }
+{ return (b->steps++&255u) || !(b->opt.cancel && b->opt.cancel(b->opt.cancel_context)) || fail(b,AMDT_CANCELLED); }
 static int reserve(builder *b,void **ptr,size_t *cap,size_t need,size_t limit,size_t elem)
 {
     size_t n;

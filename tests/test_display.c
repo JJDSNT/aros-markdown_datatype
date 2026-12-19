@@ -202,8 +202,22 @@ static void limits_and_failures(void)
     o.cancel=cancel; o.cancel_context=&remaining;
     remaining=1;
     CHECK(amdt_display_build(d,1,&o,&p)==AMDT_CANCELLED && !p && !t.live);
-    remaining=10;
-    CHECK(amdt_display_build(d,1,&o,&p)==AMDT_CANCELLED && !p && !t.live);
+    {
+        /* Not asked for every character, and stopping works at every question. */
+        enum { WORDS=4000 };
+        char *text=malloc(WORDS*4+1);
+        amdt_document *big;
+        unsigned asked,k;
+        CHECK(text); for(k=0;k<WORDS;k++) memcpy(text+k*4,"abc ",4);
+        text[WORDS*4]=0; big=parse(text); free(text);
+        remaining=UINT32_MAX; CHECK(amdt_display_build(big,1,&o,&p)==AMDT_OK);
+        asked=UINT32_MAX-remaining; amdt_display_free(p); p=NULL;
+        CHECK(asked>=WORDS*4/1024 && asked<=WORDS*4/64);
+        for(k=1;k<=asked;k++) {
+            remaining=k; CHECK(amdt_display_build(big,1,&o,&p)==AMDT_CANCELLED && !p && !t.live);
+        }
+        amdt_free(big);
+    }
     o.cancel=NULL; o.max_bytes=20;
     CHECK(amdt_display_build(d,1,&o,&p)==AMDT_LIMIT && !p && !t.live);
     o.max_bytes=AMDT_SPAN_LIMIT; o.max_runs=6;

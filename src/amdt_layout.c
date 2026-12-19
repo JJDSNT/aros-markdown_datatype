@@ -32,6 +32,7 @@ typedef struct {
     amdt_layout *layout;
     amdt_layout_options opt;
     amdt_status error;
+    uint32_t steps; /* see poll */
     amdt_fragment *word;
     size_t word_count, word_cap;
     uint64_t word_width;
@@ -122,8 +123,12 @@ static int fail(builder *b, amdt_status status)
     return 0;
 }
 
+/* Called for every unit of text. The question itself may be slow: on AROS it
+ * takes longer than the work for a unit. So ask at the first step and then
+ * only now and then. */
 static int poll(builder *b)
 {
+    if (b->steps++ & 255u) return 1;
     return !(b->opt.cancel && b->opt.cancel(b->opt.cancel_context)) ||
            fail(b, AMDT_CANCELLED);
 }
@@ -472,6 +477,7 @@ static int cell_layout(builder *b,uint32_t id,uint32_t width,context ctx,
     *out=NULL;
     memset(&c,0,sizeof(c));
     c.doc=b->doc; c.opt=b->opt; c.opt.width=width; c.opt.block_gap=0; c.opt.origin_y=0;
+    c.steps=b->steps; /* a table of short cells asks no more often than text */
     /* the widest unit is the least width of a column */
     if (width==b->opt.max_extent) c.opt.merge=0;
     c.layout=a.allocate(a.context,sizeof(*c.layout));
@@ -482,6 +488,7 @@ static int cell_layout(builder *b,uint32_t id,uint32_t width,context ctx,
         amdt_layout_free(c.layout);
         fail(b,c.error==AMDT_OK?AMDT_INVALID_ARGUMENT:c.error);
     } else *out=c.layout;
+    b->steps=c.steps;
     if (c.word) a.release(a.context,c.word);
     if (c.breaks) a.release(a.context,c.breaks);
     return *out!=NULL;
