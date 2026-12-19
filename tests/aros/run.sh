@@ -21,8 +21,10 @@ targets=; for t in $tests amdt-dump; do targets="$targets $obj/$t"; done
 make -j4 BUILD=$obj CC="$pair/bin/x86_64-aros-gcc" AR="$pair/bin/x86_64-aros-ar" $targets
 make -j4 BUILD=build/host build/host/amdt-dump build/host/test-textrows
 make -f native/Makefile PAIR="$pair" BUILD=$obj
+make -f native/Makefile PAIR="$pair" BUILD=$obj MODULE=mdfault \
+	DESCRIPTOR=tests/aros/Mdfault.dtd MODULE_DEFS=-DAMDT_TEST_FAULTS
 for t in dtprobe dtview; do
-	"$pair/bin/x86_64-aros-gcc" -O2 -Wall -Wextra -Wno-pointer-sign -Werror tests/aros/$t.c -o $obj/$t
+	"$pair/bin/x86_64-aros-gcc" -O2 -Wall -Wextra -Wno-pointer-sign -Werror -Inative tests/aros/$t.c -o $obj/$t
 done
 
 rm -rf "$run"
@@ -33,8 +35,9 @@ for t in $tests amdt-dump dtprobe dtview; do cp "$obj/$t" "$run/inputs/C/"; done
 cp tests/fixtures/render.md "$run/inputs/render.md"
 python3 tests/aros/detection.py make "$run/inputs/cases"
 python3 tests/aros/viewing.py make "$run/inputs"
-cp $obj/native/Markdown "$run/inputs/new/"
-cp $obj/native/markdown.datatype "$run/inputs/Classes/DataTypes/"
+cp $obj/native/markdown/Markdown $obj/native/mdfault/Mdfault "$run/inputs/new/"
+cp $obj/native/markdown/markdown.datatype $obj/native/mdfault/mdfault.datatype \
+	"$run/inputs/Classes/DataTypes/"
 {
 	echo 'FailAt 21'
 	echo 'Stack 262144'
@@ -53,10 +56,22 @@ cp $obj/native/markdown.datatype "$run/inputs/Classes/DataTypes/"
 	echo 'Copy CLIPS: SYS:out/clips ALL QUIET'
 	echo 'C:dtview >SYS:out/stress.txt stress SYS:view.md 20'
 	echo 'C:dtview >>SYS:out/stress.txt stress SYS:large.md 10'
+	echo 'C:dtview print SYS:view.md print'
+	echo 'C:dtview >SYS:out/clip.txt clip SYS:view.md'
+	echo 'Copy SYS:new/Mdfault DEVS:DataTypes/'
+	echo 'AddDataTypes REFRESH >NIL:'
+	echo 'C:dtview >SYS:out/faults.txt faults SYS:view.mdfault'
+	# From here on C programs may lose their standard output: see
+	# "Standard output lost" in docs/aros-bugs-and-limitations.md.
+	echo 'C:dtview view SYS:wide.md wide "Vera Sans.font" 16'
+	echo 'C:dtview mouse SYS:view.md SYS:short.md SYS:norows.md'
 	echo 'Run >NIL: SYS:Utilities/MultiView SYS:view.md'
 	echo 'C:dtview window view.md'
 	echo 'Echo >SYS:out/multiview.rc $RC'
 	echo 'C:dtview shot multiview'
+	echo 'Run >NIL: SYS:Utilities/MultiView SYS:wide.md FONTNAME "Vera Sans" FONTSIZE 18'
+	echo 'C:dtview window wide.md'
+	echo 'C:dtview shot multiview-font'
 	echo 'Echo done >SYS:out/done.log'
 	echo 'Shutdown'
 } > "$run/inputs/S/amdt-run"
@@ -73,18 +88,23 @@ unshare --user --map-current-user --keep-caps --mount sh -eu -c '
 	cd "$run/merged"
 	rc=0
 	export run t="$3"
-	# The guest asks for a screenshot with out/NAME.req and waits for NAME.ok.
+	# The guest asks for a screenshot (empty out/NAME.req) or for mouse input
+	# (xdotool arguments in it) and waits for NAME.ok.
 	xvfb-run -a sh -c "
+		timeout \"\$t\" boot/linux/AROSBootstrap & boot=\$!
 		while sleep 0.1; do
+			# A crashed guest waits for a user: end it.
+			if grep -q \"Program failed\" \"\$run/serial.log\"; then kill \$boot; break; fi
 			for q in out/*.req; do
 				[ -f \"\$q\" ] || continue
-				n=\${q%.req}; sleep 0.3
-				import -window root \"\$run/\${n#out/}.png\"
+				n=\${q%.req}
+				if [ -s \"\$q\" ]; then xdotool \$(cat \"\$q\")
+				else sleep 0.3; import -window root \"\$run/\${n#out/}.png\"; fi
 				rm \"\$q\"; : > \"\$n.ok\"
 			done
 		done & watcher=\$!
-		rc=0; timeout \"\$t\" boot/linux/AROSBootstrap || rc=\$?
-		kill \$watcher; exit \$rc" > "$run/serial.log" 2>&1 || rc=$?
+		rc=0; wait \$boot || rc=\$?
+		kill \$watcher 2>/dev/null; exit \$rc" > "$run/serial.log" 2>&1 || rc=$?
 	echo "bootstrap_rc=$rc" >> "$run/manifest.txt"
 ' sh "$run" "$pair/guest" "${AROS_RUN_TIMEOUT:-240}"
 rm -rf "$run/ovl-work" "$run/merged"
@@ -92,7 +112,7 @@ rm -rf "$run/ovl-work" "$run/merged"
 out=$run/upper/out; rc=0
 [ -f "$out/done.log" ] || { echo "guest did not finish; see $run/serial.log" >&2; exit 1; }
 for t in $tests; do
-	if [ "$(tr -d '\r\n ' < "$out/$t.rc")" = 0 ]; then echo "PASS $t: $(tail -n 1 "$out/$t.txt")"
+	if [ "$(tr -d '\r\n ' < "$out/$t.rc")" = 0 ] && tail -n 1 "$out/$t.txt" | grep -q ' passed$'; then echo "PASS $t: $(tail -n 1 "$out/$t.txt")"
 	else echo "FAIL $t (rc $(cat "$out/$t.rc")): $(tail -n 3 "$out/$t.txt")"; rc=1; fi
 done
 build/host/amdt-dump tests/fixtures/render.md > "$run/host.json"

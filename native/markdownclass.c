@@ -3,6 +3,7 @@
  * A subclass of text.datatype. The superclass loads the file, owns the font
  * and draws, scrolls, selects and copies the line list; this class parses
  * the source once and rebuilds that list for the width of the object. */
+#include <stdlib.h>
 #include <string.h>
 
 #include <exec/types.h>
@@ -58,6 +59,18 @@ static int Cancelled(void *unused)
     return (SetSignal(0, 0) & SIGBREAKF_CTRL_C) != 0;
 }
 
+static void FreeLines(struct MarkdownLines *lines)
+{
+    while (lines)
+    {
+        struct MarkdownLines *next = lines->next;
+
+        amdt_textrows_free(&lines->rows);
+        free(lines);
+        lines = next;
+    }
+}
+
 /* Replace the line list with rows for this width. On failure the previous
  * lines stay. The caller holds si_Lock, which keeps the superclass from
  * reading the list. */
@@ -68,7 +81,8 @@ static amdt_status RebuildLines(Class *cl, Object *o, struct List *linelist,
     amdt_textrows_options options;
     amdt_textrows         rows;
     struct RastPort       rp;
-    struct Line          *lines, *old;
+    struct MarkdownLines *lines, *old;
+    struct List           list;
     UWORD                 advance[256];
     UBYTE                 c;
     ULONG                 i, row = 0;
@@ -97,12 +111,13 @@ static amdt_status RebuildLines(Class *cl, Object *o, struct List *linelist,
     if (status != AMDT_OK)
         return status;
 
-    lines = AllocVec((rows.run_count + 1) * sizeof(struct Line), MEMF_PUBLIC | MEMF_CLEAR);
+    lines = calloc(1, sizeof(*lines) + rows.run_count * sizeof(struct Line));
     if (!lines)
     {
         amdt_textrows_free(&rows);
         return AMDT_OUT_OF_MEMORY;
     }
+    lines->rows = rows;
 
     {
         /* The superclass keeps pointers to the marked lines. Without a
@@ -114,12 +129,11 @@ static amdt_status RebuildLines(Class *cl, Object *o, struct List *linelist,
         DoSuperMethodA(cl, o, (Msg)&clear);
     }
 
-    old = data->lines;
-    NewList(linelist);
+    NewList(&list);
     for (i = 0; i < rows.run_count; i++)
     {
         const amdt_textrun *run  = &rows.runs[i];
-        struct Line        *line = &lines[i];
+        struct Line        *line = &lines->line[i];
 
         line->ln_Text    = (STRPTR)rows.text + run->text;
         line->ln_TextLen = run->length;
@@ -134,16 +148,34 @@ static amdt_status RebuildLines(Class *cl, Object *o, struct List *linelist,
         line->ln_Style   = ((run->style & AMDT_RUN_BOLD)      ? FSF_BOLD       : 0) |
                            ((run->style & AMDT_RUN_ITALIC)    ? FSF_ITALIC     : 0) |
                            ((run->style & AMDT_RUN_UNDERLINE) ? FSF_UNDERLINED : 0);
-        AddTail(linelist, (struct Node *)line);
+        AddTail(&list, (struct Node *)line);
         if (run->last)
             row++;
     }
 
-    amdt_textrows_free(&data->rows);
-    data->rows  = rows;
+    /* The superclass copies, writes and prints without si_Lock. A reader
+     * must find a complete list, and the lines it is on must stay: the last
+     * old node still points to the end of the list. */
+    Forbid();
+    NewList(linelist);
+    if (rows.run_count)
+    {
+        linelist->lh_Head              = list.lh_Head;
+        linelist->lh_TailPred          = list.lh_TailPred;
+        linelist->lh_Head->ln_Pred     = (struct Node *)&linelist->lh_Head;
+        linelist->lh_TailPred->ln_Succ = (struct Node *)&linelist->lh_Tail;
+    }
+    old         = data->lines;
     data->lines = lines;
     data->width = width;
-    FreeVec(old);
+    if (old && data->readers)
+    {
+        old->next     = data->retired;
+        data->retired = old;
+        old           = NULL;
+    }
+    Permit();
+    FreeLines(old);
 
     return AMDT_OK;
 }
@@ -157,7 +189,7 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
     struct IBox          *domain;
     STRPTR                title;
     amdt_status           status = AMDT_OK;
-    ULONG                 width, total, visible, htotal, hvisible, top, left;
+    ULONG                 width, unit, total, visible, htotal, hvisible, top, left;
 
     if (GetDTAttrs(o, DTA_TextFont,  (IPTR)&font,
                       DTA_Domain,    (IPTR)&domain,
@@ -175,10 +207,11 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
     if (msg->gpl_Initial || data->width != width)
         status = RebuildLines(cl, o, linelist, font, width, cancellable);
 
-    total    = data->rows.rows;
+    unit     = font->tf_XSize; /* the superclass adopts si_HorizUnit */
+    total    = data->lines ? data->lines->rows.rows : 0;
     visible  = domain->Height > 0 ? domain->Height / font->tf_YSize : 0;
-    htotal   = (data->rows.width + font->tf_XSize - 1) / font->tf_XSize;
-    hvisible = width / font->tf_XSize;
+    htotal   = ((data->lines ? data->lines->rows.width : 0) + unit - 1) / unit;
+    hvisible = width / unit;
     top      = total  > visible  ? total  - visible  : 0;
     left     = htotal > hvisible ? htotal - hvisible : 0;
     if (si->si_TopVert >= 0 && (ULONG)si->si_TopVert < top)
@@ -189,7 +222,7 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
     si->si_VertUnit  = font->tf_YSize;
     si->si_VisVert   = visible;
     si->si_TotVert   = total;
-    si->si_HorizUnit = font->tf_XSize;
+    si->si_HorizUnit = unit;
     si->si_VisHoriz  = hvisible;
     si->si_TotHoriz  = htotal;
 
@@ -209,7 +242,7 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
             { DTA_VisibleHoriz, hvisible            },
             { DTA_TotalHoriz,   htotal              },
             { DTA_NominalHoriz, 80 * font->tf_XSize },
-            { DTA_HorizUnit,    font->tf_XSize      },
+            { DTA_HorizUnit,    unit                },
             { DTA_TopHoriz,     left                },
             { DTA_Title,        (IPTR)title         },
             { DTA_Busy,         FALSE               },
@@ -258,8 +291,8 @@ IPTR Markdown__OM_DISPOSE(Class *cl, Object *o, Msg msg)
     /* The list is in the superclass data, its nodes are ours. */
     if (GetDTAttrs(o, TDTA_LineList, (IPTR)&linelist, TAG_DONE) && linelist)
         NewList(linelist);
-    FreeVec(data->lines);
-    amdt_textrows_free(&data->rows);
+    FreeLines(data->lines);
+    FreeLines(data->retired);
     amdt_free(data->doc);
 
     return DoSuperMethodA(cl, o, msg);
@@ -314,4 +347,31 @@ IPTR Markdown__DTM_PROCLAYOUT(Class *cl, Object *o, struct gpLayout *msg)
 IPTR Markdown__DTM_ASYNCLAYOUT(Class *cl, Object *o, struct gpLayout *msg)
 {
     return Layout(cl, o, msg, TRUE);
+}
+
+/* Also DTM_WRITE and DTM_PRINT. The superclass reads the line list, possibly on another
+ * process, while a layout may replace it. Holding si_Lock instead would stop
+ * the application at its next layout until the printer is done. */
+IPTR Markdown__DTM_COPY(Class *cl, Object *o, Msg msg)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct MarkdownLines *unused = NULL;
+    IPTR                  retval;
+
+    Forbid();
+    data->readers++;
+    Permit();
+
+    retval = DoSuperMethodA(cl, o, msg);
+
+    Forbid();
+    if (!--data->readers)
+    {
+        unused        = data->retired;
+        data->retired = NULL;
+    }
+    Permit();
+    FreeLines(unused);
+
+    return retval;
 }

@@ -10,17 +10,18 @@ static int failed;
 static int cancel_now(void *c) { (void)c; return 1; }
 
 /* One line per row; x gaps become spaces, one per character width. */
-static char *dump_at(const char *md, size_t length, uint32_t width, uint32_t digit, int styles)
+static char *dump(const char *md, size_t length, uint32_t columns, int styles)
 {
     amdt_document *doc;
     amdt_textrows rows;
     amdt_textrows_options o;
-    static char buffer[1u << 24];
+    static char buffer[65536];
+    const uint32_t digit = 8;
     size_t n = 0;
     uint32_t i, at = 0, seen = 0;
     memset(&o, 0, sizeof(o));
     for (i = 0; i < 256; ++i) advance[i] = (uint16_t)digit;
-    o.width = width; o.height = 8; o.baseline = 6; o.advance = advance;
+    o.width = columns * digit; o.height = 8; o.baseline = 6; o.advance = advance;
     CHECK(amdt_text_parse(md, length, &doc) == AMDT_OK);
     CHECK(amdt_textrows_build(doc, &o, &rows) == AMDT_OK);
     amdt_free(doc); /* the rows must not refer to it */
@@ -42,9 +43,6 @@ static char *dump_at(const char *md, size_t length, uint32_t width, uint32_t dig
     return buffer;
 }
 
-static char *dump(const char *md, size_t length, uint32_t columns, int styles)
-{ return dump_at(md, length, columns * 8, 8, styles); }
-
 static void expect(const char *name, const char *md, uint32_t columns, int styles, const char *want)
 {
     const char *got = dump(md, strlen(md), columns, styles);
@@ -52,20 +50,43 @@ static void expect(const char *name, const char *md, uint32_t columns, int style
     else printf("PASS %s\n", name);
 }
 
-/* test-textrows FILE WIDTH DIGIT: print the rows, to compare with a guest. */
+/* FILE WIDTH ADVANCES: print every run as row, x, width, style and text, with
+ * the 256 advances of a guest's font, to compare with that guest. */
+static int print_runs(const char *file, const char *width, const char *font)
+{
+    static char source[1u << 22];
+    amdt_document *doc;
+    amdt_textrows rows;
+    amdt_textrows_options o;
+    uint32_t i, row = 0;
+    size_t n;
+    FILE *f = fopen(font, "r");
+    CHECK(f);
+    for (i = 0; i < 256; ++i) { unsigned v; CHECK(fscanf(f, "%u", &v) == 1); advance[i] = (uint16_t)v; }
+    fclose(f);
+    CHECK((f = fopen(file, "rb")) != NULL);
+    n = fread(source, 1, sizeof(source), f);
+    fclose(f);
+    memset(&o, 0, sizeof(o));
+    o.width = (uint32_t)atoi(width); o.height = 8; o.baseline = 6; o.advance = advance;
+    CHECK(amdt_text_parse(source, n, &doc) == AMDT_OK);
+    CHECK(amdt_textrows_build(doc, &o, &rows) == AMDT_OK);
+    for (i = 0; i < rows.run_count; ++i) {
+        const amdt_textrun *r = &rows.runs[i];
+        printf("%u\t%u\t%u\t%u\t", (unsigned)row, (unsigned)r->x, (unsigned)r->width, (unsigned)r->style);
+        if (r->length) fwrite(rows.text + r->text, 1, r->length, stdout);
+        putchar('\n');
+        row += (uint32_t)(r->last != 0);
+    }
+    amdt_textrows_free(&rows);
+    amdt_free(doc);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     amdt_document *doc;
-    if (argc == 4) {
-        static char source[1u << 22];
-        FILE *f = fopen(argv[1], "rb");
-        size_t n;
-        CHECK(f);
-        n = fread(source, 1, sizeof(source), f);
-        fclose(f);
-        fputs(dump_at(source, n, (uint32_t)atoi(argv[2]), (uint32_t)atoi(argv[3]), 1), stdout);
-        return 0;
-    }
+    if (argc == 4) return print_runs(argv[1], argv[2], argv[3]);
     expect("headings and styles", "# Um\n\n## Dois\n\na **b** *c* [d e](u) `f`\n", 40, 1,
            "{5:Um}\n\n{1:Dois}\n\na {1:b} {2:c} {12:d e} f\n");
     expect("wrap", "aaa bbb ccc ddd\n", 8, 0, "aaa bbb\nccc ddd\n");

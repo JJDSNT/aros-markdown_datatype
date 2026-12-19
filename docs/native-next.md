@@ -149,8 +149,9 @@ clipboard sources and big-endian m68k remain open.
 `native/` builds `markdown.datatype`, a read-only subclass of `text.datatype`,
 outside the AROS tree (`make -f native/Makefile`). It parses the source once
 and lays it out for the object's width on the DataTypes layout process; the
-superclass keeps the font, drawing, scrolling, selection, copy, search, raw
-save and printing. `src/amdt_textrows.c` turns a document into rows of text
+superclass keeps the font, drawing, scrolling, selection, copy, raw save and
+printing. AROS problems found on the way, and what we do about them, are in
+[aros-bugs-and-limitations.md](aros-bugs-and-limitations.md). `src/amdt_textrows.c` turns a document into rows of text
 runs and is portable, so the host tests it with sanitizers.
 
 `tests/aros/run.sh` checks, on hosted x86-64, in a real window: the displayed
@@ -158,7 +159,16 @@ lines equal the host's at each width, for a short and a 9000-row document;
 resize bursts, scrolling and its range after reflow; clipboard copy; raw save
 equal to the source; binary data refused and ISO-8859-1 files accepted; no
 memory lost over repeated opening and closing during layout; and MultiView
-showing the document.
+showing the document. It also covers:
+
+- selection with real X pointer input: across runs and rows, upwards, double
+  click, starting under the text, on a document without rows, and a layout
+  while the button is held;
+- `DTM_PRINT` against a test device, directly and on another process while
+  the object is laid out again. A real printer driver was not used;
+- a proportional font, with horizontal scrolling;
+- a test build in which each allocation of the class fails in turn: opening
+  is refused, layout keeps the previous lines, the next layout recovers.
 
 Limits of this text profile:
 
@@ -170,11 +180,10 @@ Limits of this text profile:
   their alternative text;
 - code lines longer than 65535 pixels are cut (16-bit line structure);
 - source over 4 MiB, or over the core's other limits, does not open;
-- empty files have no type in datatypes.library and never reach the class.
+- empty files have no type in datatypes.library and never reach the class;
+- no text search, and clipboard text opens as plain text.
 
-Not tested: mouse selection, search and printing (superclass code),
-allocation failure inside the class, proportional fonts, clipboard sources
-and m68k. R0/R1 are advanced, not accepted.
+Not tested: a real printer, allocation failure outside the class, and m68k. R0/R1 are advanced, not accepted.
 
 ## Native sequence once SDK and hosted/test targets are available
 

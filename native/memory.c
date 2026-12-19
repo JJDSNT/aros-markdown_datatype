@@ -11,13 +11,38 @@
 
 #define HEADER 16 /* keeps the alignment of AllocVec() */
 
+#ifdef AMDT_TEST_FAULTS
+/* Test module only: the test program's public port tells which allocation
+ * from now on fails. */
+#include "memory_faults.h"
+
+static APTR GetBlock(size_t size, ULONG flags)
+{
+    struct MemoryFaults *faults;
+    BOOL                 fail = FALSE;
+
+    Forbid();
+    faults = (struct MemoryFaults *)FindPort(MEMORY_FAULTS_PORT);
+    if (faults && faults->countdown > 0 && --faults->countdown == 0)
+    {
+        faults->hits++;
+        fail = TRUE;
+    }
+    Permit();
+
+    return fail ? NULL : AllocVec(size, flags);
+}
+#else
+#define GetBlock(size, flags) AllocVec(size, flags)
+#endif
+
 void *malloc(size_t size)
 {
     size_t *p;
 
     if (size > SIZE_MAX - HEADER)
         return NULL;
-    p = AllocVec(size + HEADER, MEMF_ANY);
+    p = GetBlock(size + HEADER, MEMF_ANY);
     if (!p)
         return NULL;
     *p = size;
@@ -38,7 +63,7 @@ void *calloc(size_t count, size_t size)
 
     if (size && count > (SIZE_MAX - HEADER) / size)
         return NULL;
-    p = AllocVec(count * size + HEADER, MEMF_ANY | MEMF_CLEAR);
+    p = GetBlock(count * size + HEADER, MEMF_ANY | MEMF_CLEAR);
     if (!p)
         return NULL;
     *p = count * size;

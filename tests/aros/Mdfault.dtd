@@ -1,0 +1,9 @@
+# Test descriptor: the class built with injected allocation failures
+Name=Mdfault
+Version=$VER: Mdfault 0.1 (19.12.2026)
+BaseName=mdfault
+Pattern=#?.mdfault
+GroupID=text
+ID=mkdf
+Flags=DTF_BINARY
+Priority=3
