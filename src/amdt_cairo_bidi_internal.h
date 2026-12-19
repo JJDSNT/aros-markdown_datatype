@@ -9,6 +9,7 @@ uint32_t amdt_bidi_fonts_reach(const amdt_cairo_fonts *);
 /* Caret geometry is made on demand: drawing plain text does not need it. */
 amdt_status amdt_bidi_scope_geometry(amdt_cairo_bidi_scope *,const amdt_display *);
 uint32_t amdt_bidi_scope_reach(const amdt_cairo_bidi_scope *);
+int amdt_bidi_scope_shaped(const amdt_cairo_bidi_scope *); /* 0: only measured */
 int amdt_bidi_scope_soft(const amdt_cairo_bidi_scope *); /* any line ended for lack of width */
 amdt_status amdt_bidi_scope_build_content(const amdt_bidi_shape_analysis *,
                                         const amdt_cairo_fonts *,uint32_t,

@@ -1585,6 +1585,7 @@ static amdt_status scope_build(const amdt_bidi_shape_analysis *a,
     status=amdt_bidi_wrap_build(a,&shaping,&fit,&s->wrapped);
     if(status==AMDT_OK && geometry) status=amdt_bidi_scope_geometry(s,amdt_bidi_shape_display(a));
     if(status!=AMDT_OK) { amdt_cairo_bidi_scope_free(s); return status; }
+    s->reach+=amdt_bidi_wrap_moved(s->wrapped);
     s->stats.lines=amdt_bidi_wrap_count(s->wrapped);
     s->stats.content_width=amdt_bidi_wrap_width(s->wrapped);
     s->stats.content_height=amdt_bidi_wrap_height(s->wrapped);
@@ -1622,6 +1623,7 @@ amdt_status amdt_bidi_scope_build_content(const amdt_bidi_shape_analysis *a,
 {
     return scope_build(a,fonts,width,fit_options,0,0,out);
 }
+int amdt_bidi_scope_shaped(const amdt_cairo_bidi_scope *s) { return amdt_bidi_wrap_shaped(s->wrapped); }
 uint32_t amdt_bidi_scope_reach(const amdt_cairo_bidi_scope *s) { return s->reach; }
 int amdt_bidi_scope_soft(const amdt_cairo_bidi_scope *s)
 {

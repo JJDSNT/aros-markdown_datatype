@@ -147,6 +147,7 @@ amdt_status amdt_bidi_build_display(const amdt_display *d,amdt_bidi_direction di
     v=amdt_display_text(d);
     return amdt_bidi_build(v.data,v.length,dir,out);
 }
+int amdt_bidi_plain(const amdt_bidi *a) { return a && !a->refs; }
 uint32_t amdt_bidi_paragraph_count(const amdt_bidi *a) { return a?a->paragraph_count:0; }
 uint32_t amdt_bidi_scalar_count(const amdt_bidi *a) { return a?a->count:0; }
 const amdt_bidi_paragraph *amdt_bidi_get_paragraph(const amdt_bidi *a,uint32_t i)

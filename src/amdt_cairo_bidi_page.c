@@ -31,6 +31,8 @@ typedef struct {
     uint32_t x,y,width,height;
     char marker[24];
 } decor;
+/* Measures of words, handed on from a page to the next width. */
+typedef struct { uint32_t users; amdt_bidi_words *words; } shared_words;
 struct amdt_cairo_bidi_page {
     const amdt_document *doc;
     amdt_cairo_fonts fonts;
@@ -40,6 +42,7 @@ struct amdt_cairo_bidi_page {
     amdt_bidi_page_stats stats;
     amdt_bidi_page_options opt;
     uint32_t newest,oldest,cached,allowance,reach;
+    shared_words *words; /* NULL without memory for it: only slower */
 };
 static uint32_t min(uint32_t a,uint32_t b) { return a<b?a:b; }
 static uint32_t max(uint32_t a,uint32_t b) { return a>b?a:b; }
@@ -73,6 +76,7 @@ void amdt_cairo_bidi_page_free(amdt_cairo_bidi_page *p)
         amdt_bidi_literal_free(p->entries[i].literal);
         amdt_display_free(p->entries[i].display);
     }
+    if(p->words && !--p->words->users) { amdt_bidi_words_free(p->words->words); free(p->words); }
     free(p->entries); free(p->decorations); free(p);
 }
 uint32_t amdt_cairo_bidi_page_width(const amdt_cairo_bidi_page *p) { return p?p->width:0; }
@@ -164,6 +168,7 @@ static amdt_status fit_entry(amdt_cairo_bidi_page *p,uint32_t i,uint32_t fit,amd
     if(!fit || fit>PAGE_LIMIT) return AMDT_LIMIT;
     amdt_bidi_wrap_options_init(&o);
     o.cancel=p->opt.cancel; o.cancel_context=p->opt.cancel_context; o.alignment=alignment; o.line_gap=0;
+    o.words=p->words?p->words->words:NULL; o.measure=1;
     o.max_lines=p->opt.max_lines-p->stats.lines;
     o.max_glyphs=p->opt.max_glyphs-p->stats.glyphs;
     o.max_probes=p->opt.max_probes-p->stats.probes;
@@ -180,7 +185,7 @@ static amdt_status fit_entry(amdt_cairo_bidi_page *p,uint32_t i,uint32_t fit,amd
     e->soft=amdt_bidi_scope_soft(e->scope);
     e->content=ceil_px(stats.content_width); e->box.width=max(fit,e->content);
     e->box.height=max(1,ceil_px(stats.content_height));
-    keep(p,i,work.glyphs);
+    if(amdt_bidi_scope_shaped(e->scope)) keep(p,i,work.glyphs); else drop(p,i);
     return AMDT_OK;
 }
 /* The entry with its glyphs, and its caret geometry when asked. The page is
@@ -205,6 +210,7 @@ static amdt_status ensure(const amdt_cairo_bidi_page *page,uint32_t i,int geomet
     if(!e->scope) {
         amdt_bidi_wrap_options o;
         amdt_bidi_wrap_options_init(&o); o.alignment=e->alignment; o.line_gap=0;
+        o.words=p->words?p->words->words:NULL;
         s=fit_lines(p,e,&o);
         if(s!=AMDT_OK) { drop(p,i); return s; }
         p->stats.remade++;
@@ -542,6 +548,12 @@ amdt_status amdt_cairo_bidi_page_build(const amdt_document *doc,const amdt_cairo
     p->newest=p->oldest=AMDT_NONE; p->allowance=p->opt.cache_glyphs; p->reach=amdt_bidi_fonts_reach(fonts);
     if(p->opt.previous && (p->opt.previous->doc!=doc || memcmp(&p->opt.previous->fonts,fonts,sizeof(*fonts)))) p->opt.previous=NULL;
     if(p->opt.previous) p->reach=max(p->reach,p->opt.previous->reach);
+    if(p->opt.previous && p->opt.previous->words) { p->words=p->opt.previous->words; p->words->users++; }
+    else if((p->words=calloc(1,sizeof(*p->words)))!=NULL) {
+        uint32_t i,bytes=0;
+        for(i=0;i<amdt_node_count(doc) && bytes<(1u<<20);i++) bytes+=(uint32_t)amdt_string(doc,amdt_get_node(doc,i)->text).length;
+        p->words->users=1; p->words->words=amdt_bidi_words_create(bytes);
+    }
     p->doc=doc; p->fonts=*fonts; inset=min(12,width/4); y=inset; p->right=width-inset; p->width=p->right;
     s=cancelled(p)?AMDT_CANCELLED:children(p,0,inset,&y,0);
     if(s==AMDT_OK) {

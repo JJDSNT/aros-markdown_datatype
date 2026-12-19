@@ -32,6 +32,8 @@ typedef struct {
 amdt_status amdt_bidi_build(const char *utf8,size_t length,amdt_bidi_direction direction,amdt_bidi **out);
 amdt_status amdt_bidi_build_display(const amdt_display *display,amdt_bidi_direction direction,amdt_bidi **out);
 void amdt_bidi_free(amdt_bidi *analysis);
+/* The text cannot have any level but 0. */
+int amdt_bidi_plain(const amdt_bidi *);
 uint32_t amdt_bidi_paragraph_count(const amdt_bidi *analysis);
 uint32_t amdt_bidi_scalar_count(const amdt_bidi *analysis);
 const amdt_bidi_paragraph *amdt_bidi_get_paragraph(const amdt_bidi *analysis,uint32_t index);

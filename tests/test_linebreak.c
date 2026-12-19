@@ -27,6 +27,51 @@ static int allowed(unsigned char raw)
     return raw==LINEBREAK_MUSTBREAK || raw==LINEBREAK_ALLOWBREAK;
 }
 
+/* The adapter sees plain Latin words itself and gives the provider only the
+ * rest, in pieces. Random text must come out as from the provider alone. */
+static void pieces(void)
+{
+    static const uint32_t signs[]={'.',',',':',';','!','?','-','/','(',')','[',']','{','}','"','\'','%','$','+','=','*','&',
+        '#','@','_','~','|','<','>','\\','^','`','\t','\n',0xa0,0xab,0xbb,0xad,0xb0,0xb4,0xd7,0xf7,0xaa,0xba,0xa7,0x2013,0x2014,
+        0x2018,0x2019,0x201c,0x201d,0x2026,0x2028,0x200b,0x200d,0x301,0x5d0,0x627,0x661,0x3b1,0x430,0xe01,0x4e00,0x3001,0x3041,
+        0xac00,0x1f468,0x1f1e6,0xfe0f,0x20ac,0x2212,0x2190,0x0178,0x0149,0x1c4};
+    uint32_t seed=1,round,i,differ=0;
+    for(round=0;round<400000;round++) {
+        char text[160],raw[160],graph[160];
+        unsigned char flags[160];
+        size_t n=0,k;
+        uint32_t count=1+round%30;
+        for(i=0;i<count;i++) {
+            uint32_t r=(seed=seed*1664525u+1013904223u)>>16,cp;
+            switch(r%8) {
+            case 0: case 1: cp=' '; break;
+            case 2: cp=signs[(r>>3)%(sizeof(signs)/sizeof(signs[0]))]; break;
+            case 3: cp=0xc0+(r>>3)%0xc0; break;
+            case 4: cp='0'+(r>>3)%10; break;
+            case 5: cp=round&1?'A'+(r>>3)%26:(uint32_t)".,:;"[(r>>3)%4]; break;
+            default: cp='a'+(r>>3)%26; break;
+            }
+            n+=encode(cp,text+n);
+        }
+        set_linebreaks_utf8((const utf8_t *)text,n,NULL,raw);
+        set_graphemebreaks_utf8((const utf8_t *)text,n,NULL,graph);
+        CHECK(amdt_unicode_boundaries(text,n,flags,n)==AMDT_OK);
+        for(k=0;k<n;k++) {
+            unsigned exact=0;
+            if(graph[k]==GRAPHEMEBREAK_BREAK)
+                exact=AMDT_U_GRAPHEME|(raw[k]==LINEBREAK_MUSTBREAK?AMDT_U_HARD:0)|
+                      (k+1<n && raw[k]==LINEBREAK_ALLOWBREAK?AMDT_U_SOFT:0);
+            if(k+1==n) exact|=AMDT_U_END;
+            if(flags[k]!=exact) {
+                if(differ++<5) fprintf(stderr,"[%.*s] at %zu: %u, provider %u\n",(int)n,text,k,flags[k],exact);
+                break;
+            }
+        }
+    }
+    CHECK(!differ);
+    fprintf(stderr,"%u random texts break as by the provider alone\n",round);
+}
+
 int main(int argc,char **argv)
 {
     FILE *f,*baseline=NULL;
@@ -38,6 +83,7 @@ int main(int argc,char **argv)
     const char *profile;
     int checking,candidate15,candidate17;
     CHECK(argc==3 || argc==4);
+    pieces();
     profile=argc==4?argv[3]:"--baseline-15.1";
     candidate15=!strcmp(profile,"--candidate-15.1");
     candidate17=!strcmp(profile,"--candidate-17");

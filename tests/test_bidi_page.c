@@ -274,7 +274,6 @@ static void cache_is_invisible(void)
     o.cache_glyphs=AMDT_UNLIMITED; OK(amdt_cairo_bidi_page_build(d,&fonts.fonts,300,&o,&all));
     o.cache_glyphs=1; OK(amdt_cairo_bidi_page_build(d,&fonts.fonts,300,&o,&none));
     CHECK(amdt_cairo_bidi_page_statistics(none).cached_glyphs<200);
-    CHECK(amdt_cairo_bidi_page_statistics(all).cached_glyphs>800);
     h=amdt_cairo_bidi_page_height(all);
     CHECK(h==amdt_cairo_bidi_page_height(none) && h<4096 && amdt_cairo_bidi_page_width(all)==amdt_cairo_bidi_page_width(none));
     CHECK(amdt_cairo_bidi_page_count(all)==amdt_cairo_bidi_page_count(none));
@@ -316,8 +315,11 @@ static void cache_is_invisible(void)
         amdt_cairo_bitmap_free(x); amdt_cairo_bitmap_free(z);
         if(i<4) crop_matches(none,full,0,y,300,90,&sa,&from);
     }
-    /* Cells may be made once more, after their column is measured. */
-    CHECK(amdt_cairo_bidi_page_statistics(none).remade>100 && amdt_cairo_bidi_page_statistics(all).remade<=6*REPEAT);
+    /* Blocks that were only measured are made when first used, and cells may
+     * be made once more, after their column is measured. */
+    CHECK(amdt_cairo_bidi_page_statistics(all).cached_glyphs>800);
+    CHECK(amdt_cairo_bidi_page_statistics(none).remade>100 &&
+          amdt_cairo_bidi_page_statistics(all).remade<=amdt_cairo_bidi_page_count(all)+6*REPEAT);
     printf("  %u caret stops, %u blocks remade without a cache, %u with a full one\n",steps,
         amdt_cairo_bidi_page_statistics(none).remade,amdt_cairo_bidi_page_statistics(all).remade);
     amdt_cairo_bitmap_free(full); amdt_cairo_bidi_page_free(all); amdt_cairo_bidi_page_free(none);

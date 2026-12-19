@@ -299,6 +299,55 @@ static void same_as_exhaustive_search(void)
     }
     printf("  %u lines equal to the exhaustive search: %u shapes instead of %u\n",lines,mine,shapes);
 }
+/* Adding up measured words finds the same lines, with the same metrics, as
+ * shaping them; with and without the shapes. */
+static void measured_words(void)
+{
+    static const char *const texts[]={
+        "Plain words in a paragraph, with commas; stops. And (brackets), 12 numbers 3.14 and a-hyphen well-known/slash.",
+        "AVAVAV Wa To Ty. VA LT Yo, \"AV\" T.W. A V A V office ffi fl affiliate waffle AWAY. P. A, T- V- Y.",
+        "# **Bold** heading *with* AV`code AV`To and [a link to](#a) some**where**else in the text of it",
+        "Programa\xc3\xa7\xc3\xa3o r\xc3\xa1pida \xe2\x80\x94 com \xe2\x80\x9c" "aspas\xe2\x80\x9d, t\xc3\xa9rminos\xe2\x80\xa6 e n\xc2\xa0" "espa\xc3\xa7os \xc3\x97 \xc3\xb7 \xc2\xba",
+        "line one  \nline two is longer than that\\\n1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19\\\nlast a&amp;b &lt;x&gt;",
+        "mixed \xe6\xbc\xa2\xe5\xad\x97 and e\xcc\x81 marks, co\xc2\xad" "op, \xce\xb1\xce\xb2\xce\xb3 \xd0\xb0\xd0\xb1\xd0\xb2 between Latin words that go on and on",
+        "latin \xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d then latin again and 12 more words",
+        "https://example.org/a/very/long/path/that/cannot/break?query=string&more=1 tail Donaudampfschifffahrtsgesellschaft x",
+        "1234 5678 9012 3456 7890 + 1 = 2 (3) [4] 5 %", "\xc5\x81\xc3\xb3" "d\xc5\xba \xc4\xb0stanbul \xc5\x92uvre na\xc3\xafve fa\xc3\xa7" "ade"};
+    amdt_bidi_words *words=amdt_bidi_words_create(4096);
+    uint32_t t,k,width,i,lines=0,measured=0;
+    CHECK(words);
+    for(t=0;t<sizeof(texts)/sizeof(texts[0]);t++) {
+        fixture f=build(texts[t],AMDT_BIDI_AUTO_LTR);
+        for(width=1;width<900;width+=width<200?3:11) {
+            amdt_bidi_wrapped *w[3]={NULL,NULL,NULL};
+            for(k=0;k<3;k++) {
+                amdt_bidi_wrap_options o; amdt_bidi_wrap_options_init(&o);
+                o.width=width*64u+t; o.words=k?words:NULL; o.measure=k==2;
+                OK(amdt_bidi_wrap_build(f.analysis,&fonts,&o,&w[k]));
+                CHECK(amdt_bidi_wrap_count(w[k])==amdt_bidi_wrap_count(w[0]) &&
+                      amdt_bidi_wrap_width(w[k])==amdt_bidi_wrap_width(w[0]) &&
+                      amdt_bidi_wrap_height(w[k])==amdt_bidi_wrap_height(w[0]));
+                CHECK(amdt_bidi_wrap_shaped(w[k])==(k<2 || !amdt_bidi_wrap_statistics(w[k]).measured));
+                CHECK(amdt_bidi_wrap_statistics(w[k]).glyphs==amdt_bidi_wrap_statistics(w[0]).glyphs &&
+                      amdt_bidi_wrap_statistics(w[k]).items==amdt_bidi_wrap_statistics(w[0]).items);
+                for(i=0;i<amdt_bidi_wrap_count(w[k]);i++) {
+                    amdt_bidi_wrapped_line a=*amdt_bidi_wrap_get(w[0],i),b=*amdt_bidi_wrap_get(w[k],i);
+                    CHECK(k==2 || !a.shaped==!b.shaped);
+                    if(a.length!=b.length || a.width!=b.width) fprintf(stderr,"text %u mode %u width %u line %u: %u+%u w %u, %u+%u w %u\n",t,k,width,i,a.offset,a.length,a.width,b.offset,b.length,b.width);
+                    CHECK(a.paragraph==b.paragraph && a.offset==b.offset && a.length==b.length &&
+                          a.visible_length==b.visible_length && a.y==b.y && a.width==b.width &&
+                          a.ascent==b.ascent && a.descent==b.descent && a.flags==b.flags && a.base_level==b.base_level);
+                }
+            }
+            lines+=amdt_bidi_wrap_count(w[0]); measured+=amdt_bidi_wrap_statistics(w[2]).measured;
+            for(k=0;k<3;k++) amdt_bidi_wrap_free(w[k]);
+        }
+        release(&f);
+    }
+    amdt_bidi_words_free(words);
+    CHECK(measured>lines/2);
+    printf("  %u of %u lines measured by words, all equal to the shaped ones\n",measured,lines);
+}
 static void moderate_scope(void)
 {
     unsigned i; char text[4001];
@@ -354,7 +403,7 @@ int main(int argc,char **argv)
     bold=load_hb(path); cjk=load_hb(argv[2]);
     CHECK(host_fonts_load(argv[1],&cairo_fonts)==AMDT_OK);
     RUN(exact_fit_and_trimming); RUN(mixed_reflow_and_logical_copy); RUN(cjk_grapheme_code);
-    RUN(mandatory_and_empty); RUN(budgets_and_cancel); RUN(same_as_exhaustive_search); RUN(moderate_scope); RUN(real_pixels);
+    RUN(mandatory_and_empty); RUN(budgets_and_cancel); RUN(same_as_exhaustive_search); RUN(measured_words); RUN(moderate_scope); RUN(real_pixels);
     host_fonts_free(&cairo_fonts);
     amdt_hb_font_free(cjk); amdt_hb_font_free(bold); amdt_hb_font_free(regular);
     printf("%u bidi line-fitting/raster groups passed\n",groups);
