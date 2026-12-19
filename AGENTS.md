@@ -5,4 +5,4 @@ AROS toolchains, SDKs and working rules live in `~/aros-sdk` (own git repository
 Project notes:
 
 - `docs/native-next.md` is the work-order checklist; the R0-R6 gates it references stay authoritative. Host success is not a native gate pass.
-- `make test` needs no AROS SDK. `tests/aros/run.sh` is the native check; builds and runs stay in the ignored `build/`.
+- `make test` needs no AROS SDK. `tests/aros/run.sh` is the native check (core, detection, `native/` class, MultiView); builds and runs stay in the ignored `build/`.

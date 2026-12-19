@@ -139,10 +139,42 @@ needed. `Priority=3` puts the name ahead of two- and three-letter signatures
 binary file named `.md` (for example a Mega Drive ROM) is also selected, so
 the class must reject it cleanly; IFF files are still recognised as IFF.
 
-Do not install the descriptor without the class: opening a Markdown file then
+Do not install the descriptor without the class (next section): opening a Markdown file then
 fails with DTERROR_UNKNOWN_DATATYPE (2000), where plain ASCII ones used to
 open as text. This is partial R0/R1 evidence, not an accepted gate: the class,
 clipboard sources and big-endian m68k remain open.
+
+## Native checkpoint: minimal class (2026-12-19)
+
+`native/` builds `markdown.datatype`, a read-only subclass of `text.datatype`,
+outside the AROS tree (`make -f native/Makefile`). It parses the source once
+and lays it out for the object's width on the DataTypes layout process; the
+superclass keeps the font, drawing, scrolling, selection, copy, search, raw
+save and printing. `src/amdt_textrows.c` turns a document into rows of text
+runs and is portable, so the host tests it with sanitizers.
+
+`tests/aros/run.sh` checks, on hosted x86-64, in a real window: the displayed
+lines equal the host's at each width, for a short and a 9000-row document;
+resize bursts, scrolling and its range after reflow; clipboard copy; raw save
+equal to the source; binary data refused and ISO-8859-1 files accepted; no
+memory lost over repeated opening and closing during layout; and MultiView
+showing the document.
+
+Limits of this text profile:
+
+- one font and size: headings are bold, level 1 also underlined;
+- ISO-8859-1 display: other characters become short equivalents or `?`
+  (so Cyrillic, CJK, Arabic and emoji are not readable), and a combining
+  accent is dropped;
+- links are styled but not active; strikethrough has no mark; images show
+  their alternative text;
+- code lines longer than 65535 pixels are cut (16-bit line structure);
+- source over 4 MiB, or over the core's other limits, does not open;
+- empty files have no type in datatypes.library and never reach the class.
+
+Not tested: mouse selection, search and printing (superclass code),
+allocation failure inside the class, proportional fonts, clipboard sources
+and m68k. R0/R1 are advanced, not accepted.
 
 ## Native sequence once SDK and hosted/test targets are available
 

@@ -1,36 +1,40 @@
 #!/bin/sh
-# Native check on hosted x86_64: portable core tests and type detection.
+# Native check on hosted x86_64: portable core tests, type detection and
+# markdown.datatype in a window and in MultiView.
 # Builds with the aros-sdk `current` pair and boots one guest composed as an
 # overlay: the reference image and inputs are read-only layers, the run writes
 # only to its own upper layer (aros-sdk POLICY section 6).
 #
 # usage: tests/aros/run.sh            (after `make deps`)
-#   CREATEDTDESC  AROS host tool that compiles .dtd files
-#   AROS_RUN_TIMEOUT  seconds before the guest is killed (default 180)
+#   AROS_TOOLS    directory with the AROS host tools genmodule and createdtdesc
+#   AROS_RUN_TIMEOUT  seconds before the guest is killed (default 240)
 set -eu
 cd "$(dirname "$0")/../.."
 root=$PWD
 pair=$(realpath -e "$HOME/aros-sdk/hosted-x86_64/current")
-tool=${CREATEDTDESC:-$HOME/aros-build-sdk-37ec9a9/bin/linux-x86_64/tools/createdtdesc}
 obj=build/aros
 run=$root/build/aros-run
-tests="test-amdt test-layout test-interaction test-display"
-[ -x "$tool" ] || { echo "createdtdesc not found: set CREATEDTDESC" >&2; exit 2; }
+tests="test-amdt test-layout test-interaction test-display test-textrows"
 "$HOME/aros-sdk/tools/disk-check.sh" "$root/build"
 
 targets=; for t in $tests amdt-dump; do targets="$targets $obj/$t"; done
 make -j4 BUILD=$obj CC="$pair/bin/x86_64-aros-gcc" AR="$pair/bin/x86_64-aros-ar" $targets
-make -j4 BUILD=build/host build/host/amdt-dump
-"$pair/bin/x86_64-aros-gcc" -O2 -Wall -Wextra -Wno-pointer-sign -Werror tests/aros/dtprobe.c -o $obj/dtprobe
+make -j4 BUILD=build/host build/host/amdt-dump build/host/test-textrows
+make -f native/Makefile PAIR="$pair" BUILD=$obj
+for t in dtprobe dtview; do
+	"$pair/bin/x86_64-aros-gcc" -O2 -Wall -Wextra -Wno-pointer-sign -Werror tests/aros/$t.c -o $obj/$t
+done
 
 rm -rf "$run"
 mkdir -p "$run/inputs/C" "$run/inputs/S" "$run/inputs/out" "$run/inputs/new" \
+	"$run/inputs/Classes/DataTypes" \
 	"$run/upper" "$run/ovl-work" "$run/merged"
-for t in $tests amdt-dump dtprobe; do cp "$obj/$t" "$run/inputs/C/"; done
+for t in $tests amdt-dump dtprobe dtview; do cp "$obj/$t" "$run/inputs/C/"; done
 cp tests/fixtures/render.md "$run/inputs/render.md"
 python3 tests/aros/detection.py make "$run/inputs/cases"
-(cd "$run/inputs/new" && "$tool" "$root/native/Markdown.dtd")
-[ -s "$run/inputs/new/Markdown" ]
+python3 tests/aros/viewing.py make "$run/inputs"
+cp $obj/native/Markdown "$run/inputs/new/"
+cp $obj/native/markdown.datatype "$run/inputs/Classes/DataTypes/"
 {
 	echo 'FailAt 21'
 	echo 'Stack 262144'
@@ -40,13 +44,19 @@ python3 tests/aros/detection.py make "$run/inputs/cases"
 	done
 	echo 'C:amdt-dump >SYS:out/render.json SYS:render.md'
 	echo 'C:dtprobe >SYS:out/before.txt SYS:cases/list'
-	echo 'Echo >SYS:one SYS:cases/english.md'
-	echo 'C:dtprobe >SYS:out/open-before.txt SYS:one OPEN'
 	echo 'Copy SYS:new/Markdown DEVS:DataTypes/'
 	echo 'AddDataTypes REFRESH >SYS:out/adddatatypes.txt'
 	echo 'C:dtprobe >SYS:out/after.txt SYS:cases/list'
-	# Known gap until markdown.datatype exists: record what opening does.
-	echo 'C:dtprobe >SYS:out/open.txt SYS:one OPEN'
+	echo 'C:dtprobe >SYS:out/open.txt SYS:open/list OPEN'
+	echo 'C:dtview view SYS:large.md large'
+	echo 'C:dtview view SYS:view.md view'
+	echo 'Copy CLIPS: SYS:out/clips ALL QUIET'
+	echo 'C:dtview >SYS:out/stress.txt stress SYS:view.md 20'
+	echo 'C:dtview >>SYS:out/stress.txt stress SYS:large.md 10'
+	echo 'Run >NIL: SYS:Utilities/MultiView SYS:view.md'
+	echo 'C:dtview window view.md'
+	echo 'Echo >SYS:out/multiview.rc $RC'
+	echo 'C:dtview shot multiview'
 	echo 'Echo done >SYS:out/done.log'
 	echo 'Shutdown'
 } > "$run/inputs/S/amdt-run"
@@ -62,9 +72,21 @@ unshare --user --map-current-user --keep-caps --mount sh -eu -c '
 		-o "lowerdir=$run/inputs:$image,upperdir=$run/upper,workdir=$run/ovl-work" "$run/merged"
 	cd "$run/merged"
 	rc=0
-	timeout "$3" xvfb-run -a boot/linux/AROSBootstrap > "$run/serial.log" 2>&1 || rc=$?
+	export run t="$3"
+	# The guest asks for a screenshot with out/NAME.req and waits for NAME.ok.
+	xvfb-run -a sh -c "
+		while sleep 0.1; do
+			for q in out/*.req; do
+				[ -f \"\$q\" ] || continue
+				n=\${q%.req}; sleep 0.3
+				import -window root \"\$run/\${n#out/}.png\"
+				rm \"\$q\"; : > \"\$n.ok\"
+			done
+		done & watcher=\$!
+		rc=0; timeout \"\$t\" boot/linux/AROSBootstrap || rc=\$?
+		kill \$watcher; exit \$rc" > "$run/serial.log" 2>&1 || rc=$?
 	echo "bootstrap_rc=$rc" >> "$run/manifest.txt"
-' sh "$run" "$pair/guest" "${AROS_RUN_TIMEOUT:-180}"
+' sh "$run" "$pair/guest" "${AROS_RUN_TIMEOUT:-240}"
 rm -rf "$run/ovl-work" "$run/merged"
 
 out=$run/upper/out; rc=0
@@ -77,6 +99,6 @@ build/host/amdt-dump tests/fixtures/render.md > "$run/host.json"
 if cmp -s "$run/host.json" "$out/render.json"; then echo "PASS semantic JSON identical on host and AROS"
 else echo "FAIL semantic JSON differs: $run/host.json $out/render.json"; rc=1; fi
 python3 tests/aros/detection.py check "$out/before.txt" "$out/after.txt" || rc=1
-echo "note: opening before the descriptor: $(cut -f2,6 "$out/open-before.txt")"
-echo "note: opening with descriptor, no class: $(cut -f2,6 "$out/open.txt")"
+python3 tests/aros/viewing.py check "$run/inputs" "$out" build/host/test-textrows || rc=1
+echo "screenshots: $run/*.png"
 exit $rc

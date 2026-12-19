@@ -1,0 +1,339 @@
+#include "amdt_textrows.h"
+#include "amdt_layout.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_LEVELS 64u
+
+typedef struct {
+    const amdt_document *doc;
+    const amdt_textrows_options *opt;
+    amdt_textrows out;
+    uint32_t run_cap, text_cap, row_first, right;
+    uint32_t digit, indent;
+    amdt_status error;
+} builder;
+
+/* Convert one scalar to 0..4 output bytes; returns the input bytes used. */
+static size_t convert(const unsigned char *s, size_t n, char out[4], size_t *count)
+{
+    uint32_t c = s[0];
+    size_t used = 1, i;
+    const char *text = NULL;
+    if (c >= 0xf0) { c &= 7; used = 4; }
+    else if (c >= 0xe0) { c &= 15; used = 3; }
+    else if (c >= 0xc0) { c &= 31; used = 2; }
+    if (used > n) used = n; /* cannot happen: the model holds valid UTF-8 */
+    for (i = 1; i < used; ++i) c = (c << 6) | (s[i] & 63u);
+
+    *count = 1;
+    if (c < 0x20 || c == 0xa0) out[0] = ' ';
+    else if (c < 0x7f) out[0] = (char)c;
+    else if (c < 0xa0) out[0] = '?';
+    else if (c == 0xad || (c >= 0x300 && c <= 0x36f) || (c >= 0x200b && c <= 0x200f) ||
+             (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) ||
+             (c >= 0xfe00 && c <= 0xfe0f) || c == 0xfeff ||
+             (c >= 0x1f3fb && c <= 0x1f3ff) || c >= 0xe0000) *count = 0;
+    else if (c <= 0xff) out[0] = (char)c;
+    else if ((c >= 0x2010 && c <= 0x2015) || c == 0x2212 || c == 0x2500 || c == 0x2501) out[0] = '-';
+    else if ((c >= 0x2018 && c <= 0x201b) || c == 0x2032) out[0] = '\'';
+    else if ((c >= 0x201c && c <= 0x201f) || c == 0x2033) out[0] = '"';
+    else if (c == 0x2022 || c == 0x2023 || c == 0x25cf || c == 0x25e6) out[0] = (char)0xb7;
+    else if (c == 0x2502 || c == 0x2503) out[0] = '|';
+    else if (c > 0x2503 && c <= 0x257f) out[0] = '+';
+    else if (c >= 0x2000 && c <= 0x200a) out[0] = ' ';
+    else if (c == 0x2026) text = "...";
+    else if (c == 0x20ac) text = "EUR";
+    else if (c == 0x2122) text = "(TM)";
+    else if (c == 0x2190) text = "<-";
+    else if (c == 0x2192) text = "->";
+    else out[0] = '?';
+    if (text) { *count = strlen(text); memcpy(out, text, *count); }
+    return used;
+}
+
+static int measure(void *context, const char *utf8, size_t available, amdt_style style,
+                   amdt_metrics *m)
+{
+    const amdt_textrows_options *o = context;
+    char bytes[4];
+    size_t count, i;
+    (void)style;
+    m->bytes = convert((const unsigned char *)utf8, available, bytes, &count);
+    m->advance = 0;
+    for (i = 0; i < count; ++i) m->advance += o->advance[(unsigned char)bytes[i]];
+    m->ascent = o->baseline;
+    m->descent = o->height - o->baseline;
+    return 1;
+}
+
+static int grow(builder *b, void **p, uint32_t *cap, uint32_t used, uint32_t extra, size_t size)
+{
+    uint32_t want = *cap ? *cap : 256;
+    void *n;
+    if (*p && extra <= *cap - used) return 1;
+    while (want - used < extra) {
+        if (want > UINT32_MAX / 2 / size) { b->error = AMDT_LIMIT; return 0; }
+        want *= 2;
+    }
+    n = realloc(*p, want * size);
+    if (!n) { b->error = AMDT_OUT_OF_MEMORY; return 0; }
+    *p = n; *cap = want;
+    return 1;
+}
+
+/* Append bytes at x, extending the previous run when style and place allow.
+ * Text beyond the 16-bit line width is dropped. */
+static int put(builder *b, uint32_t x, uint32_t style, const char *bytes, uint32_t count)
+{
+    amdt_textrows *o = &b->out;
+    amdt_textrun *run;
+    uint32_t i, width = 0;
+    void *p;
+    for (i = 0; i < count; ++i) width += b->opt->advance[(unsigned char)bytes[i]];
+    if (!count || x > AMDT_TEXTROWS_MAX_X || width > AMDT_TEXTROWS_MAX_X - x) return 1;
+    p = o->text;
+    if (!grow(b, &p, &b->text_cap, o->text_length, count, 1)) return 0;
+    o->text = p;
+    run = o->run_count > b->row_first ? &o->runs[o->run_count - 1] : NULL;
+    if (!run || run->style != style || run->x + run->width != x) {
+        p = o->runs;
+        if (!grow(b, &p, &b->run_cap, o->run_count, 1, sizeof(*run))) return 0;
+        o->runs = p;
+        run = &o->runs[o->run_count++];
+        memset(run, 0, sizeof(*run));
+        run->text = o->text_length; run->x = x; run->style = style;
+    }
+    memcpy(o->text + o->text_length, bytes, count);
+    o->text_length += count;
+    run->length += count; run->width += width;
+    b->right = run->x + run->width;
+    if (o->width < b->right) o->width = b->right;
+    return 1;
+}
+
+static int end_row(builder *b)
+{
+    amdt_textrows *o = &b->out;
+    if (o->run_count == b->row_first) {
+        void *p = o->runs;
+        if (!grow(b, &p, &b->run_cap, o->run_count, 1, sizeof(*o->runs))) return 0;
+        o->runs = p;
+        memset(&o->runs[o->run_count++], 0, sizeof(*o->runs));
+    }
+    o->runs[o->run_count - 1].last = 1;
+    b->row_first = o->run_count;
+    b->right = 0;
+    ++o->rows;
+    return 1;
+}
+
+static int put_rule(builder *b, uint32_t x, uint32_t width)
+{
+    uint32_t dash = b->opt->advance['-'], used = 0;
+    if (!dash) return 1;
+    for (; dash <= width - used; used += dash)
+        if (!put(b, x + used, 0, "-", 1)) return 0;
+    return 1;
+}
+
+static uint32_t parent_of(const builder *b, uint32_t id)
+{ return id == AMDT_NONE ? AMDT_NONE : amdt_get_node(b->doc, id)->parent; }
+
+static int is_list(const amdt_node *n)
+{ return n->kind == AMDT_UNORDERED_LIST || n->kind == AMDT_ORDERED_LIST; }
+
+/* Quote bars and the list marker, one indent level per enclosing container. */
+static int put_prefix(builder *b, const amdt_line *line)
+{
+    uint32_t level[MAX_LEVELS], item[MAX_LEVELS], count = 0, child = line->block, id, i;
+    const amdt_node *self = amdt_get_node(b->doc, line->block);
+    if (is_list(self)) child = AMDT_NONE;
+    for (id = line->block; id != AMDT_NONE; child = id, id = parent_of(b, id)) {
+        const amdt_node *n = amdt_get_node(b->doc, id);
+        if (n->kind != AMDT_QUOTE && !is_list(n)) continue;
+        if (count == MAX_LEVELS) return 1;
+        level[count] = id; item[count++] = child;
+    }
+    for (i = 0; i < count; ++i) {
+        const amdt_node *n = amdt_get_node(b->doc, level[count - 1 - i]);
+        uint32_t x = i * b->indent, width = 0, k;
+        char text[16];
+        if (n->kind == AMDT_QUOTE) { strcpy(text, "|"); x += b->digit; }
+        else {
+            const amdt_node *mark;
+            if (line->item == AMDT_NONE || item[count - 1 - i] != line->item) continue;
+            mark = amdt_get_node(b->doc, line->item);
+            if (mark->task != AMDT_NOT_TASK) strcpy(text, mark->task == AMDT_TASK_CHECKED ? "[x]" : "[ ]");
+            else if (n->kind == AMDT_ORDERED_LIST)
+                snprintf(text, sizeof(text), "%lu%c", (unsigned long)line->ordinal, n->marker == ')' ? ')' : '.');
+            else strcpy(text, "-");
+        }
+        for (k = 0; text[k]; ++k) width += b->opt->advance[(unsigned char)text[k]];
+        if (n->kind != AMDT_QUOTE) {
+            uint32_t edge = x + b->indent, need = width + b->opt->advance[' '];
+            x = edge > need ? edge - need : 0;
+        }
+        /* Narrow windows clamp the indent: then the prefix may not fit. */
+        if (x < b->right || x + width > line->x) continue;
+        if (!put(b, x, 0, text, (uint32_t)strlen(text))) return 0;
+    }
+    return 1;
+}
+
+/* Blocks are separated by an empty row, except rows of one table and items
+ * of a tight list, nested tight lists included. */
+static int needs_gap(const builder *b, uint32_t a, uint32_t c)
+{
+    uint32_t id[2], top[2];
+    int k, tight = 1;
+    if (a == c) return 0;
+    id[0] = a; id[1] = c;
+    if (amdt_get_node(b->doc, a)->kind == AMDT_TABLE_ROW && amdt_get_node(b->doc, c)->kind == AMDT_TABLE_ROW &&
+        parent_of(b, parent_of(b, a)) == parent_of(b, parent_of(b, c))) return 0;
+    for (k = 0; k < 2; ++k) {
+        uint32_t n, nearest = AMDT_NONE;
+        top[k] = AMDT_NONE;
+        for (n = id[k]; n != AMDT_NONE; n = parent_of(b, n))
+            if (is_list(amdt_get_node(b->doc, n))) {
+                if (nearest == AMDT_NONE) nearest = n;
+                top[k] = n;
+            }
+        if (nearest == AMDT_NONE || !amdt_get_node(b->doc, nearest)->tight) tight = 0;
+    }
+    return !(tight && top[0] == top[1]);
+}
+
+static uint32_t run_style(amdt_style s)
+{
+    uint32_t r = 0;
+    if (s.heading_level || (s.flags & AMDT_STYLE_STRONG)) r |= AMDT_RUN_BOLD;
+    if (s.heading_level == 1) r |= AMDT_RUN_UNDERLINE;
+    if (s.flags & (AMDT_STYLE_EMPHASIS | AMDT_STYLE_IMAGE_ALT)) r |= AMDT_RUN_ITALIC;
+    if (s.flags & AMDT_STYLE_LINK) r |= AMDT_RUN_UNDERLINE | AMDT_RUN_LINK;
+    return r;
+}
+
+static int put_line(builder *b, const amdt_layout *layout, const amdt_line *line)
+{
+    const amdt_node *block = amdt_get_node(b->doc, line->block);
+    uint32_t i, shift = block->kind == AMDT_CODE_BLOCK ? 2 * b->digit : 0;
+    if (!put_prefix(b, line)) return 0;
+    if (block->kind == AMDT_RULE)
+        return put_rule(b, line->x, b->opt->width > line->x ? b->opt->width - line->x : 0);
+    for (i = 0; i < line->fragment_count; ++i) {
+        const amdt_fragment *f = amdt_layout_fragment(layout, line->first_fragment + i);
+        uint32_t style = run_style(f->style), x = f->x;
+        amdt_view text;
+        size_t at, used;
+        if (f->flags & AMDT_FRAGMENT_TAB) continue;
+        if (x > AMDT_TEXTROWS_MAX_X) continue;
+        x += shift;
+        if (f->flags & AMDT_FRAGMENT_SPACE) {
+            if (!put(b, x, style, " ", 1)) return 0;
+            continue;
+        }
+        text = amdt_string(b->doc, amdt_get_node(b->doc, f->node)->text);
+        for (at = 0; at < f->length; at += used) {
+            char bytes[4];
+            size_t count, k;
+            used = convert((const unsigned char *)text.data + f->offset + at, f->length - at, bytes, &count);
+            if (!put(b, x, style, bytes, (uint32_t)count)) return 0;
+            for (k = 0; k < count; ++k) x += b->opt->advance[(unsigned char)bytes[k]];
+        }
+    }
+    return 1;
+}
+
+static amdt_kind row_group(const builder *b, uint32_t block)
+{
+    return amdt_get_node(b->doc, block)->kind == AMDT_TABLE_ROW ?
+        amdt_get_node(b->doc, parent_of(b, block))->kind : AMDT_DOCUMENT;
+}
+
+amdt_status amdt_textrows_build(const amdt_document *doc, const amdt_textrows_options *options,
+                                amdt_textrows *out)
+{
+    amdt_textrows_options opt;
+    amdt_layout_options lo;
+    amdt_layout *layout = NULL;
+    builder b;
+    uint32_t i, n;
+    if (!out) return AMDT_INVALID_ARGUMENT;
+    memset(out, 0, sizeof(*out));
+    if (!doc || !options || !options->advance || !options->advance['0'] ||
+        !options->baseline || options->baseline >= options->height) return AMDT_INVALID_ARGUMENT;
+    opt = *options;
+    memset(&b, 0, sizeof(b));
+    b.doc = doc; b.opt = &opt;
+    b.digit = opt.advance['0']; b.indent = 4 * b.digit;
+    if (opt.width < 8 * b.digit) opt.width = 8 * b.digit;
+    amdt_layout_options_init(&lo);
+    lo.width = opt.width; lo.indent = b.indent; lo.block_gap = 0;
+    lo.table_padding = b.digit;
+    lo.min_ascent = opt.baseline; lo.min_descent = opt.height - opt.baseline;
+    lo.measure = measure; lo.measure_context = &opt;
+    lo.cancel = opt.cancel; lo.cancel_context = opt.cancel_context;
+    b.error = amdt_layout_build(doc, &lo, &layout);
+    if (b.error != AMDT_OK) return b.error;
+
+    n = amdt_layout_line_count(layout);
+    for (i = 0; i < n; ++i) {
+        const amdt_line *line = amdt_layout_line(layout, i);
+        if (opt.cancel && !(i & 255) && opt.cancel(opt.cancel_context)) { b.error = AMDT_CANCELLED; break; }
+        if (i) {
+            uint32_t previous = amdt_layout_line(layout, i - 1)->block;
+            if (needs_gap(&b, previous, line->block)) {
+                if (!end_row(&b)) break;
+            } else if (row_group(&b, previous) == AMDT_TABLE_HEAD && row_group(&b, line->block) == AMDT_TABLE_BODY) {
+                if (!put_rule(&b, line->x, line->width) || !end_row(&b)) break;
+            }
+        }
+        if (!put_line(&b, layout, line) || !end_row(&b)) break;
+    }
+    amdt_layout_free(layout);
+    if (b.error != AMDT_OK) { amdt_textrows_free(&b.out); return b.error; }
+    *out = b.out;
+    return AMDT_OK;
+}
+
+void amdt_textrows_free(amdt_textrows *rows)
+{
+    if (!rows) return;
+    free(rows->runs); free(rows->text);
+    memset(rows, 0, sizeof(*rows));
+}
+
+amdt_status amdt_text_parse(const void *bytes, size_t length, amdt_document **out)
+{
+    const unsigned char *s = bytes;
+    unsigned char *copy;
+    amdt_options opt;
+    amdt_status status;
+    size_t i, extra = 0, at = 0;
+    if (!out) return AMDT_INVALID_ARGUMENT;
+    *out = NULL;
+    if (!s && length) return AMDT_INVALID_ARGUMENT;
+    if (length && memchr(s, 0, length)) return AMDT_INVALID_UTF8;
+    if (length >= 3 && s[0] == 0xef && s[1] == 0xbb && s[2] == 0xbf) { s += 3; length -= 3; }
+    amdt_options_init(&opt);
+    opt.gfm = 1;
+    status = amdt_parse(s, length, &opt, out);
+    if (status != AMDT_INVALID_UTF8) return status;
+    for (i = 0; i < length; ++i) {
+        if (s[i] < 32 && s[i] != '\t' && s[i] != '\n' && s[i] != '\r' && s[i] != '\f') return status;
+        extra += s[i] >= 0x80;
+    }
+    if (length > SIZE_MAX - extra) return AMDT_LIMIT;
+    copy = malloc(length + extra);
+    if (!copy) return AMDT_OUT_OF_MEMORY;
+    for (i = 0; i < length; ++i) {
+        if (s[i] < 0x80) copy[at++] = s[i];
+        else { copy[at++] = (unsigned char)(0xc0 | (s[i] >> 6)); copy[at++] = (unsigned char)(0x80 | (s[i] & 63)); }
+    }
+    status = amdt_parse(copy, at, &opt, out);
+    free(copy);
+    return status;
+}
