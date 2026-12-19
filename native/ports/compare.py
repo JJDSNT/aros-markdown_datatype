@@ -45,6 +45,8 @@ for group in sys.argv[2:]:
         same = all(clean(text(aros / f"{name}.{e}")) == clean(text(host / f"{name}.{e}")) for e in ("txt", "err"))
         if group in ("native", "unlocked"):
             h, same = "0", (text(aros / f"{name}.txt") or "").endswith("rendering passed")
+        if group == "latency":
+            h, same = "0", (text(aros / f"{name}.txt") or "").endswith("latency passed")
         lost = None
         before, after = free(aros / f"{name}.before"), free(aros / f"{name}.after")
         if before is not None and after is not None:

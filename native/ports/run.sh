@@ -3,7 +3,7 @@
 # and compare them: exit code, printed checksums and decoded pixels.
 # Build first: native/ports/build.sh and native/ports/tests.sh, for host and aros.
 #
-# usage: native/ports/run.sh [GROUP...]     (px1 px2 px3 px4 render native; default all; unlocked on request)
+# usage: native/ports/run.sh [GROUP...]     (px1 px2 px3 px4 render native; default all; unlocked and latency on request)
 #   PORTS_TIMEOUT   seconds before a guest is killed (default 900)
 set -eu
 cd "$(dirname "$0")/../.."
@@ -34,7 +34,7 @@ place() { echo "$1" | sed "s#FONTS#$2#g;s#OUT/#$3/#g;s#DATA#$4#g"; }
 
 host_group() {
 	out=$work/host-$1; mkdir -p "$out"
-	case $1 in native|unlocked) return 0 ;; esac # AROS only
+	case $1 in native|unlocked|latency) return 0 ;; esac # AROS only
 	grep "^$1 " "$work/list" | while read -r g name bar prog args; do
 		p=$(program host "$prog")
 		# an unchanged host program keeps its result

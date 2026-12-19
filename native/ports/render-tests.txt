@@ -27,3 +27,5 @@ native tasks-1 | rendering tasks DATA/render.md FONTS 1 4
 native tasks-8 | rendering tasks DATA/render.md FONTS 8 6
 # observation, not a gate (run.sh unlocked): the ports without serialization
 unlocked tasks-unlocked | rendering tasks DATA/render.md FONTS 8 6 UNLOCKED
+# measures time: run.sh latency, alone
+latency cancel-latency | cancel-latency FONTS 256 16 100
