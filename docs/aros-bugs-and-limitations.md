@@ -267,6 +267,14 @@ and levelled off at 183 MB on the host. The test system has 256 MB.
 - **How we deal with it:** the class loads its fonts once, shares them among
   its objects, and calls `cairo_debug_reset_static_data()` when it is expunged.
 
+### HarfBuzz 14.5.0 refuses very long runs (seen, on every system)
+
+A run of 524,289 to 1,048,575 characters fails as if memory were short, because
+a limit overflows. Corrected in 15.2.0.
+
+- **How we deal with it:** nothing special. The document is shown as rows of
+  text, as for any failure of the rich view. Goes when the recipe has 15.2.0.
+
 ### HarfBuzz hides a lack of memory (seen, on every system)
 
 When HarfBuzz cannot allocate memory for a font table it goes on as if the

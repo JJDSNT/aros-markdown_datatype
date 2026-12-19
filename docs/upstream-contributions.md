@@ -93,7 +93,7 @@ library; changes in a library itself follow that project.
 | C2 | HarfBuzz frees its tables only with `HB_USE_ATEXIT`, off on AROS | shown, as C1. 15.2.0 decides by system and does not list AROS (`src/hb.hh`) | set it in the recipe; later add AROS to the list of HarfBuzz | S, medium: in a module `atexit` must belong to the module | P1 |
 | C3 | HarfBuzz uses `std::mutex`, which brings in the exception pool of libstdc++ (72704 bytes kept) | shown. 15.2.0 takes its own macros: `hb_mutex_impl_*` in `src/hb-mutex.hh` | define them with Exec semaphores. Also removes a C++ dependency | M, low | P2 |
 | C4 | Contrib has Cairo 1.18.4; 1.18.6 (2026-09) fixes a crash in clipping and gaps between rectangles | read in its release notes. Compatible, same series. **No benefit seen here**: neither defect appears in our pictures or tests | update the recipe, if a user of Cairo on AROS has one of the two defects or the maintainers want it; compare the pictures | S, low | P2: not for being new |
-| C5 | Contrib's HarfBuzz 14.5.0 against 15.2.0: crashes and hangs with malformed fonts, faster shaping | verified in its release notes; not tried here | update the recipe; repeat our corpora and pictures | M: shaping changes are intended | P1 |
+| C5 | Contrib's HarfBuzz 14.5.0 against 15.2.0: crashes and hangs with malformed fonts, faster shaping, and C13, which this DataType meets | release notes read; C13 shown; 15.2.0 not built here yet | update the recipe, [as planned](#harfbuzz-c5-and-c13) | M: shaping changes are intended | P1, after F1 and the quick wins |
 | C6 | Cairo is built without mutexes (`CAIRO_NO_MUTEX`) | read | mutexes by Exec semaphores, in Cairo's `cairo-mutex-impl-private.h` (our gate C1a) | M, medium | P2 |
 | C7 | Pixman is built with `PIXMAN_NO_TLS` | read. Plan in [research 0003](research/0003-pixman-tls-concurrency.md) (C1b) | task storage, freed at the end of the task | L, high | P2, after C6; both are useful only together (C1c) |
 | C8 | HarfBuzz goes on with an empty table when memory fails, and remembers it | shown: 22 of 684 failures gave a wrong picture without an error. Still so in 15.2.0 (`hb-machinery.hh`, `get_stored`) | a way to know that a face has failed; ask HarfBuzz first | M to L, medium | P2, in HarfBuzz itself |
@@ -101,6 +101,7 @@ library; changes in a library itself follow that project.
 | C10 | `WritePixelArrayAlpha()` expects colours not multiplied by alpha | shown; a convention | a mode for premultiplied pixels in cybergraphics.library, if others want it | M, low | P3 |
 | C11 | SheenBidi and libunibreak have no recipe in contrib | by us, built for AROS here | recipes, if another project wants them. Check first that 3.1.0 has the fix of #61 | S each | P3 |
 | C12 | libunibreak 8.0.1 does not take a number at the very start of a text as one: `1/2` may break after the slash there and nowhere else | shown: our random comparison of 400,000 texts. Not checked against the text of UAX #14 | check the rule, then report with the example | S, low | P3, in libunibreak itself |
+| C13 | HarfBuzz 14.5.0 gives a false lack of memory for a run of 524,289 to 1,048,575 characters with kerning: the limit of operations, 4096 for each character, does not fit the `int max_ops` (`hb-buffer.cc`, `enter()`) | shown with HarfBuzz alone: [harfbuzz_max_ops.c](../research/probes/harfbuzz_max_ops.c). Already corrected in 15.2.0 (read: `hb_clamp` of a 64-bit product) | **nothing to propose to HarfBuzz**; comes with C5 | none | with C5 |
 
 ### T. Development tools
 
@@ -133,6 +134,20 @@ next: it changes no behaviour and would have saved two projects the diagnosis.
 
 Steps 1 to 3 and 5 do not depend on each other. D5 and D6 share a version of
 text.datatype, but not a pull request: one is about locking, one about a function.
+
+### HarfBuzz (C5 and C13)
+
+Unlike the update of Cairo (C4), this one has a benefit shown here. What to
+check, on a branch of contrib, before proposing it:
+
+| Subject | Accepted when |
+|---|---|
+| Port and recipe | builds for hosted x86-64 with the options of the recipe, C2 included; every change of the recipe has its reason written down |
+| Other architectures | compiles for m68k and i386; what was not run is said to be not run |
+| The defect | the program of C13 says 1 five times, on Linux and on AROS |
+| Function | our corpora and renderer tests pass on both systems |
+| Pictures | those that change are few, listed, and each is explained |
+| Cost | size of the class, memory of an object, layout and resize times beside those of 14.5.0 |
 
 ### Evidence and state of the first items
 
