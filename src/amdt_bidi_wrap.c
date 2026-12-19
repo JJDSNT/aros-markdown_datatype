@@ -167,15 +167,75 @@ static amdt_status append(builder *b,uint32_t paragraph,uint8_t base,uint32_t st
     w->stats.items+=items; w->stats.glyphs+=glyphs; w->stats.missing+=missing;
     return AMDT_OK;
 }
+/* Advance of [at,end) by the characters alone, UINT32_MAX when one of them has
+ * no known advance. *run is the display run of the last call, or 0. */
+static uint32_t estimate(const builder *b,uint32_t *run,uint32_t at,uint32_t end)
+{
+    const unsigned char *s=(const unsigned char *)b->text.data;
+    uint32_t sum=0;
+    while(at<end) {
+        const amdt_display_run *r=amdt_display_get_run(b->w->display,*run);
+        const uint16_t *advances;
+        const void *cookie;
+        uint32_t stop;
+        while(r && r->offset+r->length<=at) r=amdt_display_get_run(b->w->display,++*run);
+        if(!r) return UINT32_MAX;
+        stop=r->offset+r->length<end?r->offset+r->length:end;
+        advances=amdt_hb_font_advances(b->fonts->select(b->fonts->context,r->style,0,&cookie));
+        if(!advances) return UINT32_MAX;
+        while(at<stop) {
+            uint32_t c=s[at]<0x80?s[at]:s[at]<0xc6?(uint32_t)(s[at]&31u)<<6|(s[at+1]&63u):AMDT_HB_ADVANCES;
+            if(c>=AMDT_HB_ADVANCES || !advances[c] || advances[c]>INT32_MAX-sum) return UINT32_MAX;
+            sum+=advances[c]; at+=c<0x80?1u:2u;
+        }
+    }
+    return sum;
+}
+static uint32_t run_at(const amdt_display *d,uint32_t pos)
+{
+    uint32_t lo=0,hi=amdt_display_run_count(d);
+    while(lo<hi) {
+        uint32_t mid=lo+(hi-lo)/2;
+        const amdt_display_run *r=amdt_display_get_run(d,mid);
+        if(r->offset+r->length<=pos) lo=mid+1; else hi=mid;
+    }
+    return lo;
+}
 static uint32_t next_break(const builder *b,uint32_t at,uint32_t end)
 {
     do { ++at; } while(at<end && !(b->policy[at]&ALLOW));
     return at;
 }
+/* The break where the advances of the characters fill the line, or 0. */
+static uint32_t likely_break(const builder *b,uint32_t start,uint32_t end)
+{
+    uint32_t at=start,sum=0,run=run_at(b->w->display,start);
+    while(at<end) {
+        uint32_t next=next_break(b,at,end),seen=next,part,space=0;
+        if(next<end && next>start+1 && (b->policy[next]&TRIM)) --seen;
+        part=estimate(b,&run,at,seen);
+        if(part==UINT32_MAX) return 0;
+        if((uint64_t)sum+part>b->opt.width) return at;
+        if(seen<next && (space=estimate(b,&run,seen,next))==UINT32_MAX) return 0;
+        sum+=part+space; at=next;
+    }
+    return end;
+}
+/* Whether the line surely overflows with the text up to the next break. The
+ * margin is far more than kerning and ligatures take from a word. */
+static int overflows(const builder *b,uint32_t width,uint32_t visible,uint32_t next,uint32_t end)
+{
+    uint32_t run=run_at(b->w->display,visible),more;
+    if(next<end && (b->policy[next]&TRIM)) --next;
+    more=estimate(b,&run,visible,next);
+    return more!=UINT32_MAX && (uint64_t)width+more>(uint64_t)b->opt.width+4u*64u+more/4u;
+}
 /* Fit one physical span between mandatory separators. The line is the longest
  * legal candidate that fits, or the first one when none does. Each probe
  * shapes the candidate exactly; its measured width only chooses the next one,
  * between the longest known fit (lo) and the shortest known overflow (hi).
+ * Advances of characters choose the first candidate and may spare the proof
+ * that the next one overflows; they never accept a line.
  * Shape ownership is transferred only at append. */
 static amdt_status fit(builder *b,uint32_t paragraph,uint8_t base,uint32_t start,uint32_t end,
                        uint32_t separator_end,uint32_t final_flags)
@@ -185,8 +245,8 @@ static amdt_status fit(builder *b,uint32_t paragraph,uint8_t base,uint32_t start
         return append(b,paragraph,base,start,separator_end,end,final_flags,NULL);
     }
     while(start<end) {
-        uint32_t lo=start,hi=0,best_visible=start,tries=0;
-        uint64_t target=(uint64_t)start+b->guess;
+        uint32_t lo=start,hi=0,best_visible=start,tries=0,likely=likely_break(b,start,end);
+        uint64_t target=likely?likely:(uint64_t)start+b->guess;
         amdt_bidi_shaped_line *best=NULL;
         amdt_status status;
         if(cancelled(b)) return AMDT_CANCELLED;
@@ -207,6 +267,7 @@ static amdt_status fit(builder *b,uint32_t paragraph,uint8_t base,uint32_t start
                 amdt_bidi_shaped_line_free(best);
                 best=candidate; best_visible=visible; lo=at;
                 if(width>b->opt.width) break; /* first indivisible unit */
+                if(lo<end && overflows(b,width,visible,next_break(b,lo,end),end)) break;
             } else { amdt_bidi_shaped_line_free(candidate); hi=at; }
             /* By proportion; by halves if that does not converge. */
             if(++tries>6u && hi) target=lo+(hi-lo)/2u;

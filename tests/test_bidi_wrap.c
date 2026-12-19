@@ -256,7 +256,10 @@ static void same_as_exhaustive_search(void)
         "a\xcc\x81 e\xcc\x82\xcc\x83 i\xe2\x80\x8b\xe2\x80\x8bj \xe2\x80\x8b k\xc2\xad" "l m\xc2\xad" "n o-p-q r/s/t",
         "漢字かな交じり文、テスト。「引用」と漢字 Latin 混在 abc漢字",
         "**bold**text *it*al`code x`[link](#a)tail שלום[א](#b)ב mixed-run/of,styles",
-        "एक दो तीन क्षत्रिय हिन्दी में पाठ","x 🎉🎉 \xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x92\xbb y ไทย ภาษา"};
+        "एक दो तीन क्षत्रिय हिन्दी में पाठ","x 🎉🎉 \xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x92\xbb y ไทย ภาษา",
+        "# AVAVAVAVAV Wa.To.Ty.VA. LTLTLTLTLT ToToToTo AWAWAWA PAPAPAPA fififififi ffiffiffi T.T.T.T.T",
+        "# **AVAVAVAVAV** ***Wa.To.Ty.VA.*** *Yo.Yo.Yo.* `AVAVAV` 1.1.1.1 caf\xc3\xa9 co\xc2\xad" "op\xc2\xad" "er\xc2\xad" "a\xc3\xa7\xc3\xa3o",
+        "Programa\xc3\xa7\xc3\xa3o r\xc3\xa1pida, com *\xc3\xaanfase* e **for\xc3\xa7" "a**; `c\xc3\xb3" "digo` e [um link](#a). \xc5\x81\xc3\xb3" "d\xc5\xba \xc4\xb0stanbul"};
     uint32_t t,width,lines=0,shapes=0,mine=0;
     for(t=0;t<sizeof(texts)/sizeof(texts[0]);t++) {
         fixture f=build(texts[t],AMDT_BIDI_AUTO_LTR);

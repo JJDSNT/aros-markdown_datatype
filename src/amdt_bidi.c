@@ -43,10 +43,19 @@ void amdt_bidi_free(amdt_bidi *a)
 {
     uint32_t i;
     if(!a) return;
-    for(i=0;i<a->paragraph_count;i++) SBParagraphRelease(a->refs[i]);
+    if(a->refs) for(i=0;i<a->paragraph_count;i++) SBParagraphRelease(a->refs[i]);
     if(a->algorithm) SBAlgorithmRelease(a->algorithm);
     free(a->refs); free(a->paragraphs); free(a->offsets);
     free(a->scalars); free(a->codepoints); free(a);
+}
+/* Characters that leave a left-to-right paragraph at level 0: no right-to-left
+ * letter, Arabic digit, format character, separator or control. The test
+ * compares every Unicode character with the algorithm. */
+static int plain(uint32_t cp)
+{
+    return cp==9 || (cp>=0x20 && cp<0x7f) || (cp>=0xa0 && cp<0x590 && cp!=0xad) ||
+           (cp>=0x900 && cp<0x180b) || (cp>=0x2010 && cp<0x2028) || (cp>=0x2030 && cp<0x205f) ||
+           (cp>=0x2190 && cp<0xd800);
 }
 amdt_status amdt_bidi_build(const char *s,size_t n,amdt_bidi_direction dir,amdt_bidi **out)
 {
@@ -55,6 +64,7 @@ amdt_status amdt_bidi_build(const char *s,size_t n,amdt_bidi_direction dir,amdt_
     amdt_status status=AMDT_OUT_OF_MEMORY;
     size_t pos=0,used;
     uint32_t i;
+    int ltr=dir==AMDT_BIDI_AUTO_LTR || dir==AMDT_BIDI_LTR;
     SBCodepointSequence seq;
     const SBBidiType *types;
     if(!out) return AMDT_INVALID_ARGUMENT;
@@ -76,9 +86,17 @@ amdt_status amdt_bidi_build(const char *s,size_t n,amdt_bidi_direction dir,amdt_
         a->offsets[i]=(uint32_t)pos;
         a->scalars[i].offset=(uint32_t)pos;
         a->scalars[i].length=(uint32_t)used;
+        a->scalars[i].level=0; a->scalars[i].removed=0;
+        ltr=ltr && plain(a->codepoints[i]);
         a->count++; pos+=used;
     }
     a->offsets[a->count]=(uint32_t)n;
+    if(ltr) { /* what the algorithm would find, without it: refs stays NULL */
+        amdt_bidi_paragraph *p=a->paragraphs=calloc(1,sizeof(*p));
+        if(!p) goto fail;
+        p->length=(uint32_t)n; p->scalar_count=a->count; a->paragraph_count=1;
+        *out=a; return AMDT_OK;
+    }
     seq.stringEncoding=SBStringEncodingUTF32;
     seq.stringBuffer=a->codepoints; seq.stringLength=a->count;
     a->algorithm=SBAlgorithmCreate(&seq);
@@ -164,6 +182,14 @@ amdt_status amdt_bidi_build_line(const amdt_bidi *a,uint32_t paragraph,uint32_t 
         length>p->offset+p->length-offset) return AMDT_INVALID_ARGUMENT;
     first=boundary(a,offset); end=boundary(a,offset+length);
     if(first==AMDT_NONE || end==AMDT_NONE) return AMDT_INVALID_ARGUMENT;
+    if(!a->refs) {
+        l=calloc(1,sizeof(*l));
+        if(l) l->runs=calloc(1,sizeof(*l->runs));
+        if(!l || !l->runs) goto fail;
+        l->count=1; l->runs->offset=offset; l->runs->length=length;
+        l->runs->first_scalar=first; l->runs->scalar_count=end-first;
+        *out=l; return AMDT_OK;
+    }
     ref=SBParagraphCreateLine(a->refs[paragraph],first,end-first);
     if(!ref) goto fail;
     n=SBLineGetRunCount(ref);

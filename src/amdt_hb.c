@@ -12,6 +12,7 @@
 struct amdt_hb_font {
     hb_font_t *font;
     uint32_t ascent, descent;
+    uint16_t advances[AMDT_HB_ADVANCES];
 };
 
 /* The semantic model also validates UTF-8. The standalone run API validates
@@ -49,6 +50,7 @@ amdt_status amdt_hb_font_create(const void *bytes, size_t length, uint32_t face_
     hb_font_t *font=NULL;
     hb_font_extents_t ext;
     amdt_hb_font *result=NULL;
+    uint32_t i;
     int scale;
     if (!out) return AMDT_INVALID_ARGUMENT;
     *out=NULL;
@@ -68,10 +70,17 @@ amdt_status amdt_hb_font_create(const void *bytes, size_t length, uint32_t face_
     hb_font_make_immutable(font);
     if (!hb_font_get_h_extents(font,&ext) || ext.ascender<0 || ext.descender>0 ||
         ext.descender==INT32_MIN || (!ext.ascender && !ext.descender)) goto done;
-    result=malloc(sizeof(*result));
+    result=calloc(1,sizeof(*result));
     if (!result) { status=AMDT_OUT_OF_MEMORY; goto done; }
     result->font=font; font=NULL;
     result->ascent=(uint32_t)ext.ascender; result->descent=(uint32_t)(-ext.descender);
+    for (i=0x20; i<AMDT_HB_ADVANCES; ++i) {
+        hb_codepoint_t glyph;
+        hb_position_t advance;
+        if ((i>=0x7f && i<0xa0) || i==0xad || !hb_font_get_nominal_glyph(result->font,i,&glyph)) continue;
+        advance=hb_font_get_glyph_h_advance(result->font,glyph);
+        if (advance>0 && advance<=UINT16_MAX) result->advances[i]=(uint16_t)advance;
+    }
     *out=result;
     status=AMDT_OK;
 done:
@@ -93,6 +102,8 @@ amdt_status amdt_hb_font_metrics(const amdt_hb_font *font,uint32_t *ascent,uint3
     if(!font || !ascent || !descent) return AMDT_INVALID_ARGUMENT;
     *ascent=font->ascent; *descent=font->descent; return AMDT_OK;
 }
+
+const uint16_t *amdt_hb_font_advances(const amdt_hb_font *font) { return font?font->advances:NULL; }
 
 void amdt_hb_run_free(amdt_hb_run *run)
 {

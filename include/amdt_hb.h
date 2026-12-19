@@ -36,6 +36,12 @@ void amdt_hb_font_free(amdt_hb_font *font);
 /* Horizontal font metrics, in 26.6 units. Both outputs required. */
 amdt_status amdt_hb_font_metrics(const amdt_hb_font *font,uint32_t *ascent,uint32_t *descent);
 
+/* Advance of each character below AMDT_HB_ADVANCES by itself, in 26.6 units;
+ * 0 when the font has none or the character is not drawn. Made with the font
+ * and never changed. Kerning and ligatures make shaped text differ. */
+#define AMDT_HB_ADVANCES 0x180u
+const uint16_t *amdt_hb_font_advances(const amdt_hb_font *font);
+
 /* Shape a single script/direction span (not a bidi paragraph). AUTO guesses
  * properties with HarfBuzz. Explicit direction may be useful for neutrals.
  * Max input AMDT_SPAN_LIMIT; invalid UTF-8 is rejected.

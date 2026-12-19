@@ -225,6 +225,52 @@ static void contracts(void)
     amdt_bidi_free(a);
     puts("Bidi bounds, UTF-8, paragraphs, ownership and line L1 passed");
 }
+/* Left-to-right paragraphs skip the algorithm: each character, among others,
+ * must give what the algorithm gives. */
+static void shortcut(void)
+{
+    uint32_t cp,i,n=0;
+    for(cp=0;cp<=0x10ffff;cp++) {
+        char s[16];
+        uint32_t text[5]={'a',cp,'1',cp,' '};
+        SBCodepointSequence seq={SBStringEncodingUTF32,text,5};
+        SBAlgorithmRef algorithm;
+        SBParagraphRef ref;
+        SBUInteger length,separator;
+        const SBBidiType *types;
+        amdt_bidi *a=NULL;
+        amdt_bidi_line *l=NULL;
+        size_t used=0;
+        if(cp>=0xd800 && cp<0xe000) continue;
+        for(i=0;i<5;i++) used+=encode(text[i],s+used);
+        algorithm=SBAlgorithmCreate(&seq); assert(algorithm);
+        types=SBAlgorithmGetBidiTypesPtr(algorithm);
+        SBAlgorithmGetParagraphBoundary(algorithm,0,5,&length,&separator);
+        ref=SBAlgorithmCreateParagraph(algorithm,0,length,SBLevelDefaultLTR); assert(ref);
+        assert(amdt_bidi_build(s,used,AMDT_BIDI_AUTO_LTR,&a)==AMDT_OK);
+        assert(amdt_bidi_get_paragraph(a,0)->scalar_count==length && amdt_bidi_get_paragraph(a,0)->base_level==0);
+        for(i=0;i<length;i++) {
+            const amdt_bidi_scalar *c=amdt_bidi_get_scalar(a,i);
+            SBBidiType t=types[i];
+            assert(c->level==SBParagraphGetLevelsPtr(ref)[i]);
+            assert(c->removed==(t==SBBidiTypeBN || t==SBBidiTypeLRE || t==SBBidiTypeRLE || t==SBBidiTypeLRO ||
+                                t==SBBidiTypeRLO || t==SBBidiTypePDF));
+        }
+        if(length==5) {
+            SBLineRef line=SBParagraphCreateLine(ref,0,5);
+            assert(line && amdt_bidi_build_line(a,0,0,(uint32_t)used,&l)==AMDT_OK);
+            assert(amdt_bidi_run_count(l)==SBLineGetRunCount(line));
+            for(i=0;i<amdt_bidi_run_count(l);i++) {
+                const amdt_bidi_run *r=amdt_bidi_get_run(l,i);
+                const SBRun *e=&SBLineGetRunsPtr(line)[i];
+                assert(r->first_scalar==e->offset && r->scalar_count==e->length && r->level==e->level);
+            }
+            SBLineRelease(line); amdt_bidi_line_free(l);
+        }
+        amdt_bidi_free(a); SBParagraphRelease(ref); SBAlgorithmRelease(algorithm); n++;
+    }
+    printf("Left-to-right shortcut equals the algorithm for %u characters\n",n);
+}
 static void projection(void)
 {
     const char md[]="AROS [\xd7\xa9**\xd7\x9c**\xd7\x95\xd7\x9d](#) 123  \n\xd8\xa7.";
@@ -264,6 +310,6 @@ int main(int argc,char **argv)
 {
     if(argc==3 && !strcmp(argv[1],"--classes")) return class_corpus(argv[2]);
     assert(argc==2);
-    contracts(); projection();
+    contracts(); projection(); shortcut();
     return corpus(argv[1]);
 }
