@@ -243,7 +243,7 @@ the prototype.
 - The text path is the cheapest to lay out and the dearest to show: the
   system draws each run of text with a call of its own.
 - The text layout alone takes 29 ms for en in `costs.c`. Where the rest of
-  the 1.2 s goes was not traced. It is not the peak of memory: the prototype,
+  the 1.2 s goes was not traced then; [it is now](#the-12-seconds-explained). It is not the peak of memory: the prototype,
   which removes it, changes nothing here. A hosted window may exaggerate it,
   so this says nothing about a machine with bitmap fonts and a blitter.
 
@@ -320,3 +320,86 @@ under the conditions already set. Until that decision nothing is removed.
 
 Open: m68k and big-endian, where the ratio between paths may differ and Cairo's
 floating point counts; the 1.2 s above; memory on a 32-bit system.
+
+# After the convergence
+
+Measured 2026-12-19 on branch `build-profiles`, same documents and conditions.
+"Product" is the code of the profiles. "Original +" is the prototype above,
+which was not brought in: its gain, measuring words once, now works in the
+shared compositor, and keeping its blocks as well would be a second cache for
+the same purpose.
+
+## The 1.2 seconds explained
+
+They were ours. [`trace.py`](../research/compositor-comparison/trace.py) timed
+each step of a resize of en in the class with text rows:
+
+| Step | Before | Now |
+|---|---:|---:|
+| Layout of the rows | 1125 ms | 30 ms |
+| Line structures for the superclass | 0.5 ms | 0.5 ms |
+| `GM_LAYOUT` of `text.datatype`, start of the process, notifications | 0.3 ms | 0.3 ms |
+| Drawing, for each of two | 4 to 10 ms | 4 to 10 ms |
+| Wait until Intuition handles the next resize | up to 100 ms | up to 100 ms |
+
+The layout asked whether it had been cancelled for every unit of text, 774,000
+times. The question is `SetSignal()`, about 1.4 us on hosted AROS. `costs.c` has
+no cancellation and did not show it. Now it asks 4,353 times. The rich view had
+the same defect in a smaller degree: 19,000 questions that also gave away a
+semaphore.
+
+Two things remain, and they are of AROS:
+
+- **About 100 ms for any resize by a program**, also for a document laid out in
+  1 ms. So `resize_ms` of `dtview cost` moves in steps of 100 ms and cannot
+  compare compositors. The earlier table "Inside the class" contains it.
+- **Scrolling text costs 10 to 30 ms a view.** `text.datatype` calls `Text()`
+  for each run. One call takes 155 to 550 us with the outline font of the hosted
+  system, also for 5 characters, where `RectFill()` takes 5 us
+  ([`drawing.c`](../research/compositor-comparison/drawing.c)). Why `Text()` is
+  that slow was not traced.
+
+## Layout, ms
+
+| Linux, first layout / mean of seven widths | Text | Original + | Product |
+|---|---:|---:|---:|
+| en | 21 / 22 | 32 / 14 | 50 / 48 |
+| pt | 27 / 28 | 43 / 20 | 104 / 83 |
+| table | 12 / 13 | 17 / 12 | 36 / 5 |
+| code | 7 / 7 | 14 / 10 | 36 / 0 |
+| small | 0.7 / 0.8 | 1.8 / 0.5 | 2.6 / 2.4 |
+
+The product was 159, 258, 86, 34 and 6.2 before this work. On prose it still
+takes 1.6 to 2.4 times the prototype for the first layout, and 3 to 4 for a new
+width: it looks for break and grapheme positions in all text, and each paragraph
+is laid out with every script in mind.
+
+## Inside the class, again
+
+Hosted AROS, median of the resizes, measured around the layout, ms:
+
+| | en | pt | table | code | small |
+|---|---:|---:|---:|---:|---:|
+| Text rows | 31 | 42 | 21 | 10 | 1.6 |
+| Rich, before the rare questions | 102 | 171 | 69 | 0.2 | 4.0 |
+| Rich | 64 | 127 | 19 | 0.1 | 3.3 |
+| Rich, drawing a view | 1.0 | 2.0 | 1.0 | 6.1 | 1.4 |
+
+`cairo` and `bidi` do not differ on these documents beyond the noise.
+
+## Memory, KB (Linux)
+
+| Peak while laying out / kept | en | pt | table | code | small |
+|---|---:|---:|---:|---:|---:|
+| Text | 1070 / 704 | 1567 / 896 | 449 / 320 | 688 / 352 | 175 / 28 |
+| Original + | 986 / 907 | 1976 / 1425 | 752 / 621 | 906 / 906 | 314 / 311 |
+| Product | 851 / 646 | 934 / 661 | 1932 / 1248 | 3786 / 2439 | 297 / 47 |
+
+## Reading
+
+The convergence asked for is viable, and done: one compositor with the strategy
+of the original for what it can prove, and the exact search for the rest, with
+the same lines and pictures. It is 2 to 3 times as fast on prose and tables as
+before, but not as fast as a compositor that only knows left-to-right text. The difference,
+20 to 60 ms for documents of 350 KB on this machine, was judged too small for a
+second compositor. On a slow processor it may not be: that is for m68k to show.

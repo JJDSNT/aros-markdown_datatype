@@ -13,39 +13,35 @@ The architecture, including which renderer ships, is settled in
 ## Order of work (revised 2026-12-19)
 
 This replaces the parts of the lists below that planned two renderers or a
-cache per renderer. There is one compositor to finish, integrate and qualify.
+cache per renderer. R0-R6 stay the acceptance criteria.
 
-Track A, the DataType, in this repository:
+### Track A, the DataType
 
-1. [The bidi compositor](bidi-compositor.md) without fixed ceilings, with
-   substitutes, compact spacing, bounded memory and linear cost.
-2. Done on hosted x86-64, see [native-class.md](native-class.md).
-   The compositor in the class: shared fonts, own stack of a measured size,
-   serialized rendering, refusal of results made without memory, contingency
-   through `text.datatype`.
-3. C5, reopened: the [comparison under equal conditions](renderer-comparison.md#equal-conditions)
-   is done; the owner decides on it.
-4. The optimizations that the decision keeps: guess of breaks, left-to-right
-   shortcut, text rows by block (a prototype exists and passes the tests).
-5. Retirement of the original page compositor, **suspended** until then, under
-   the [conditions set](architecture.md#convergence).
+| Step | Contents | State |
+|---|---|---|
+| A1 | Optimization of the [bidi compositor](bidi-compositor.md): no fixed ceilings, substitutes, bounded memory, linear cost | done |
+| A2 | [Native integration](native-class.md): shared fonts, own stack, serialized rendering, results made without memory refused, text as contingency | done on hosted x86-64 |
+| A3 | [Comparison](renderer-comparison.md) under equal conditions (gate C5) and incorporation of the optimizations | done: text rows by block, left-to-right shortcut, guess of breaks, adding of words, rare cancellation questions |
+| A4 | Internal convergence, [build profiles](build-profiles.md), comparative qualification | convergence shown, three profiles built, matrix automated and passing on hosted x86-64. Missing: i386 run, m68k, big-endian, SMP |
+| A5 | Architectural consolidation and final qualification for production | not started. Needs A4, FreeType (F1) and a decision on the profiles and the original compositor |
 
-Track B, the libraries, outside this repository, each in its own branch and
-useful to every consumer. The complete inventory, with priorities, versions and
-order, is in [upstream-contributions.md](upstream-contributions.md). It does not
-hold up track A, but items 1 and 5 bear on production:
+### Track B, the libraries
 
-1. FreeType: unchecked allocation and alignment in the AROS `ftsystem.c`.
-2. Stack: find which library and function uses it, then decide.
-3. HarfBuzz: report a table that could not be loaded.
-4. The C library in shared modules: a minimal reproduction first, then one of
-   the [candidates](c-runtime-in-modules.md#candidates-for-a-solution-in-aros).
-5. Cairo mutexes (C1a), Pixman per-task data (C1b), both together (C1c).
-
-A workaround of track A goes when its item in track B is qualified: see
+Permanent, outside this repository, useful to every consumer, each item in a
+branch of its own. The [inventory and its nine steps](upstream-contributions.md#roadmap)
+are the only plan for it. It does not hold up track A, except that step 1
+(FreeType) blocks production. A workaround of track A goes when its item in
+track B is qualified: see
 [the table](aros-bugs-and-limitations.md#workarounds-and-when-they-go).
 
-Pending, as set by the owner on 2026-12-19:
+### Known weak points, not planned yet
+
+- A large code block is remade whole when it comes back into view: up to 21 ms
+  on the host, 11 ms on average for far jumps in the class.
+- Shaping of words is now the greatest part of the layout of prose.
+- The user is not told how many characters were replaced by marks.
+
+### Pending, as set by the owner on 2026-12-19
 
 | Item | Consequence |
 |---|---|

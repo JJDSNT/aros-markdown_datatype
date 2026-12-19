@@ -9,6 +9,7 @@ out=build/comparison-$side
 jobs() { # the program and the path, in the order of the tables
 	echo "plain text"; echo "optimized text"; echo "plain original"; echo "plain unindexed"
 	echo "optimized lazy"; echo "plain bidi"; echo "optimized bidi"
+	echo "product text"; echo "product bidi"
 }
 if [ "$side" = host ]; then
 	for f in "$@"; do jobs | while read -r v p; do
@@ -21,7 +22,7 @@ pair=$(realpath -e "$HOME/aros-sdk/hosted-x86_64/current")
 "$HOME/aros-sdk/tools/disk-check.sh" "$PWD/build"
 run=$PWD/$out/run; rm -rf "$run"
 mkdir -p "$run/inputs/C" "$run/inputs/S" "$run/inputs/out" "$run/upper/data" "$run/ovl-work" "$run/merged"
-for v in plain optimized; do "$pair/bin/x86_64-aros-strip" --strip-unneeded -o "$run/inputs/C/costs-$v" "$out/costs-$v"; done
+for v in plain optimized product; do "$pair/bin/x86_64-aros-strip" --strip-unneeded -o "$run/inputs/C/costs-$v" "$out/costs-$v"; done
 cp -r build/ports/fonts "$run/upper/fonts"
 cp "$@" "$run/upper/data/"
 {

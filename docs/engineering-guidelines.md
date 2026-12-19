@@ -28,25 +28,34 @@ The list, with the removal criterion of each workaround, is in
   not the normal way to find the limit.
 - Avoidable quadratic costs are found and removed, and scaling is shown by
   measurement.
-- No redundant allocation, copy, conversion, layout or drawing.
+- Allocation in proportion to what is shown or kept, and no redundant
+  allocation, copy, conversion, layout or drawing. Only the region needed is
+  drawn.
+- What is called for every unit of text must be cheaper than the unit. A call
+  into the system is not: asking about cancellation for each character once took
+  97% of the layout time on AROS.
 - Fonts, structures and caches are reused where the benefit is measured, with
   an explicit owner, life and size.
 - Long operations can be cancelled, resizing and layout above all.
 - Byte-order neutral, portable, and open to m68k.
 - Every path releases what it took, partial failures included.
-- No optimization or structure without a demonstrated need. A legitimate cost
-  of Unicode coverage is accepted; an avoidable one is not.
+- No optimization or structure without a demonstrated need, and no known
+  inefficiency left because it is not urgent. A legitimate cost of Unicode
+  coverage is accepted; an avoidable one is not.
 
 Optimization never costs semantic correctness, visual quality, Unicode
 conformance or maintainability.
 
 ## 3. Convergence
 
-One rich page compositor, the bidi one, on Cairo. The alternatives were
-instruments to reduce risk and do not stay in the product once the preferred
-path is qualified. Their removal is suspended until the owner has decided on the
-[comparison under equal conditions](renderer-comparison.md#equal-conditions). `text.datatype` serves the superclass contract, printing
-and contingency, and is never a rendering option for the user.
+One rich page compositor on Cairo, and three [build profiles](build-profiles.md)
+over one core. A profile leaves out; it does not bring a second implementation.
+What only one profile needs is chosen when building, in as few places as
+possible. The original page compositor stays as a reference, outside every
+profile, until the owner decides on it.
+
+What a profile cannot show is marked visibly and counted. It never refuses the
+document, changes its bytes or shows something misleading.
 
 ## 4. Evidence
 
@@ -57,12 +66,15 @@ Linux against AROS. Host results alone qualify nothing on AROS, and a sweep of
 single characters is evidence of robustness, not proof about every Unicode
 combination.
 
+Every profile passes [`tests/qualify.sh`](../tests/qualify.sh). What could not be
+run is listed there as pending, not inferred from x86-64.
+
 Alternatives are compared under equal conditions: same documents, fonts, view
 and method, and with the optimizations that fit each of them.
 
 ## 5. Permanent rules
 
-- One definitive rich architecture.
+- One rich architecture, one shared core.
 - A defect is fixed in the layer responsible for it, and no second mechanism
   compensates for it. See the [contributions](upstream-contributions.md).
 - Use the legitimate features of the libraries before writing our own.

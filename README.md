@@ -6,7 +6,32 @@ This is an independent contribution to the native AROS document infrastructure.
 
 ## Status
 
-Portable core implementation began — a **minimal text-only `markdown.datatype`** opens Markdown in MultiView on hosted x86-64 AROS. It is experimental and has one font and ISO-8859-1 display; see the [native checkpoint and its limits](docs/native-next.md#native-checkpoint-minimal-class-2026-12-19). The rich renderer is not connected to it yet.
+Experimental. The class opens Markdown in MultiView on hosted x86-64 AROS, with
+headings, tables, code colours, links inside the document, selection and copy.
+It is built in one of three [profiles](docs/build-profiles.md):
+
+| Profile | Shows | Size |
+|---|---|---:|
+| `native` | text, drawn by `text.datatype` | 165 KB |
+| `cairo` | the rich view, for left-to-right text | 3.5 MB |
+| `bidi` (default) | the rich view, for text of both directions | 3.6 MB |
+
+```sh
+make -f native/Makefile PROFILE=native   # after `make deps`; the others also need native/ports/build.sh
+tests/qualify.sh                         # all profiles, host and hosted AROS
+```
+
+Not ready for production: a defect of FreeType on AROS when memory runs out is
+open, external links are not opened, and nothing was run on m68k, a big-endian
+machine, native i386 or several processors.
+
+- [Architecture](docs/architecture.md), [how the class works](docs/native-class.md), [engineering guidelines](docs/engineering-guidelines.md)
+- [Roadmap](docs/native-next.md#order-of-work-revised-2026-12-19) and [upstream contributions](docs/upstream-contributions.md)
+- [Comparison of the renderers](docs/renderer-comparison.md)
+- [AROS bugs and limitations met](docs/aros-bugs-and-limitations.md)
+
+The rest of this file records how the portable part was developed; where it
+calls something pending, the documents above are current.
 
 The first source audit identified the existing AROS HTML and AmigaGuide DataTypes, fixed-font restrictions in the text superclass, and UTF-8 detection and rendering constraints. A Linux host smoke probe of MD4C v0.6.0 has validated the event-oriented parser approach, but AROS runtime qualification is still pending.
 

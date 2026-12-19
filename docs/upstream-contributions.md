@@ -36,13 +36,19 @@ AROS `master` was `75ad41e574`; tests use `37ec9a91d0`.
 | SheenBidi | not in contrib | 3.0.0 with the fix of its #61 | 3.1.0 (2026-12-06) | none |
 | libunibreak | not in contrib | 8.0.1 | 8.0.1 | none |
 
+Three numbers must not be confused: the version of the *original library* (FreeType
+2.15.0), the state of its *AROS port* (our change to `freetype-2.15.0-aros.diff`,
+with no number of its own), and the version of the *AROS library* (freetype2.library
+7.1, to become 7.2). A correction of a port changes the second and third, never
+the first.
+
 AROS modules gain one minor version when their behaviour changes; whether a fix
 alone does is for the maintainer to say. Recipes keep the version of the
 library; changes in a library itself follow that project.
 
 ## Inventory
 
-### D. DataTypes (AROS core)
+### D. DataTypes and Intuition (AROS core)
 
 | Id | What | State and evidence | Solution | Effort, risk | Priority |
 |---|---|---|---|---|---|
@@ -54,7 +60,9 @@ library; changes in a library itself follow that project.
 | D6 | Search announced but compiled out (`textclass.c:3097`, no `DTM_TRIGGER`) | read. Affects every text type | enable and test, or stop announcing it | M, low | P2; not announcing it is S |
 | D7 | Outline fonts lose the bottom of g, p, j | shown, cause open: also plain text in `ascii.datatype` | find whether the height comes from diskfont or from the class | M | P2 |
 | D8 | One font, one row height, 8-bit text, 16-bit positions in `struct Line` | by design | none proposed: our view does not need it | L | none |
-| D9 | Text layout of `text.datatype` classes: 1.2 s for a resize of 6500 rows, where the layout alone takes 29 ms | shown, cause open ([figures](renderer-comparison.md#inside-the-class-hosted-aros)) | trace first; may be ours or the hosted display | M | P3 |
+| D9 | Layout of `text.datatype` classes taking 1.2 s | closed: [the cause was in this project](renderer-comparison.md#the-12-seconds-explained) and is corrected | none | none | none |
+| D10 | A window resized by a program waits up to 100 ms: `DoASyncAction()` (`rom/intuition/inputhandler_actions.c`) queues the action and does not wake input.device, which looks at the queue with its next event, at worst its timer | delay shown (a layout of 1 ms, a cycle of 100 ms); cause read | wake input.device when the queue was empty. First ask whether the delay is meant to merge requests | S, medium: order of events | P2 |
+| D11 | `Text()` takes 155 to 550 us a call with an outline font on the hosted system, also for 5 characters, against 5 us of `RectFill()`. Every scroll of a text DataType pays it for each run | shown with `drawing.c`; cause open, and may be of the hosted display only | trace first, on a native system too | M | P2 |
 
 ### F. FreeType in AROS
 
@@ -84,7 +92,7 @@ library; changes in a library itself follow that project.
 | C1 | Pixman's destructor is off in the contrib configuration (`pixman-config.h`, `TOOLCHAIN_SUPPORTS_ATTRIBUTE_DESTRUCTOR`): about 10 KB lost whenever a module with it leaves | shown: our port sets it, and expunge leaves 0 bytes | one define | S, very low. Check that programs run destructors | P1 |
 | C2 | HarfBuzz frees its tables only with `HB_USE_ATEXIT`, off on AROS | shown, as C1. 15.2.0 decides by system and does not list AROS (`src/hb.hh`) | set it in the recipe; later add AROS to the list of HarfBuzz | S, medium: in a module `atexit` must belong to the module | P1 |
 | C3 | HarfBuzz uses `std::mutex`, which brings in the exception pool of libstdc++ (72704 bytes kept) | shown. 15.2.0 takes its own macros: `hb_mutex_impl_*` in `src/hb-mutex.hh` | define them with Exec semaphores. Also removes a C++ dependency | M, low | P2 |
-| C4 | Contrib has Cairo 1.18.4; 1.18.6 (2026-09) fixes a crash in clipping and gaps between rectangles | verified in its release notes; no effect on us seen | update the recipe; compare the pictures | S, low | P1 |
+| C4 | Contrib has Cairo 1.18.4; 1.18.6 (2026-09) fixes a crash in clipping and gaps between rectangles | read in its release notes. Compatible, same series. **No benefit seen here**: neither defect appears in our pictures or tests | update the recipe, if a user of Cairo on AROS has one of the two defects or the maintainers want it; compare the pictures | S, low | P2: not for being new |
 | C5 | Contrib's HarfBuzz 14.5.0 against 15.2.0: crashes and hangs with malformed fonts, faster shaping | verified in its release notes; not tried here | update the recipe; repeat our corpora and pictures | M: shaping changes are intended | P1 |
 | C6 | Cairo is built without mutexes (`CAIRO_NO_MUTEX`) | read | mutexes by Exec semaphores, in Cairo's `cairo-mutex-impl-private.h` (our gate C1a) | M, medium | P2 |
 | C7 | Pixman is built with `PIXMAN_NO_TLS` | read. Plan in [research 0003](research/0003-pixman-tls-concurrency.md) (C1b) | task storage, freed at the end of the task | L, high | P2, after C6; both are useful only together (C1c) |
@@ -92,6 +100,7 @@ library; changes in a library itself follow that project.
 | C9 | Cairo keeps up to 256 released fonts with their files | shown: 4.2 MB for each load of 7 fonts | by design; `cairo_debug_reset_static_data()` exists. Document it for AROS modules | S | P3 |
 | C10 | `WritePixelArrayAlpha()` expects colours not multiplied by alpha | shown; a convention | a mode for premultiplied pixels in cybergraphics.library, if others want it | M, low | P3 |
 | C11 | SheenBidi and libunibreak have no recipe in contrib | by us, built for AROS here | recipes, if another project wants them. Check first that 3.1.0 has the fix of #61 | S each | P3 |
+| C12 | libunibreak 8.0.1 does not take a number at the very start of a text as one: `1/2` may break after the slash there and nowhere else | shown: our random comparison of 400,000 texts. Not checked against the text of UAX #14 | check the rule, then report with the example | S, low | P3, in libunibreak itself |
 
 ### T. Development tools
 
@@ -105,7 +114,7 @@ library; changes in a library itself follow that project.
 ## Quick wins
 
 Small, independent and provable now, in this order: **F1 with F2**, **D1**,
-**D2**, **D3**, **C1**, **C4**. F1 is P0 and also the quickest of the list. R3 is
+**D2**, **D3**, **C1**, **C2**. C4 left the list: it is easy, but nobody is shown to need it. F1 is P0 and also the quickest of the list. R3 is
 next: it changes no behaviour and would have saved two projects the diagnosis.
 
 ## Roadmap
@@ -115,15 +124,29 @@ next: it changes no behaviour and would have saved two projects the diagnosis.
 | 1 | F1, F2: allocation in `ftsystem.c` | freetype2 7.2 | merges with PR 2811, same file: base it on whichever comes first | every allocation of a font load and render fails in turn, no crash; addresses aligned; 11 pictures unchanged |
 | 2 | D1, D2, D3, each its own commit in one pull request for datatypes.library | 45.5 | D3 agreed in PR 2770 | a test for each in `developer/debug/test`, failing before and passing after; MultiView opens, refuses and prints |
 | 3 | C1, C2: release at expunge | recipes | none | load, use and expunge 6 times: 0 bytes lost; Pixman's tests as before |
-| 4 | C4, then C5: updates | Cairo 1.18.6, HarfBuzz 15.2.0 | step 3, not to mix causes | our corpora pass; picture differences are each explained |
+| 4 | C5, and C4 if wanted: updates | HarfBuzz 15.2.0, Cairo 1.18.6 | step 3, not to mix causes | our corpora pass; picture differences are each explained |
 | 5 | R2, R3: reproduction and warning | none | none | the program fails on `master`; the warning names module and library, and no module of AROS is blocked |
 | 6 | R1 with R5: the design, as an issue before code | posixc, genmodule | step 5; issues 1699 and 2100 | both failures and ISSUE-0029 pass; inference can drop its own runtime |
 | 7 | C3, C6, then C7 and C1c | recipes | step 4 | 8 processes without our semaphore for a long run, on SMP as well |
-| 8 | D7, D6, D5, T1, T2 | text.datatype 50.3 and others | a decision of the maintainers on D6 | as stated for each |
-| 9 | C8, in HarfBuzz | theirs | an answer from HarfBuzz | no wrong picture without an error under refused allocations |
+| 8 | D7, D6, D5, D10, D11, T1, T2 | text.datatype 50.3 and others | a decision of the maintainers on D6 | as stated for each |
+| 9 | C8 in HarfBuzz, C12 in libunibreak | theirs | an answer from each project | no wrong picture without an error under refused allocations |
 
 Steps 1 to 3 and 5 do not depend on each other. D5 and D6 share a version of
 text.datatype, but not a pull request: one is about locking, one about a function.
+
+### Evidence and state of the first items
+
+| Item | How to reproduce | Test to bring | Issues and pull requests |
+|---|---|---|---|
+| F1 | not yet: a program that loads a font while the pool cannot grow. Writing it is the first task of step 1 | the same program: every allocation refused in turn | none of ours; 2811 touches the same file, open |
+| F2 | print the addresses `ft_alloc()` returns on x86-64 | address modulo 16 | none |
+| D1 | `PrintDTObjectA()` from any program: crash | print an object to a test device (`tests/aros/dtview.c print`) | none |
+| D2 | open a `.md` that the class refuses; `IoErr()` is 0 | open a damaged file, expect a code | none |
+| D3 | not reproduced | `ObtainDataTypeA()` with a type whose list is empty | [2770](https://github.com/aros-development-team/AROS/pull/2770), open |
+| C1, C2 | load, use and expunge a module six times, `AvailMem()` each time (`dtview flush`) | the same | none |
+| R2 | to write, for the expunge case; issue 1699 has the residency case | the same | [1699](https://github.com/aros-development-team/AROS/issues/1699), [2100](https://github.com/aros-development-team/AROS/issues/2100), open |
+
+No code for any of them exists yet outside this repository.
 
 ### Who else gains
 

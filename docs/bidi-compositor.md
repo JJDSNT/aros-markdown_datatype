@@ -39,6 +39,19 @@ kerning, Arabic, Hebrew with points, combining marks, zero-width and soft-hyphen
 breaks, CJK, Devanagari, emoji and mixed styles, at 48 widths. If a text exists where
 they differ, the line still fits and loses nothing; only the break moves.
 
+### Adding words
+
+Most lines of Latin text need no search. Each word is shaped once, between two
+spaces, and kept in a table of at most 2048 words (about 110 KB), which passes to
+the next width. When HarfBuzz reports that it is safe to break on both sides,
+the width of a line is exactly the sum. Anything else (other scripts, marks,
+kerning across the space) goes to the exact search above. A test compares 7307
+lines in three modes. Lines are shaped only when shown.
+
+Text that can only have level 0 does not go through SheenBidi, and plain words
+do not go through libunibreak. Tests compare both shortcuts with the libraries:
+all 1,112,064 characters, and 400,000 random texts.
+
 ## Tables
 
 Columns are as wide as their content. When that does not fit, they shrink in

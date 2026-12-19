@@ -5,12 +5,15 @@ Date: 2026-12-19. Measured on hosted x86-64 AROS only.
 | File | Contents |
 |---|---|
 | `native/markdownclass.c` | BOOPSI methods; the choice between view and text |
-| `native/view.c` | the rich view: fonts, stack, serialization, input |
+| `native/view.c` | the rich view (not in `PROFILE=native`): fonts, stack, serialization, input |
 | `native/clip.c` | clipboard and IFF FTXT |
 | `native/memory.c` | allocation for the class and the libraries, budget |
 | `native/libc.c` | runtime functions that must not come from AROS libraries: [why](c-runtime-in-modules.md) |
 
 ## View and text
+
+This describes the rich [profiles](build-profiles.md). In `native` there is no
+view, and everything is text.
 
 A layout makes the view. If it cannot, the superclass shows the document as
 text: no font found, memory refused, a screen of fewer than 15 bits, or a side
@@ -46,11 +49,18 @@ tested; the end of the clipboard process is known not to be safe there.
 | | 78 units | 4555 units (60 times as long) |
 |---|---:|---:|
 | Memory of an object, fonts loaded | 158 KB | 3.4 MB |
-| Resize until drawn (waits in steps of 20 ms) | 103 ms | 113 ms |
+| Resize until drawn (mostly waiting, see below) | 103 ms | 106 ms |
 | One scroll step, drawn | 0.85 ms | 0.95 ms |
 
 Pictures at six states equal those of the host pixel by pixel. Stack used:
-27688 to 28992 bytes in three runs.
+27688 to 28992 bytes in five runs.
+
+A resize asked for by a program takes about 100 ms whatever the document: AROS
+starts it with the next event of input.device, which may be its timer of 100 ms
+([D10](upstream-contributions.md#d-datatypes-and-intuition-aros-core)). The
+layout itself, measured in the class with
+[`trace.py`](../research/compositor-comparison/trace.py), is in
+[renderer-comparison.md](renderer-comparison.md#inside-the-class-again).
 
 ## Not done
 
