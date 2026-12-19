@@ -126,3 +126,197 @@ Open: documents of many small blocks cost 2.6 to 3.8 times more on AROS than on
 the host, running text only 1.2 times. The number of allocations per block is
 the suspect, not yet measured; the class has its own allocator, so this is to
 be measured there.
+
+# Equal conditions
+
+Measured 2026-12-19 on branch `compositor-comparison`. The comparison above was
+uneven: only the bidi compositor had been optimized, and much of that work has
+nothing to do with bidi. Here the optimizations that fit the other two paths
+are applied to them as a prototype, and two more to the bidi one, and all are
+measured with one program. The product is unchanged.
+
+[research/compositor-comparison](../research/compositor-comparison):
+`transferable.patch` (the prototype, against `src/` and `include/`), `costs.c`,
+`profile.c`, `build.sh`, `measure.sh`, `sizes.sh`.
+
+## What transfers
+
+| Optimization | Text | Cairo original | Bidi |
+|---|---|---|---|
+| Lay out one block at a time, keep only what is shown | applied: rows per block | applied: blocks remade on demand | has it |
+| Draw only what can reach the view, by the reach of the fonts | drawn by the system | applied, replaces the ink index | has it |
+| Reuse measures on resize | not needed | applied: advances of words, for any width | has it, for blocks that did not wrap |
+| Join the units of a line in one fragment | applied: there was one of 52 bytes for each character | not needed, one for each word | not needed |
+| Guess the break from known advances, then shape exactly | not applicable | not applicable: words are measured apart | new: applied |
+| No bidi algorithm for paragraphs that cannot need it | not applicable | not applicable | new: applied |
+
+Every prototype gives the output of the code it replaces. Text: same rows and
+runs in the five documents and 4 more. Original: 114 views of the five
+documents with the same pixels as drawing everything without an index. Bidi:
+same pictures of every screen of the five documents and 5 more; the existing
+renderer tests pass, with the bidi corpora and all 11 reference pictures.
+
+## Documents and conditions
+
+Width 620, view 620x480, same DejaVu fonts. Best of five layouts, each view at
+another position. One path and one document per process, nothing else running.
+All are left-to-right, and characters no font has were replaced, because the
+original refuses the whole document for one of them.
+
+| Name | Content | Size |
+|---|---|---:|
+| en | documentation of this repository | 340 KB |
+| pt | Portuguese project documents | 371 KB |
+| table | tables of 4 columns, 40 rows each | 101 KB |
+| code | C sources in code blocks | 169 KB |
+| small | `README.md` | 16 KB |
+
+The texts are not in the repository; any documents of this kind will do.
+
+## Layout time, ms
+
+"Now" is the code as it is, "+" the prototype. The original "now" includes the
+ink index its viewer prepares; without it, see views below.
+
+| | Text now | Text + | Original now | Original + | Bidi now | Bidi + |
+|---|---:|---:|---:|---:|---:|---:|
+| en, Linux | 21 | 18 | 253 | 32 | 159 | 97 |
+| pt, Linux | 30 | 26 | 329 | 44 | 258 | 186 |
+| table, Linux | 12 | 10 | 102 | 16 | 86 | 70 |
+| code, Linux | 10 | 7 | 48 | 21 | 34 | 34 |
+| small, Linux | 0.8 | 0.7 | 11 | 1.7 | 6.2 | 3.9 |
+| en, AROS | 29 | 24 | 510 | 45 | 228 | 136 |
+| pt, AROS | 41 | 33 | 618 | 64 | 398 | 267 |
+| table, AROS | 28 | 25 | 213 | 35 | 207 | 165 |
+| code, AROS | 11 | 7 | 66 | 17 | 45 | 45 |
+| small, AROS | 1.0 | 1.0 | 20 | 3.0 | 8.5 | 4.5 |
+
+Mean of seven new widths, Linux / AROS, ms:
+
+| | Text + | Original now | Original + | Bidi now | Bidi + |
+|---|---:|---:|---:|---:|---:|
+| en | 19 / 24 | 264 / 479 | 16 / 20 | 153 / 209 | 93 / 116 |
+| pt | 27 / 34 | 329 / 614 | 21 / 27 | 215 / 303 | 145 / 185 |
+| table | 11 / 28 | 108 / 212 | 10 / 25 | 21 / 37 | 14 / 22 |
+| code | 7 / 7 | 46 / 68 | 10 / 12 | 0 / 0 | 0 / 0 |
+
+## Memory, KB (Linux)
+
+Peak while laying out / kept, without document, fonts and pictures:
+
+| | Text now | Text + | Original now | Original + | Bidi now | Bidi + |
+|---|---:|---:|---:|---:|---:|---:|
+| en | 40398 / 704 | 1070 / 704 | 8863 / 5713 | 986 / 907 | 1377 / 854 | 1361 / 853 |
+| pt | 40398 / 896 | 1567 / 896 | 8683 / 5789 | 1976 / 1425 | 1222 / 825 | 1222 / 826 |
+| table | 10416 / 320 | 449 / 320 | 2927 / 2228 | 752 / 621 | 3150 / 2195 | 3148 / 2193 |
+| code | 20177 / 352 | 688 / 352 | 660 / 642 | 906 / 906 | 3372 / 2343 | 3373 / 2343 |
+
+Stack (Linux): text up to 11.2 KB, both Cairo paths 32.6 to 33.0 KB. It is
+the stack of the libraries, not of the compositor.
+
+## Views, mean ms, Linux / AROS
+
+| | Original without index | Original with index | Original + | Bidi now | Bidi + |
+|---|---:|---:|---:|---:|---:|
+| en, by 18 pixels | 107 / 206 | 1.1 / 1.7 | 1.2 / 2.0 | 0.5 / 0.7 | 0.5 / 0.7 |
+| en, by pages | 110 / 200 | 1.1 / 1.7 | 1.4 / 2.1 | 1.2 / 1.6 | 0.9 / 1.1 |
+| pt, by pages | 122 / 228 | 1.2 / 1.8 | 1.5 / 2.3 | 1.4 / 1.6 | 1.0 / 1.3 |
+| table, by pages | 36 / 63 | 1.0 / 1.4 | 1.1 / 1.7 | 1.0 / 1.5 | 0.8 / 1.2 |
+| code, far jumps | 25 / 22 | 0.6 / 0.7 | 0.6 / 1.0 | 2.9 / 4.0 | 3.1 / 4.0 |
+
+The earlier open question is answered: with its index the original scrolls as
+fast as the bidi one, but the index costs twice the layout and is not needed.
+
+## Inside the class, hosted AROS
+
+`dtview cost`: a real object in a window, the drawing of the system included.
+There is no class with the original compositor. "+" is the class built with
+the prototype.
+
+| | Resize, ms: text now / + | Resize, ms: rich now / + | Jump, ms: text now / + | Jump, ms: rich now / + | Memory, KB: text / rich |
+|---|---:|---:|---:|---:|---:|
+| en | 1219 / 1206 | 422 / 369 | 11.3 / 16.5 | 1.2 / 1.1 | 4032 / 3554 |
+| table | 823 / 721 | 241 / 210 | 27.4 / 25.3 | 1.4 / 1.1 | 2516 / 4397 |
+| code | 579 / 555 | 102 / 105 | 12.4 / 10.3 | 10.8 / 11.0 | 1185 / 1265 |
+
+- One run each; the jumps of the text vary between runs by up to a half.
+- The text path is the cheapest to lay out and the dearest to show: the
+  system draws each run of text with a call of its own.
+- The text layout alone takes 29 ms for en in `costs.c`. Where the rest of
+  the 1.2 s goes was not traced. It is not the peak of memory: the prototype,
+  which removes it, changes nothing here. A hosted window may exaggerate it,
+  so this says nothing about a machine with bitmap fonts and a blitter.
+
+## Code size
+
+Program with one path only, hosted AROS, statically linked, code and data:
+
+| | Size | More than the line above |
+|---|---:|---:|
+| Text | 164 KB | |
+| Cairo original | 3749 KB | 3585 KB |
+| Bidi | 3894 KB | 145 KB (4%) |
+
+Our own code of the bidi compositor is 43 KB for i386, beside 32 KB of
+`amdt_cairo.c`, which serves both. Not measured: m68k.
+
+## What bidi costs on left-to-right text
+
+Own time of each stage of the bidi compositor as it is, Linux:
+
+| Stage | en | pt |
+|---|---:|---:|
+| Levels and runs (SheenBidi) | 13% | 14% |
+| Graphemes and line breaks (libunibreak) | 14% | 14% |
+| HarfBuzz itself | 33% | 28% |
+| Our wrapper of HarfBuzz | 10% | 14% |
+| Items by script, style and font | 21% | 21% |
+| Fitting, display text, caches | 9% | 10% |
+
+So bidi is not what makes it slower than the original. It shapes 2.2 to 2.8
+times the text it shows, since each line is proved by a candidate that does not
+fit, and it shapes whole lines, where the original measures each distinct word
+once. On 1000 plain words the guess halves the probes (667 to 334) and cuts the
+text shaped from 8661 to 3666 bytes. With both reductions the bidi part falls
+to about 7%.
+
+What remains against the original "+" on prose is a factor of 2 to 4: 97
+against 32 ms for 340 KB, 186 against 44 for 371 KB, 3.9 against 1.7 for 16 KB.
+
+## Coverage and maintenance
+
+| | Text | Cairo original | Bidi |
+|---|---|---|---|
+| Heading sizes, cells, code colours | no | yes | yes |
+| Arabic, Hebrew | `?` | document refused | shown |
+| Character no font has | `?` | document refused | visible substitute |
+| Combination across style boundaries | no | no, words are shaped apart | yes |
+| Break rules | spaces | spaces; CJK inside a word | Unicode line breaking |
+| Caret and selection by keyboard, cancel | no | no | yes |
+| Document of one huge list | fine | the prototype keeps it whole | remade by item |
+| Own libraries beyond Cairo's | none | libunibreak | libunibreak, SheenBidi |
+
+## Reading of the results
+
+1. The original was judged too harshly before. With the same care it lays out
+   prose 2 to 4 times faster than the bidi compositor, in similar memory.
+2. It cannot become the only one. To show Arabic or Hebrew it needs whole
+   paragraphs, lines shaped in visual order and their caret geometry, and that
+   is the bidi compositor. Keeping it as a quick path beside the other would
+   mean two layouts, which the goal of one architecture excludes.
+3. The text path stays what it is: the contract of the superclass, printing
+   and contingency. Its peak of 40 MB for 340 KB of text is a defect worth
+   correcting whatever is decided, since the contingency runs when memory is
+   short.
+4. The bidi compositor still has room. With both reductions, breaks and items
+   are 38% of its time on pt, and plain Latin text needs little of either;
+   measuring by word, as the original does, was not tried in it.
+   A large code block is rebuilt whole when it returns to view.
+
+Recommendation, for the owner to decide: keep the bidi compositor as the single
+rich architecture; bring into it the guess of breaks and the left-to-right
+shortcut, and into the text path the layout by block; then retire the original
+under the conditions already set. Until that decision nothing is removed.
+
+Open: m68k and big-endian, where the ratio between paths may differ and Cairo's
+floating point counts; the 1.2 s above; memory on a 32-bit system.

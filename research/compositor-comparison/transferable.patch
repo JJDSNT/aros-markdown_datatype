@@ -1,0 +1,681 @@
+diff --git a/include/amdt_cairo.h b/include/amdt_cairo.h
+index 6a6dd60..46ba212 100644
+--- a/include/amdt_cairo.h
++++ b/include/amdt_cairo.h
+@@ -101,6 +101,13 @@ amdt_status amdt_cairo_action_at(const amdt_cairo_page *page,uint32_t viewport_w
+  * Caller clamps to its viewport/scroll range. */
+ int amdt_cairo_anchor_scroll(const amdt_cairo_page *page,const amdt_navigation *navigation,
+                              uint32_t *scroll_y);
++typedef struct amdt_word_cache amdt_word_cache; /* measures of words, good for any width */
++amdt_word_cache *amdt_word_cache_create(void);
++void amdt_word_cache_free(amdt_word_cache *cache);
++size_t amdt_word_cache_bytes(const amdt_word_cache *cache);
++/* Blocks laid out on demand; keep: fragments retained. */
++amdt_status amdt_cairo_page_build_lazy(const amdt_document *doc,const amdt_cairo_fonts *fonts,uint32_t width,
++                                       amdt_word_cache *words,uint32_t keep,amdt_cairo_page **out);
+ void amdt_cairo_bitmap_free(amdt_cairo_bitmap *bitmap);
+ uint32_t amdt_cairo_bitmap_width(const amdt_cairo_bitmap *bitmap);
+ uint32_t amdt_cairo_bitmap_height(const amdt_cairo_bitmap *bitmap);
+diff --git a/include/amdt_layout.h b/include/amdt_layout.h
+index 496a181..0554648 100644
+--- a/include/amdt_layout.h
++++ b/include/amdt_layout.h
+@@ -53,6 +53,8 @@ typedef struct {
+     uint32_t table_padding, max_table_columns, max_table_cells;
+     uint32_t code_header_height, code_action_width; /* both zero = no header, otherwise layout units */
+     uint32_t tab_columns; /* 1..64 measured spaces, default 4 */
++    uint32_t origin_y;    /* height at which the first line goes */
++    int merge;            /* join neighbouring units of a line in one fragment */
+     amdt_measure_fn measure;
+     void *measure_context;
+     amdt_break_fn breaks;
+@@ -101,6 +103,9 @@ amdt_status amdt_layout_build(const amdt_document *document,
+  * origin and original semantic node IDs. No synthetic document or reparse. */
+ amdt_status amdt_layout_build_literal(const amdt_document *document,uint32_t block,
+                                       const amdt_layout_options *options,amdt_layout **out);
++/* One subtree, as the document build would lay it out at origin_y. */
++amdt_status amdt_layout_build_subtree(const amdt_document *document,uint32_t root,
++                                      const amdt_layout_options *options,amdt_layout **out);
+ void amdt_layout_free(amdt_layout *layout);
+ const amdt_document *amdt_layout_document(const amdt_layout *layout);
+ uint32_t amdt_layout_line_count(const amdt_layout *layout);
+diff --git a/src/amdt_bidi.c b/src/amdt_bidi.c
+index 7a30587..65c12fd 100644
+--- a/src/amdt_bidi.c
++++ b/src/amdt_bidi.c
+@@ -43,11 +43,18 @@ void amdt_bidi_free(amdt_bidi *a)
+ {
+     uint32_t i;
+     if(!a) return;
+-    for(i=0;i<a->paragraph_count;i++) SBParagraphRelease(a->refs[i]);
++    if(a->refs) for(i=0;i<a->paragraph_count;i++) SBParagraphRelease(a->refs[i]);
+     if(a->algorithm) SBAlgorithmRelease(a->algorithm);
+     free(a->refs); free(a->paragraphs); free(a->offsets);
+     free(a->scalars); free(a->codepoints); free(a);
+ }
++/* Characters that leave a left-to-right paragraph at level 0: no right-to-left
++ * letter, Arabic digit, format character, separator or control. */
++static int plain(uint32_t cp)
++{
++    return cp==9 || (cp>=0x20 && cp<0x7f) || (cp>=0xa0 && cp<0x590 && cp!=0xad) ||
++           (cp>=0x2010 && cp<0x2028) || (cp>=0x2030 && cp<0x205f);
++}
+ amdt_status amdt_bidi_build(const char *s,size_t n,amdt_bidi_direction dir,amdt_bidi **out)
+ {
+     static const SBLevel bases[]={SBLevelDefaultLTR,SBLevelDefaultRTL,0,1};
+@@ -55,6 +62,7 @@ amdt_status amdt_bidi_build(const char *s,size_t n,amdt_bidi_direction dir,amdt_
+     amdt_status status=AMDT_OUT_OF_MEMORY;
+     size_t pos=0,used;
+     uint32_t i;
++    int ltr=dir==AMDT_BIDI_AUTO_LTR || dir==AMDT_BIDI_LTR;
+     SBCodepointSequence seq;
+     const SBBidiType *types;
+     if(!out) return AMDT_INVALID_ARGUMENT;
+@@ -76,9 +84,17 @@ amdt_status amdt_bidi_build(const char *s,size_t n,amdt_bidi_direction dir,amdt_
+         a->offsets[i]=(uint32_t)pos;
+         a->scalars[i].offset=(uint32_t)pos;
+         a->scalars[i].length=(uint32_t)used;
++        a->scalars[i].level=0; a->scalars[i].removed=0;
++        ltr=ltr && plain(a->codepoints[i]);
+         a->count++; pos+=used;
+     }
+     a->offsets[a->count]=(uint32_t)n;
++    if(ltr) { /* what the algorithm would find, without it: refs stays NULL */
++        amdt_bidi_paragraph *p=a->paragraphs=calloc(1,sizeof(*p));
++        if(!p) goto fail;
++        p->length=(uint32_t)n; p->scalar_count=a->count; a->paragraph_count=1;
++        *out=a; return AMDT_OK;
++    }
+     seq.stringEncoding=SBStringEncodingUTF32;
+     seq.stringBuffer=a->codepoints; seq.stringLength=a->count;
+     a->algorithm=SBAlgorithmCreate(&seq);
+@@ -164,6 +180,14 @@ amdt_status amdt_bidi_build_line(const amdt_bidi *a,uint32_t paragraph,uint32_t
+         length>p->offset+p->length-offset) return AMDT_INVALID_ARGUMENT;
+     first=boundary(a,offset); end=boundary(a,offset+length);
+     if(first==AMDT_NONE || end==AMDT_NONE) return AMDT_INVALID_ARGUMENT;
++    if(!a->refs) {
++        l=calloc(1,sizeof(*l));
++        if(l) l->runs=calloc(1,sizeof(*l->runs));
++        if(!l || !l->runs) goto fail;
++        l->count=1; l->runs->offset=offset; l->runs->length=length;
++        l->runs->first_scalar=first; l->runs->scalar_count=end-first;
++        *out=l; return AMDT_OK;
++    }
+     ref=SBParagraphCreateLine(a->refs[paragraph],first,end-first);
+     if(!ref) goto fail;
+     n=SBLineGetRunCount(ref);
+diff --git a/src/amdt_bidi_wrap.c b/src/amdt_bidi_wrap.c
+index b1d95fc..82a48b3 100644
+--- a/src/amdt_bidi_wrap.c
++++ b/src/amdt_bidi_wrap.c
+@@ -97,6 +97,64 @@ static int mandatory(const char *s,uint32_t n)
+            (n==2 && ((p[0]==13 && p[1]==10) || (p[0]==0xc2 && p[1]==0x85))) ||
+            (n==3 && p[0]==0xe2 && p[1]==0x80 && (p[2]==0xa8 || p[2]==0xa9));
+ }
++/* Advances seen so far, by style and character: they choose the candidate and
++ * say when the next one surely overflows. The line is still shaped exactly.
++ * A product would keep this with the fonts, not in a static table. */
++#define KNOWN 0x180u
++static uint16_t advances[64][KNOWN];
++static uint32_t style_key(amdt_style s) { return (s.flags&7u)|(s.heading_level&7u)<<3; }
++static uint32_t character(const char *s,uint32_t at)
++{
++    const unsigned char *p=(const unsigned char *)s+at;
++    return p[0]<0x80?p[0]:p[0]>=0xc2 && p[0]<0xc6?(uint32_t)(p[0]&31u)<<6|(p[1]&63u):KNOWN;
++}
++static void learn(const builder *b,const amdt_bidi_shaped_line *l)
++{
++    uint32_t i,j;
++    for(i=0;i<amdt_bidi_shaped_count(l);i++) {
++        const amdt_bidi_shaped_item *t=amdt_bidi_shaped_get(l,i);
++        uint16_t *known=advances[style_key(t->style)];
++        if(t->substitute || t->level) continue;
++        for(j=0;j<t->run->count;j++) {
++            const amdt_hb_glyph *g=&t->run->glyphs[j];
++            uint32_t at=t->offset+g->cluster,next=j+1<t->run->count?g[1].cluster:t->length;
++            uint32_t c=character(b->text.data,at);
++            if(c<KNOWN && !known[c] && next-g->cluster==(c<0x80?1u:2u) && g->x_advance>0 && g->x_advance<UINT16_MAX)
++                known[c]=(uint16_t)g->x_advance;
++        }
++    }
++}
++/* Advance of [at,end); UINT32_MAX when something in it was never seen. The
++ * cursor over the display runs only moves forward. */
++typedef struct { uint32_t run; } cursor;
++static uint32_t estimate(const builder *b,cursor *c,uint32_t at,uint32_t end)
++{
++    const amdt_display *d=b->w->display;
++    uint32_t sum=0;
++    while(at<end) {
++        const amdt_display_run *r=amdt_display_get_run(d,c->run);
++        uint32_t stop,ch; const uint16_t *known;
++        while(r && r->offset+r->length<=at) r=amdt_display_get_run(d,++c->run);
++        if(!r) return UINT32_MAX;
++        stop=r->offset+r->length<end?r->offset+r->length:end; known=advances[style_key(r->style)];
++        while(at<stop) {
++            ch=character(b->text.data,at);
++            if(ch>=KNOWN || !known[ch]) return UINT32_MAX;
++            sum+=known[ch]; at+=ch<0x80?1u:2u;
++        }
++    }
++    return sum;
++}
++static uint32_t run_before(const amdt_display *d,uint32_t pos)
++{
++    uint32_t lo=0,hi=amdt_display_run_count(d);
++    while(lo<hi) {
++        uint32_t mid=lo+(hi-lo)/2; const amdt_display_run *r=amdt_display_get_run(d,mid);
++        if(r->offset+r->length<=pos) lo=mid+1; else hi=mid;
++    }
++    return lo;
++}
++#define MARGIN (4u*64u) /* kerning and rounding between the estimate and the shape */
+ static amdt_status probe(builder *b,uint32_t paragraph,uint32_t start,uint32_t end,
+                          amdt_bidi_shaped_line **out)
+ {
+@@ -108,6 +166,7 @@ static amdt_status probe(builder *b,uint32_t paragraph,uint32_t start,uint32_t e
+         return AMDT_LIMIT;
+     stats->probes++; stats->probe_bytes+=end-start;
+     status=amdt_bidi_shape_line_cached(b->a,paragraph,start,end-start,b->fonts,b->faces,out);
++    if(status==AMDT_OK) learn(b,*out);
+     if(status==AMDT_OK && cancelled(b)) {
+         amdt_bidi_shaped_line_free(*out); *out=NULL; return AMDT_CANCELLED;
+     }
+@@ -172,6 +231,12 @@ static uint32_t next_break(const builder *b,uint32_t at,uint32_t end)
+     do { ++at; } while(at<end && !(b->policy[at]&ALLOW));
+     return at;
+ }
++static uint32_t part_space(const builder *b,uint32_t at)
++{
++    cursor c={run_before(b->w->display,at-1)};
++    uint32_t w=estimate(b,&c,at-1,at);
++    return w==UINT32_MAX?0:w;
++}
+ /* Fit one physical span between mandatory separators. The line is the longest
+  * legal candidate that fits, or the first one when none does. Each probe
+  * shapes the candidate exactly; its measured width only chooses the next one,
+@@ -191,6 +256,19 @@ static amdt_status fit(builder *b,uint32_t paragraph,uint8_t base,uint32_t start
+         amdt_status status;
+         if(cancelled(b)) return AMDT_CANCELLED;
+         if(b->w->count==b->opt.max_lines) return AMDT_LIMIT;
++        {
++            cursor c={run_before(b->w->display,start)};
++            uint32_t at=start,next,sum=0,part;
++            while(at<end) {
++                next=next_break(b,at,end);
++                part=estimate(b,&c,at,next);
++                if(part==UINT32_MAX) break;
++                if((uint64_t)sum+part>(uint64_t)b->opt.width+(next<end && (b->policy[next]&TRIM)?part_space(b,next):0)) {
++                    target=at; break;
++                }
++                sum+=part; at=next; target=at;
++            }
++        }
+         while(lo<end) {
+             uint32_t first=next_break(b,lo,end),at,visible,width;
+             amdt_bidi_shaped_line *candidate=NULL;
+@@ -207,6 +285,13 @@ static amdt_status fit(builder *b,uint32_t paragraph,uint8_t base,uint32_t start
+                 amdt_bidi_shaped_line_free(best);
+                 best=candidate; best_visible=visible; lo=at;
+                 if(width>b->opt.width) break; /* first indivisible unit */
++                if(lo<end) {
++                    cursor c={run_before(b->w->display,visible)};
++                    uint32_t next=next_break(b,lo,end),more,seen=next;
++                    if(next<end && (b->policy[next]&TRIM)) --seen;
++                    more=estimate(b,&c,visible,seen);
++                    if(more!=UINT32_MAX && (uint64_t)width+more>(uint64_t)b->opt.width+MARGIN) break;
++                }
+             } else { amdt_bidi_shaped_line_free(candidate); hi=at; }
+             /* By proportion; by halves if that does not converge. */
+             if(++tries>6u && hi) target=lo+(hi-lo)/2u;
+diff --git a/src/amdt_cairo.c b/src/amdt_cairo.c
+index 69ce008..3d3ef10 100644
+--- a/src/amdt_cairo.c
++++ b/src/amdt_cairo.c
+@@ -18,6 +18,7 @@
+ #include FT_FREETYPE_H
+ 
+ #include <limits.h>
++#include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -45,7 +46,20 @@ struct amdt_cairo_font {
+     uint32_t reach; /* pixels any glyph can draw away from its origin */
+ };
+ 
++typedef struct { uint32_t hash,at,advance; uint16_t length,ascent,descent,font; } word; /* at: in text */
++struct amdt_word_cache {
++    word *words; char *text; const amdt_cairo_font *fonts[32];
++    uint32_t count,capacity,used,room,font_count;
++};
++/* A child of the document: where it goes, and its lines while they are kept. */
++typedef struct {
++    uint32_t node,origin,bottom,newer,older; amdt_layout *layout;
++} block;
+ struct amdt_cairo_page {
++    block *blocks;
++    uint32_t block_count,block_cap,newest,oldest,kept,keep,wide;
++    amdt_word_cache *words;
++    amdt_layout_options layout_options;
+     const amdt_document *doc;
+     amdt_cairo_fonts fonts;
+     amdt_layout *layout;
+@@ -298,6 +312,62 @@ static int measure_span(void *context,const char *s,size_t n,amdt_style style,am
+     span_free(&span); return 1;
+ }
+ 
++amdt_word_cache *amdt_word_cache_create(void) { return calloc(1,sizeof(amdt_word_cache)); }
++void amdt_word_cache_free(amdt_word_cache *c) { if(c) { free(c->words); free(c->text); free(c); } }
++size_t amdt_word_cache_bytes(const amdt_word_cache *c)
++{ return c?sizeof(*c)+(size_t)c->capacity*sizeof(*c->words)+c->room:0; }
++static int word_room(amdt_word_cache *c,size_t n)
++{
++    if(c->count*4u>=c->capacity*3u) {
++        uint32_t cap=c->capacity?c->capacity*2u:1024u,i;
++        word *w=calloc(cap,sizeof(*w));
++        if(!w) return 0;
++        for(i=0;i<c->capacity;i++) if(c->words[i].length) {
++            uint32_t k=c->words[i].hash&(cap-1u);
++            while(w[k].length) k=(k+1u)&(cap-1u);
++            w[k]=c->words[i];
++        }
++        free(c->words); c->words=w; c->capacity=cap;
++    }
++    if(n>c->room-c->used) {
++        uint32_t room=c->room?c->room*2u:8192u;
++        char *t=realloc(c->text,room);
++        if(!t) return 0;
++        c->text=t; c->room=room;
++    }
++    return 1;
++}
++typedef struct { const amdt_cairo_fonts *fonts; amdt_word_cache *cache; } cached_measure;
++static int measure_cached(void *context,const char *s,size_t n,amdt_style style,amdt_metrics *m)
++{
++    const cached_measure *x=context;
++    amdt_word_cache *c=x->cache;
++    const amdt_cairo_font *font=select_font(x->fonts,style);
++    uint32_t h=2166136261u,f,k;
++    size_t i;
++    if(n>64) return measure_span((void *)(uintptr_t)x->fonts,s,n,style,m);
++    for(f=0;f<c->font_count && c->fonts[f]!=font;f++) ;
++    if(f==c->font_count) {
++        if(f==32) return measure_span((void *)(uintptr_t)x->fonts,s,n,style,m);
++        c->fonts[c->font_count++]=font;
++    }
++    for(i=0;i<n;i++) h=(h^(unsigned char)s[i])*16777619u;
++    h=(h^f)*16777619u;
++    if(c->capacity) for(k=h&(c->capacity-1u);c->words[k].length;k=(k+1u)&(c->capacity-1u)) {
++        const word *w=&c->words[k];
++        if(w->hash==h && w->length==n && w->font==f && !memcmp(c->text+w->at,s,n)) {
++            m->bytes=n; m->advance=w->advance; m->ascent=w->ascent; m->descent=w->descent; return 1;
++        }
++    }
++    if(!measure_span((void *)(uintptr_t)x->fonts,s,n,style,m)) return 0;
++    if(m->ascent>UINT16_MAX || m->descent>UINT16_MAX || !word_room(c,n)) return 1;
++    k=h&(c->capacity-1u);
++    while(c->words[k].length) k=(k+1u)&(c->capacity-1u);
++    c->words[k]=(word){h,c->used,m->advance,(uint16_t)n,(uint16_t)m->ascent,(uint16_t)m->descent,(uint16_t)f};
++    memcpy(c->text+c->used,s,n); c->used+=(uint32_t)n; c->count++;
++    return 1;
++}
++
+ #ifdef AMDT_WITH_BIDI_SHAPING
+ /* Code is source-ordered, not a bidi paragraph. Only contiguous letters
+  * of the same RTL script (with their grapheme marks) form an RTL island.
+@@ -728,6 +798,79 @@ static amdt_status cairo_page_root(const amdt_document *doc,const amdt_cairo_fon
+     return AMDT_OK;
+ }
+ 
++static void unlink_block(amdt_cairo_page *p,uint32_t i)
++{
++    block *e=&p->blocks[i];
++    if(e->newer==AMDT_NONE) p->newest=e->older; else p->blocks[e->newer].older=e->older;
++    if(e->older==AMDT_NONE) p->oldest=e->newer; else p->blocks[e->older].newer=e->newer;
++    p->kept-=amdt_layout_fragment_count(e->layout);
++}
++static void keep_block(amdt_cairo_page *p,uint32_t i)
++{
++    block *e=&p->blocks[i];
++    e->newer=AMDT_NONE; e->older=p->newest;
++    if(p->newest==AMDT_NONE) p->oldest=i; else p->blocks[p->newest].newer=i;
++    p->newest=i; p->kept+=amdt_layout_fragment_count(e->layout);
++    while(p->kept>p->keep && p->oldest!=i) {
++        uint32_t o=p->oldest;
++        unlink_block(p,o); amdt_layout_free(p->blocks[o].layout); p->blocks[o].layout=NULL;
++    }
++}
++static amdt_status lay_block(amdt_cairo_page *p,uint32_t i)
++{
++    block *e=&p->blocks[i];
++    cached_measure measure={&p->fonts,p->words};
++    amdt_layout_options o=p->layout_options;
++    amdt_status status;
++    if(e->layout) { unlink_block(p,i); keep_block(p,i); return AMDT_OK; }
++    o.origin_y=e->origin; o.measure=measure_cached; o.measure_context=&measure;
++    o.break_context=&p->fonts;
++    status=amdt_layout_build_subtree(p->doc,e->node,&o,&e->layout);
++    if(status==AMDT_OK) keep_block(p,i);
++    return status;
++}
++amdt_status amdt_cairo_page_build_lazy(const amdt_document *doc,const amdt_cairo_fonts *fonts,uint32_t width,
++                                       amdt_word_cache *words,uint32_t keep,amdt_cairo_page **out)
++{
++    amdt_cairo_page *page=NULL;
++    amdt_hb_run *base=NULL;
++    amdt_layout_options *o;
++    amdt_status status=amdt_hb_shape(fonts->regular->hb," ",1,AMDT_HB_LTR,&base);
++    uint32_t id,y=0,any=0;
++    if(status!=AMDT_OK) return status;
++    page=calloc(1,sizeof(*page));
++    if(!page) { amdt_hb_run_free(base); return AMDT_OUT_OF_MEMORY; }
++    page->doc=doc; page->fonts=*fonts; page->words=words; page->keep=keep;
++    page->newest=page->oldest=AMDT_NONE;
++    page->padding=width/4<12?width/4:12; page->width=width-2*page->padding;
++    o=&page->layout_options; amdt_layout_options_init(o);
++    o->width=page->width*64u; o->indent=28u*64u; o->block_gap=7u*64u;
++    o->min_ascent=base->ascent; o->min_descent=base->descent;
++    o->table_padding=6u*64u; o->code_header_height=28u*64u; o->code_action_width=34u*64u;
++#ifdef AMDT_WITH_UNIBREAK
++    o->breaks=cjk_breaks;
++#endif
++    amdt_hb_run_free(base);
++    for(id=amdt_get_node(doc,0)->first_child;id!=AMDT_NONE;id=amdt_get_node(doc,id)->next_sibling) {
++        block *e;
++        status=amdt_grow(&page->blocks,&page->block_cap,page->block_count,AMDT_UNLIMITED,sizeof(*page->blocks));
++        if(status!=AMDT_OK) goto fail;
++        e=&page->blocks[page->block_count++];
++        memset(e,0,sizeof(*e)); e->node=id; e->origin=any?y+o->block_gap:y;
++        status=lay_block(page,page->block_count-1);
++        if(status!=AMDT_OK) goto fail;
++        if(amdt_layout_line_count(e->layout)) { y=amdt_layout_height(e->layout); any=1; }
++        e->bottom=y;
++        if(page->wide<amdt_layout_width(e->layout)) page->wide=amdt_layout_width(e->layout);
++    }
++    if(!page->blocks) { status=AMDT_INVALID_ARGUMENT; goto fail; }
++    status=build_syntax(page,AMDT_NONE);
++    if(status!=AMDT_OK) goto fail;
++    *out=page; return AMDT_OK;
++fail:
++    amdt_cairo_page_free(page); return status;
++}
++
+ amdt_status amdt_cairo_page_build(const amdt_document *doc,const amdt_cairo_fonts *fonts,
+                                  uint32_t width,amdt_cairo_page **out)
+ {
+@@ -743,6 +886,8 @@ void amdt_cairo_page_free(amdt_cairo_page *page)
+         free(page->syntax);
+     }
+     free(page->ink);
++    { uint32_t k; for(k=0;k<page->block_count;k++) amdt_layout_free(page->blocks[k].layout); }
++    free(page->blocks);
+     amdt_layout_free(page->layout);
+     free(page);
+ }
+@@ -753,11 +898,13 @@ uint32_t amdt_cairo_page_width(const amdt_cairo_page *page)
+ {
+     uint32_t width;
+     if(!page) return 0;
++    if(page->blocks) { width=(page->wide+63u)/64u; return (width>page->width?width:page->width)+2u*page->padding; }
+     width=(uint32_t)(((uint64_t)amdt_layout_width(page->layout)+63u)/64u);
+     return (width>page->width?width:page->width)+2u*page->padding;
+ }
+ uint32_t amdt_cairo_page_height(const amdt_cairo_page *page)
+-{ return page?(uint32_t)(((uint64_t)amdt_layout_height(page->layout)+63u)/64u)+2u*page->padding:0; }
++{ if(page && page->blocks) return (page->blocks[page->block_count-1].bottom+63u)/64u+2u*page->padding;
++  return page?(uint32_t)(((uint64_t)amdt_layout_height(page->layout)+63u)/64u)+2u*page->padding:0; }
+ 
+ static double px(int64_t coord) { return (double)coord/64.0; }
+ /* Snap only the baseline at raster time. Fractional baseline placement in
+@@ -1225,6 +1372,57 @@ static uint32_t ink_end(const ink_extent *ink,uint32_t count,int64_t y)
+     return lo;
+ }
+ 
++static uint32_t portfolio_reach(const amdt_cairo_fonts *fonts)
++{
++    const amdt_cairo_font *all[]={fonts->regular,fonts->bold,fonts->italic,fonts->bold_italic,fonts->mono};
++    uint32_t i,reach=0;
++    for(i=0;i<sizeof(all)/sizeof(all[0]);i++) if(all[i] && all[i]->reach>reach) reach=all[i]->reach;
++    for(i=0;i<6;i++) if(fonts->headings[i] && fonts->headings[i]->reach>reach) reach=fonts->headings[i]->reach;
++    for(i=0;i<AMDT_CAIRO_FALLBACK_LIMIT;i++)
++        if(fonts->fallbacks[i] && fonts->fallbacks[i]->reach>reach) reach=fonts->fallbacks[i]->reach;
++    return reach+2u;
++}
++static amdt_status draw_layout(cairo_t *cr,amdt_cairo_page *page,const amdt_layout *layout,
++                               uint32_t begin,uint32_t end,int indexed,double reach,int64_t top,int64_t bottom,
++                               const amdt_cairo_render_options *render_options,amdt_cairo_render_stats *stats)
++{
++    uint32_t i;
++    amdt_status status;
++    /* Table boxes are drawn before text so adjacent cell backgrounds cannot
++     * erase glyphs. Grid stays inside each box, including at viewport edges. */
++    for (i=0;i<amdt_layout_cell_count(layout);++i) {
++        const amdt_cell_box *box=amdt_layout_cell(layout,i);
++        double x=px(box->x),y=px(box->y),w=px(box->width),h=px(box->height);
++        if((indexed || reach) && (y+h+INK_GUARD<=top || y-INK_GUARD>=bottom)) continue;
++        ++stats->cells_drawn;
++        if (box->flags&AMDT_CELL_HEADER) cairo_set_source_rgb(cr,0.90,0.93,0.96);
++        else cairo_set_source_rgb(cr,0.99,0.99,0.99);
++        cairo_rectangle(cr,x,y,w,h); cairo_fill(cr);
++        cairo_set_source_rgb(cr,0.77,0.80,0.84);
++        /* A half-pixel inset gives a one-pixel border in the normal profile. */
++        if (w>1 && h>1) {
++            cairo_set_line_width(cr,1);
++            cairo_rectangle(cr,x+0.5,y+0.5,w-1,h-1); cairo_stroke(cr);
++        }
++    }
++    /* Reference path draws every line. Indexed path only excludes lines
++     * whose conservative recorded ink and selection box miss the viewport. */
++    for (i=begin;i<end;++i) {
++        const amdt_line *line;
++        ++stats->lines_examined;
++        if(indexed && (page->ink[i].bottom<=top || page->ink[i].top>=bottom)) continue;
++        line=amdt_layout_line(layout,i);
++        if(reach) {
++            if(px((uint64_t)line->y+line->ascent+line->descent)+reach<top) continue;
++            if(px(line->y)-reach>bottom) break;
++        }
++        ++stats->lines_drawn; stats->fragments_drawn+=line->fragment_count;
++        status=draw_line(cr,page,line,render_options);
++        if (status!=AMDT_OK) return status;
++    }
++    return AMDT_OK;
++}
++
+ amdt_status amdt_cairo_render_profiled(const amdt_cairo_page *page,uint32_t width,uint32_t height,
+                                       uint32_t scroll_x,uint32_t scroll_y,
+                                       const amdt_cairo_render_options *render_options,int reference,
+@@ -1234,7 +1432,7 @@ amdt_status amdt_cairo_render_profiled(const amdt_cairo_page *page,uint32_t widt
+     cairo_t *cr=NULL;
+     cairo_font_options_t *options=NULL;
+     amdt_status status;
+-    uint32_t i,begin=0,end;
++    uint32_t begin=0,end;
+     int indexed;
+     int64_t top,bottom;
+     amdt_cairo_render_stats local;
+@@ -1277,33 +1475,28 @@ amdt_status amdt_cairo_render_profiled(const amdt_cairo_page *page,uint32_t widt
+     cairo_rectangle(cr,0,0,width,height);
+     cairo_clip(cr);
+     cairo_translate(cr,(double)page->padding-scroll_x,(double)page->padding-scroll_y);
+-    /* Table boxes are drawn before text so adjacent cell backgrounds cannot
+-     * erase glyphs. Grid stays inside each box, including at viewport edges. */
+-    for (i=0;i<amdt_layout_cell_count(page->layout);++i) {
+-        const amdt_cell_box *box=amdt_layout_cell(page->layout,i);
+-        double x=px(box->x),y=px(box->y),w=px(box->width),h=px(box->height);
+-        if(indexed && (y+h+INK_GUARD<=top || y-INK_GUARD>=bottom)) continue;
+-        ++stats->cells_drawn;
+-        if (box->flags&AMDT_CELL_HEADER) cairo_set_source_rgb(cr,0.90,0.93,0.96);
+-        else cairo_set_source_rgb(cr,0.99,0.99,0.99);
+-        cairo_rectangle(cr,x,y,w,h); cairo_fill(cr);
+-        cairo_set_source_rgb(cr,0.77,0.80,0.84);
+-        /* A half-pixel inset gives a one-pixel border in the normal profile. */
+-        if (w>1 && h>1) {
+-            cairo_set_line_width(cr,1);
+-            cairo_rectangle(cr,x+0.5,y+0.5,w-1,h-1); cairo_stroke(cr);
++    if(page->blocks) {
++        uint32_t lo=0,hi=page->block_count;
++        double reach=portfolio_reach(&page->fonts);
++        while(lo<hi) { /* the first block that can reach the view */
++            uint32_t mid=lo+(hi-lo)/2;
++            if(px(page->blocks[mid].bottom)+reach<top) lo=mid+1; else hi=mid;
+         }
+-    }
+-    /* Reference path draws every line. Indexed path only excludes lines
+-     * whose conservative recorded ink and selection box miss the viewport. */
+-    for (i=begin;i<end;++i) {
+-        const amdt_line *line;
+-        ++stats->lines_examined;
+-        if(indexed && (page->ink[i].bottom<=top || page->ink[i].top>=bottom)) continue;
+-        line=amdt_layout_line(page->layout,i);
+-        ++stats->lines_drawn; stats->fragments_drawn+=line->fragment_count;
+-        status=draw_line(cr,page,line,render_options);
+-        if (status!=AMDT_OK) goto done;
++        for(;lo<page->block_count && px(page->blocks[lo].origin)-reach<=bottom;lo++) {
++            amdt_cairo_page *p=(amdt_cairo_page *)(uintptr_t)page;
++            status=lay_block(p,lo);
++            if(status==AMDT_OK) {
++                p->layout=p->blocks[lo].layout;
++                status=draw_layout(cr,p,p->layout,0,amdt_layout_line_count(p->layout),0,reach,top,bottom,
++                                   render_options,stats);
++                p->layout=NULL;
++            }
++            if(status!=AMDT_OK) goto done;
++        }
++    } else {
++        status=draw_layout(cr,(amdt_cairo_page *)(uintptr_t)page,page->layout,begin,end,indexed,
++                           indexed || reference?0:portfolio_reach(&page->fonts),top,bottom,render_options,stats);
++        if(status!=AMDT_OK) goto done;
+     }
+     status=cstatus(cairo_status(cr));
+     cairo_surface_flush(b->surface);
+@@ -1533,16 +1726,6 @@ done:
+ }
+ /* How far ink may lie from a line: the portfolio's glyphs, moved by their own
+  * offsets. Painting skips only lines farther than that from the view. */
+-static uint32_t portfolio_reach(const amdt_cairo_fonts *fonts)
+-{
+-    const amdt_cairo_font *all[]={fonts->regular,fonts->bold,fonts->italic,fonts->bold_italic,fonts->mono};
+-    uint32_t i,reach=0;
+-    for(i=0;i<sizeof(all)/sizeof(all[0]);i++) if(all[i] && all[i]->reach>reach) reach=all[i]->reach;
+-    for(i=0;i<6;i++) if(fonts->headings[i] && fonts->headings[i]->reach>reach) reach=fonts->headings[i]->reach;
+-    for(i=0;i<AMDT_CAIRO_FALLBACK_LIMIT;i++)
+-        if(fonts->fallbacks[i] && fonts->fallbacks[i]->reach>reach) reach=fonts->fallbacks[i]->reach;
+-    return reach+2u;
+-}
+ uint32_t amdt_bidi_fonts_reach(const amdt_cairo_fonts *fonts) { return portfolio_reach(fonts); }
+ struct amdt_cairo_bidi_scope {
+     amdt_bidi_wrapped *wrapped;
+diff --git a/src/amdt_layout.c b/src/amdt_layout.c
+index 4fddb96..4d757ea 100644
+--- a/src/amdt_layout.c
++++ b/src/amdt_layout.c
+@@ -230,8 +230,17 @@ static int emit(builder *b, amdt_fragment f)
+     amdt_layout *l = b->layout;
+     void *p = l->fragments;
+     uint32_t right;
+-    if (!poll(b) || !add_coord(b, b->right, f.advance, &right) ||
+-        !reserve(b, &p, &l->fragment_cap, l->fragment_count+1,
++    if (!poll(b) || !add_coord(b, b->right, f.advance, &right)) return 0;
++    if (b->opt.merge && l->fragment_count > b->line.first_fragment) {
++        amdt_fragment *o = &l->fragments[l->fragment_count-1];
++        if (o->node == f.node && o->offset + o->length == f.offset && !o->flags && !f.flags &&
++            o->ascent == f.ascent && o->descent == f.descent) {
++            o->length += f.length; o->advance += f.advance;
++            b->right = right;
++            return 1;
++        }
++    }
++    if (!reserve(b, &p, &l->fragment_cap, l->fragment_count+1,
+                  b->opt.max_fragments, sizeof(f))) return 0;
+     l->fragments = p;
+     f.x = b->right;
+@@ -461,7 +470,9 @@ static int cell_layout(builder *b,uint32_t id,uint32_t width,context ctx,
+     amdt_allocator a=b->layout->alloc;
+     *out=NULL;
+     memset(&c,0,sizeof(c));
+-    c.doc=b->doc; c.opt=b->opt; c.opt.width=width; c.opt.block_gap=0;
++    c.doc=b->doc; c.opt=b->opt; c.opt.width=width; c.opt.block_gap=0; c.opt.origin_y=0;
++    /* the widest unit is the least width of a column */
++    if (width==b->opt.max_extent) c.opt.merge=0;
+     c.layout=a.allocate(a.context,sizeof(*c.layout));
+     if (!c.layout) return fail(b,AMDT_OUT_OF_MEMORY);
+     memset(c.layout,0,sizeof(*c.layout)); c.layout->alloc=a; c.layout->doc=b->doc;
+@@ -763,7 +774,7 @@ static amdt_status layout_root(const amdt_document *doc,uint32_t root,const amdt
+     b.layout = a.allocate(a.context, sizeof(*b.layout));
+     if (!b.layout) return AMDT_OUT_OF_MEMORY;
+     memset(b.layout, 0, sizeof(*b.layout));
+-    b.layout->alloc = a; b.layout->doc=doc;
++    b.layout->alloc = a; b.layout->doc=doc; b.layout->height=o->origin_y;
+     if (!walk(&b, root, ctx, root, 0) || !end_block(&b)) {
+         amdt_layout_free(b.layout);
+     } else {
+@@ -788,3 +799,7 @@ amdt_status amdt_layout_build_literal(const amdt_document *doc,uint32_t block,
+     if(!n || (n->kind!=AMDT_CODE_BLOCK && n->kind!=AMDT_HTML_BLOCK)) return AMDT_INVALID_ARGUMENT;
+     return layout_root(doc,block,options,out);
+ }
++
++amdt_status amdt_layout_build_subtree(const amdt_document *doc,uint32_t root,
++                                      const amdt_layout_options *options,amdt_layout **out)
++{ return layout_root(doc,root,options,out); }
+diff --git a/src/amdt_textrows.c b/src/amdt_textrows.c
+index 53169c4..3f37211 100644
+--- a/src/amdt_textrows.c
++++ b/src/amdt_textrows.c
+@@ -274,7 +274,7 @@ amdt_status amdt_textrows_build(const amdt_document *doc, const amdt_textrows_op
+     amdt_layout_options lo;
+     amdt_layout *layout = NULL;
+     builder b;
+-    uint32_t i, n;
++    uint32_t i, n, id, previous = AMDT_NONE;
+     if (!out) return AMDT_INVALID_ARGUMENT;
+     memset(out, 0, sizeof(*out));
+     if (!doc || !options || !options->advance || !options->advance['0'] ||
+@@ -288,26 +288,31 @@ amdt_status amdt_textrows_build(const amdt_document *doc, const amdt_textrows_op
+     lo.width = opt.width; lo.indent = b.indent; lo.block_gap = 0;
+     lo.table_padding = b.digit;
+     lo.min_ascent = opt.baseline; lo.min_descent = opt.height - opt.baseline;
++    lo.merge = 1;
+     lo.measure = measure; lo.measure_context = &opt;
+     lo.cancel = opt.cancel; lo.cancel_context = opt.cancel_context;
+-    b.error = amdt_layout_build(doc, &lo, &layout);
+-    if (b.error != AMDT_OK) return b.error;
+-
+-    n = amdt_layout_line_count(layout);
+-    for (i = 0; i < n; ++i) {
+-        const amdt_line *line = amdt_layout_line(layout, i);
+-        if (opt.cancel && !(i & 255) && opt.cancel(opt.cancel_context)) { b.error = AMDT_CANCELLED; break; }
+-        if (i) {
+-            uint32_t previous = amdt_layout_line(layout, i - 1)->block;
+-            if (needs_gap(&b, previous, line->block)) {
+-                if (!end_row(&b)) break;
+-            } else if (row_group(&b, previous) == AMDT_TABLE_HEAD && row_group(&b, line->block) == AMDT_TABLE_BODY) {
+-                if (!put_rule(&b, line->x, line->width) || !end_row(&b)) break;
++    /* One child of the document at a time: the layout of the whole is many
++     * times larger than the rows that remain. */
++    for (id = amdt_get_node(doc, 0)->first_child; id != AMDT_NONE && b.error == AMDT_OK;
++         id = amdt_get_node(doc, id)->next_sibling) {
++        b.error = amdt_layout_build_subtree(doc, id, &lo, &layout);
++        if (b.error != AMDT_OK) break;
++        n = amdt_layout_line_count(layout);
++        for (i = 0; i < n; ++i) {
++            const amdt_line *line = amdt_layout_line(layout, i);
++            if (opt.cancel && !(i & 255) && opt.cancel(opt.cancel_context)) { b.error = AMDT_CANCELLED; break; }
++            if (previous != AMDT_NONE) {
++                if (needs_gap(&b, previous, line->block)) {
++                    if (!end_row(&b)) break;
++                } else if (row_group(&b, previous) == AMDT_TABLE_HEAD && row_group(&b, line->block) == AMDT_TABLE_BODY) {
++                    if (!put_rule(&b, line->x, line->width) || !end_row(&b)) break;
++                }
+             }
++            if (!put_line(&b, layout, line) || !end_row(&b)) break;
++            previous = line->block;
+         }
+-        if (!put_line(&b, layout, line) || !end_row(&b)) break;
++        amdt_layout_free(layout); layout = NULL;
+     }
+-    amdt_layout_free(layout);
+     if (b.error != AMDT_OK) { amdt_textrows_free(&b.out); return b.error; }
+     *out = b.out;
+     return AMDT_OK;
