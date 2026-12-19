@@ -63,6 +63,7 @@ library; changes in a library itself follow that project.
 | D9 | Layout of `text.datatype` classes taking 1.2 s | closed: [the cause was in this project](renderer-comparison.md#the-12-seconds-explained) and is corrected | none | none | none |
 | D10 | A window resized by a program waits up to 100 ms: `DoASyncAction()` (`rom/intuition/inputhandler_actions.c`) queues the action and does not wake input.device, which looks at the queue with its next event, at worst its timer | delay shown (a layout of 1 ms, a cycle of 100 ms); cause read | wake input.device when the queue was empty. First ask whether the delay is meant to merge requests | S, medium: order of events | P2 |
 | D11 | `Text()` takes 155 to 550 us a call with an outline font on the hosted system, also for 5 characters, against 5 us of `RectFill()`. Every scroll of a text DataType pays it for each run | shown with `drawing.c`; cause open, and may be of the hosted display only | trace first, on a native system too | M | P2 |
+| D12 | MultiView answers "Sorry, not supported yet" to Edit/Select All (`main.c`, `MSG_MEN_EDIT_SELECTALL`), though it looks for `DTM_SELECT` in the class | shown. No class can offer it through MultiView | send `DTM_SELECT` to a class that has it, else disable the item | S, low: the meaning of the method's rectangle for "all" has to be agreed, and `text.datatype` announces it without doing it | P2 |
 
 ### F. FreeType in AROS
 

@@ -64,8 +64,9 @@ layout itself, measured in the class with
 
 ## Not done
 
-External links are not opened. Drag selection of the client
-(`DTA_SelectDomain`) has no view of its own. Printing and IFF of the whole
-document are text in ISO-8859-1. Search is not possible. Not qualified: m68k,
+What a user gets and what is missing, feature by feature, with the order of
+work: [functional status](native-next.md#functional-status-audit-of-2026-12-19).
+Besides that, drag selection of the client (`DTA_SelectDomain`) has no view of
+its own. Not qualified: m68k,
 big-endian machines, SMP, and production use while the FreeType defect in
 [aros-bugs-and-limitations.md](aros-bugs-and-limitations.md) is open.

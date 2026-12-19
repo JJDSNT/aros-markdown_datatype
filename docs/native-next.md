@@ -62,7 +62,6 @@ track B is qualified: see
 - A single stretch of 524,289 to 1,048,575 characters without any break is
   shown as text rows: a limit of HarfBuzz 14.5.0
   ([C13](upstream-contributions.md#c-cairo-pixman-harfbuzz)).
-- The user is not told how many characters were replaced by marks.
 
 ### Pending, as set by the owner on 2026-12-19
 
@@ -70,11 +69,180 @@ track B is qualified: see
 |---|---|
 | FreeType when memory runs out | blocks production |
 | Life cycle of the copy process with several processors | blocks SMP qualification |
-| Opening external links | function |
+| Opening external links | function: U3 of the [functional work](#functional-work) |
 | Run on native i386 | qualification |
 | Run on m68k and big-endian | qualification |
 | Minimal reproduction of the posixc defect | AROS infrastructure, outside the DataType |
 | Smaller stack reserve, if shown to be safe | later optimization; 128 KB until then |
+
+## Functional status (audit of 2026-12-19)
+
+What a user of AROS gets, not what the code could do. Each line was checked in
+the source and, where the column "Seen" says so, by using MultiView on hosted
+AROS x86-64 with a mouse and a keyboard, in one guest for each profile, with
+[functional.md](../tests/fixtures/functional.md). Other systems: nothing is
+claimed ([A5](#what-a5-needs)).
+
+| Mark | Meaning |
+|---|---|
+| **Q** | implemented and qualified on Linux and hosted AROS x86-64 |
+| **q** | implemented and works, but not qualified: no automatic test of it on AROS |
+| **P** | partly there |
+| **E** | only in the portable engine; the user of AROS does not have it |
+| **-** | not implemented |
+| **x** | left out on purpose in this profile |
+| **B** | blocked or damaged by a defect or limit of AROS or of a library |
+
+"Engine" is the portable code; `native`, `cairo` and `bidi` are the class as
+installed. Gates are those of
+[research 0001](research/0001-native-markdown-datatype.md#6-initial-qualification-roadmap-proposed).
+The last column points to the [work list](#functional-work).
+
+### Rendering
+
+| Feature (gate) | Engine | native | cairo | bidi | Evidence and tests | Limits | Work |
+|---|---|---|---|---|---|---|---|
+| CommonMark 0.31.2 (R2) | Q | Q | Q | Q | 652 of 652 examples; the JSON of `render.md` is the same on AROS | HTML is text | |
+| GFM (R4) | P, B | P, B | P, B | P, B | 691 of 703 examples match | 9 gaps of MD4C: a table whose header and rule differ in columns loses content; some automatic links; `~one tilde~` | U15 |
+| Headings, paragraphs, bold, italic (R2) | Q | Q | Q | Q | pictures equal to Linux; seen | `native`: one size, bold, level 1 underlined | |
+| Struck text (R4) | Q | x | Q | Q | seen | `native`: no mark at all | |
+| Lists, nested, ordered, tasks; quotes; rules (R2, R4) | Q | Q | Q | Q | pictures; seen | task boxes are `[x]`, read only | |
+| Tables, alignment, wrapped cells (R4) | Q | Q | Q | Q | pictures; seen | | |
+| Inline code; blocks with backticks, tildes, indented (R2) | Q | Q | Q | Q | pictures; seen | `native`: no frame; lines cut at 65535 pixels | |
+| Language name; colours for C, C++, Java, JavaScript, TypeScript, Python, JSON (R2) | Q | x | Q | Q | pictures; seen | other names are shown without colours, shell and ARexx among them | U13 |
+| HTML, inline and blocks (R4) | Q | Q | Q | Q | seen: shown as text, on purpose | never interpreted | |
+| Footnotes, admonitions | - | - | - | - | seen: `[^1]` stays as written | neither CommonMark nor the GFM specification has them | U14 |
+
+### Selection and clipboard
+
+| Feature (gate) | Engine | native | cairo | bidi | Evidence and tests | Limits | Work |
+|---|---|---|---|---|---|---|---|
+| Characters, with the mouse, scrolling at the edge (R2) | Q | Q | Q | Q | `run.sh`, `rich.sh`, with a real X pointer; seen | | |
+| Word, by double click (R2) | Q | Q | Q | Q | the same; seen | | |
+| Line, paragraph | - | - | - | - | | no triple click | U12 |
+| With the keyboard | E | - | - | - | engine: `test_bidi_viewer` | MultiView keeps the cursor keys for scrolling | U12 |
+| Select all | E | - | - | - | seen: MultiView answers "not supported yet" whatever the class does | B: [D12](upstream-contributions.md#d-datatypes-and-intuition-aros-core). Copy with nothing selected takes the whole document | U12 |
+| Copy the selection (R2) | Q | P | Q | Q | seen: `CHRS` in ISO-8859-1 and `UTF8` with the original bytes | `native`: ISO-8859-1 only | U1 |
+| **Copy the whole document** (R2, R5) | Q | P | **P** | **P** | seen | **loses characters:** what ISO-8859-1 lacks becomes `?`, also in the rich profiles, where the view shows it and a selection copies it | **U1** |
+| Copy a code block with its icon (R2) | Q | x | Q | Q | `rich.sh`; seen | no sign that it was copied | U4 |
+| Order of right-to-left text in copies (R5) | Q | P | Q | Q | seen: a Hebrew line selected from right to left is copied in the order of the file | `native`: `?` | U1 |
+| Other programs read it (R5) | | q | q | q | seen: another MultiView opened the copied text | only ISO-8859-1 readers were tried; none that uses `UTF8` is known here | |
+
+### Links
+
+| Feature (gate) | Engine | native | cairo | bidi | Evidence and tests | Limits | Work |
+|---|---|---|---|---|---|---|---|
+| Inside the document, with the mouse (R4) | Q | x | Q | Q | `rich.sh`; seen | `native`: looks like a link, does nothing | |
+| Back and forward, to the earlier position (R4) | E | - | - | - | seen: Backspace scrolls a page up | MultiView offers "back" to a class that announces `STM_RETRACE`; it has no key for "forward" | U2 |
+| Next link, open link, with the keyboard (R4) | P | - | - | - | seen: Tab and Return do nothing. The engine opens a given link; it has no "next link" and draws no focus | MultiView calls `STM_NEXT_FIELD`, `STM_PREV_FIELD`, `STM_ACTIVATE_FIELD` if announced | U2 |
+| External addresses (R4) | P | - | - | - | seen: nothing happens. The engine tells `http`, `https`, `mailto` | `openurl.library` is optional and must be looked for at run time | U3 |
+| Another document, `other.md`, `other.md#part` (R4) | P | - | - | - | seen: nothing happens. The engine says "relative" | needs the place of the document and a way to change it | U5 |
+| Unknown schemes, bad targets (R4, R5) | Q | x | P | P | seen: `javascript:` and a missing heading do nothing | safe, but the user is not told why | U4 |
+| Pointer, pressed state, target of a link | - | - | - | - | seen: no change over a link | | U4 |
+
+### Pictures and outside resources
+
+| Feature (gate) | Engine | native | cairo | bidi | Evidence and tests | Limits | Work |
+|---|---|---|---|---|---|---|---|
+| Alternative text (R4) | Q | Q | Q | Q | seen | not told apart from ordinary text in the rich view | U6 |
+| Local and relative pictures (R4) | - | - | - | - | seen: an existing `square.png` is not drawn | the model keeps the address; nothing decodes it | U6 |
+| Remote pictures (R4) | x | x | x | x | seen | never fetched by itself: the privacy rule of research 0001 | |
+| Missing picture | P | P | P | P | seen: alternative text | same look as a picture that exists | U6 |
+
+### Presentation and use
+
+| Feature (gate) | Engine | native | cairo | bidi | Evidence and tests | Limits | Work |
+|---|---|---|---|---|---|---|---|
+| Scrolling, both directions; wheel; cursor, page, Home, End (R2) | Q | Q | Q | Q | `rich.sh`, `run.sh`; keys and wheel seen | the keys are those of MultiView, and have no automatic test | |
+| New layout when the window changes (R2) | Q | Q | Q | Q | `rich.sh`, `run.sh` | | |
+| Search (R5) | - | B | B | B | seen: the three commands of the menu do nothing | [D6](upstream-contributions.md#d-datatypes-and-intuition-aros-core): `text.datatype` announces it, so our class does too | U7 |
+| Greek, Cyrillic, Hebrew, Arabic (R5) | Q | x | **P** | **P** | pictures with DejaVu; seen | **with the fonts of the AROS image every letter is a mark:** only Vera is there, and it has Latin only. With DejaVu in `FONTS:TrueType` they are right; `cairo` marks right-to-left scripts by design | **U8** |
+| CJK, Devanagari, emoji (R5) | Q | x | P | P | seen: marks, also with DejaVu | the engine takes substitute fonts; the class gives it none. Colour emoji: not done | U8, U9 |
+| Characters without a glyph (R5) | Q | q | Q | Q | seen: grey marks, one for each | the number is not told | U4 |
+| Choice of font, size, colours | P | P | - | - | `run.sh` (font of the text) | MultiView can set the font of the text profile; the rich view has fixed sizes and colours | U10 |
+
+### Native integration
+
+| Feature (gate) | Engine | native | cairo | bidi | Evidence and tests | Limits | Work |
+|---|---|---|---|---|---|---|---|
+| Recognition by name (R1) | | Q | Q | Q | 28 files in `detection.py` | `.md`, `.markdown`; an empty file has no type (B, D4); text from the clipboard is never Markdown | |
+| MultiView (R2) | | Q | Q | Q | `run.sh`, `rich.sh`; seen | | |
+| Raw save (R2) | | Q | Q | Q | equal to the source | | |
+| IFF save of the whole document (R2) | | P | P | P | | ISO-8859-1 | U1 |
+| Printing (R2) | | P | P | P | `run.sh`, with a device of the test | plain text, ISO-8859-1; no real printer was ever used; `PrintDTObjectA()` crashes (B, D1) | U11 |
+| Methods and attributes told to clients (R1) | | P | P | P | source | the lists of `text.datatype` pass through, search and `DTM_SELECT` included, which do nothing | U2, U7 |
+| Life cycle, several objects, refused memory, expunge (R5) | Q | Q | Q | Q | `run.sh`, `rich.sh` | B: FreeType without memory; copying with several processors | A5 |
+| Use inside other programs | E | q | q | q | `dtview` of the tests is such a client | from a file or the clipboard only: `datatypes.library` has no source in memory | U16 |
+
+About the last line: no written requirement of KITT or of Flow Studio asks for
+Markdown. The documents of Sapience name Flow Studio as a future editor
+(S14), and the KITT repository does not mention Markdown or DataTypes. A client that
+shows text as it is being written, such as a chat, would need a source in
+memory and the addition of text to an open document; neither exists. The
+portable engine can be linked in directly and takes bytes in memory today.
+
+### Functional work
+
+Effort: S is one subject in one file, M several files and their tests, L a new
+part. "First release" is the smallest set with which the product does what
+research 0001 asked of it for a reader of documents.
+
+**For the first functionally complete release**
+
+| Id | Work | Effort | Depends on | Accepted when |
+|---|---|---|---|---|
+| U1 | Whole document copied and saved as IFF with the `UTF8` chunk, like a selection, in the three profiles | S | | Copy with nothing selected gives back every character of `functional.md`, in the three profiles; `CHRS` as today; refused memory copies nothing and breaks nothing |
+| U2 | Own lists of methods and triggers, and `DTM_TRIGGER`: back, next and previous link, open link; visible focus; forward if a client has a way to ask | M | | In MultiView, Tab shows the next link, also when it must scroll; Return opens it; Backspace returns to the exact earlier position, and still scrolls up when there is nowhere to return to |
+| U8 | Fonts that cover what the profile promises: DejaVu delivered with the package, or the fonts present used as substitutes | S | decision 1 | After a normal installation Greek, Cyrillic, Hebrew and Arabic are readable in `bidi`; the licence goes with the fonts |
+| U3 | External links through `openurl.library` | M | U2 for the keyboard | Only after a click or Return; `http`, `https`, `mailto`; no shell; address checked; without the library the user is told and nothing else changes |
+| U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | Each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
+| U5 | Relative links to documents and parts of them, with the way back between documents | L | U2, decision 2 | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
+| U6 | Local pictures through the picture DataTypes, with a limit of size and alternative text in a frame | L | decision 3 | `square.png` is drawn in its place, also after a new layout; missing, damaged and huge files show the alternative text; nothing is fetched from the network |
+| U7 | Search in the view, over the three commands MultiView already has | M | U2 for `DTM_TRIGGER` | Finds across styles and lines, scrolls to it and selects it; next and previous; until then the class does not announce it |
+
+**Later**
+
+| Id | Work | Effort | Why it can wait |
+|---|---|---|---|
+| U9 | Substitute fonts for CJK and Indic scripts; colour emoji | M, L | needs fonts of many MB that AROS does not have |
+| U10 | Sizes, colours and fonts chosen by the user, or taken from the screen | M | readable as it is |
+| U11 | Printing of the rich view; a real printer | L | text printing is there. A test with a real driver belongs to A5 |
+| U12 | Selection with the keyboard, by line and paragraph, Select All | M | needs a client that hands over the keys, and D12 |
+| U13 | Colours for shell, ARexx, assembler and others | S each | shown without colours |
+| U14 | Footnotes | M | outside both specifications |
+| U15 | The gaps of MD4C in GFM | M | upstream, first in MD4C. The loss of table content is the first of them |
+| U16 | Source in memory, text added to an open document | L | no client has asked; `datatypes.library` would have to change |
+
+Not planned, on purpose: running or interpreting HTML, fetching anything by
+itself, editing.
+
+**Decisions open**
+
+1. U8: deliver DejaVu with the package (about 3 MB, free licence), or only use
+   what is installed. Proposed: deliver it, as nothing in the image covers these scripts.
+2. U5: the class changes its own document, as AmigaGuide does, or asks the
+   client to open another. Proposed: the class, because MultiView has no way to be asked.
+3. U6: pictures are part of the first release, or of the second. Proposed: the
+   first, but last in the order: they are the largest item and no other waits for them.
+
+Order proposed: U1, U2, U8, U3, U4, U7, U5, U6. U1, U2 and U8 come first
+because most of the work exists already and the gain is the largest.
+
+### What "done" means
+
+Five separate questions. None of them alone makes the product ready.
+
+| Question | Answer today |
+|---|---|
+| Architecture | settled: one DataType, three profiles, one compositor of the rich view (A1 to A4) |
+| Functions | not complete: U1 to U8 above |
+| Platforms | Linux and hosted AROS x86-64 only (A5) |
+| Robustness in production | blocked by FreeType without memory (F1 of the [upstream inventory](upstream-contributions.md#f-freetype-in-aros)) and by copying with several processors |
+| Contributions upstream | none sent. No function of the first release is blocked by one; D6 and D12 limit search of other types and Select All |
+
+The gates, by the same evidence: R1 and R2 are met on hosted x86-64 but for the
+m68k build and the empty file; R3 is met; R4 lacks pictures and external
+links; R5 lacks big-endian, and the rest is in the tables; R6 is not begun.
 
 ## What can be advanced before AROS access
 
@@ -281,19 +449,6 @@ renderer, and detect refused allocations.
 
 Not done: Cairo mutexes and Pixman TLS (C1a-C1c stay open), big-endian, the
 renderer inside the class itself, other screen depths.
-
-## Native sequence once SDK and hosted/test targets are available
-
-| Work | Existing gate | Acceptance evidence |
-| --- | --- | --- |
-| Descriptor and read-only DataTypes/BOOPSI class skeleton | R0/R1 | Install class/descriptor; exercise NewDTObject selection, unrelated files, missing dependency/OOM, dispose; build x86-64 and m68k. Decide GroupID/superclass and original-code license before release. |
-| Serialized Cairo → RastPort/native bitmap bridge, font and charset paths | R2/R3/R5 | Match reference viewport, color/alpha/stride and byte order; qualify Unicode/fallback and charset.library/utf8proc.library only where needed; validate resize/busy/scroll and draw clipping. |
-| Input and accessible controls | R2/R3/R4/R5 | Bind actual native focus/pointer capture, drag/cancel and timer ticks, button hover and cursor, current destination feedback, keyboard traversal/selection, menu Copy/Copy code, back/forward. Never assume control of MultiView toolbar. |
-| Clipboard | R2/R5 | Actual normal Copy and per-block copy from selected/code bytes, device ownership and UTF-8/IFF interoperability (contract to verify, not assumed); copy success feedback only after write succeeds, tests of unavailable device, write failure, empty block, Unicode and another consumer reading it. |
-| Internal navigation | R4 | Native scroll to headings and restore after resize; top, missing anchors, duplicate headings, history limits, actual Back/Forward (menu/key or other consumer affordance). Explicitly document slug behavior and accessibility; do not promise exact GitHub behavior. |
-| External navigation | R4/R5 | Evaluate optional openurl.library and runtime capability check. Validate URI, opener configuration and parameter handling; explicit user action only, no shell or raw command/ARexx interpolation; browser/mail client as appropriate, errors and missing opener. Never make opening mandatory for rendering. |
-| Local navigation and images | R4/R5 | Resolve relative URLs via native DOS locks and trusted document base; test path traversal/assigns/links, no implicit network loads. Define authorized document replacement with the consumer and cross-document Back/Forward (location and fragment, failed open preserves old view and history). Bounded picture DataType decoding with alt fallback and recursion prevention; remote images not fetched automatically. |
-| Native robustness and release | R5/R6 | Cancellation/disposal while workers active; multiple independent instances; no global document cache; memory/scroll limits and resource ownership; hosted x86-64 and big-endian m68k test results, package/install and regression checks for existing DataTypes. |
 
 ## Independent graphics-port hardening
 

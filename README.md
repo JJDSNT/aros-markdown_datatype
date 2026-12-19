@@ -25,7 +25,9 @@ Not ready for production: a defect of FreeType on AROS when memory runs out is
 open, and nothing was run on m68k, a big-endian machine, native i386 or several
 processors. Not functionally complete either: external and relative links are
 not opened, pictures are shown by their alternative text, and there is no search,
-no keyboard selection and no way back after following a link.
+no keyboard selection and no way back after following a link. Copying the whole
+document, unlike a selection, turns characters outside ISO-8859-1 into `?`. See
+the [functional status](docs/native-next.md#functional-status-audit-of-2026-12-19).
 
 - [Architecture](docs/architecture.md), [how the class works](docs/native-class.md), [engineering guidelines](docs/engineering-guidelines.md)
 - [Roadmap](docs/native-next.md#order-of-work-revised-2026-12-19) and [upstream contributions](docs/upstream-contributions.md)
