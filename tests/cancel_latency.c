@@ -10,6 +10,7 @@
 #include "amdt_cairo_bidi_page.h"
 #include "amdt_textrows.h"
 #include "../tools/host_fonts.h"
+#include "long_documents.h"
 #include <sys/time.h>
 
 static double now(void) { struct timeval t; gettimeofday(&t,NULL); return (double)t.tv_sec*1e3+(double)t.tv_usec/1e3; }
@@ -24,24 +25,6 @@ static int question(void *p)
     w->last=now(); w->stopped=w->last;
     return 0;
 }
-typedef struct { const char *name,*head,*part,*tail; } kind;
-static const kind kinds[]={
-    {"paragraphs","","Plain words of a paragraph, with *style*, `code` and [links](#a) in them, as any text has. And a second sentence to fill it.\n\n",""},
-    {"one paragraph","","words of one paragraph without an end, ",""},
-    {"accented paragraph","","programa\xc3\xa7\xc3\xa3o r\xc3\xa1pida n\xc3\xa3o \xc3\xa9 \xe2\x80\x9c" "f\xc3\xa1" "cil\xe2\x80\x9d, ",""},
-    {"styled paragraph","","a *b* **c** `d` [e](#f) ",""},
-    {"one word","","unbreakable",""},
-    {"Arabic paragraph","","\xd9\x85\xd8\xb1\xd8\xad\xd8\xa8\xd8\xa7 \xd8\xa8\xd9\x83 ",""},
-    {"Cyrillic paragraph","","\xd0\xb1\xd0\xbe\xd0\xbb\xd1\x8c\xd1\x88\xd0\xbe\xd0\xb9 \xd1\x82\xd0\xb5\xd0\xba\xd1\x81\xd1\x82 ",""},
-    {"CJK paragraph","","\xe6\xbc\xa2\xe5\xad\x97",""},
-    {"combining marks","a","\xcc\x81",""},
-    {"code lines","~~~c\n","    if(x) { call(x, \"text\"); } /* comment */\n","~~~\n"},
-    {"one code line","~~~\n","int x; ","\n~~~\n"},
-    {"table","| a | b | c |\n|---|---|---|\n","| some words | `code` here | 123 |\n",""},
-    {"one table cell","| a |\n|---|\n| ","words in a cell ","|\n"},
-    {"list","","- an item with some text\n",""},
-    {"line breaks","","short\\\n","end"},
-};
 static amdt_status rich(const amdt_document *d,const host_fonts *f,uint32_t width,watch *w,amdt_cairo_bidi_page **p)
 {
     amdt_bidi_page_options o; amdt_bidi_page_options_init(&o); o.cancel=question; o.cancel_context=w;
@@ -60,13 +43,10 @@ int main(int argc,char **argv)
     if(argc!=5 || host_fonts_load(argv[1],&fonts)!=AMDT_OK) return 2;
     size=(size_t)atoi(argv[2])*1024u; stride=(unsigned)atoi(argv[3]); limit=atof(argv[4]);
     for(i=0;i<sizeof(kinds)/sizeof(kinds[0]);i++) {
-        size_t h=strlen(kinds[i].head),k=strlen(kinds[i].part),t=strlen(kinds[i].tail),n=size/k,j;
-        char *md=malloc(h+n*k+t+1); amdt_document *d=NULL; amdt_options o; double parse=now();
+        size_t length=0; char *md=kind_text(&kinds[i],size,&length); amdt_document *d=NULL; amdt_options o; double parse=now();
         if(!md) return 3;
-        memcpy(md,kinds[i].head,h); for(j=0;j<n;j++) memcpy(md+h+j*k,kinds[i].part,k);
-        memcpy(md+h+n*k,kinds[i].tail,t+1);
         amdt_options_init(&o); o.gfm=1;
-        if(amdt_parse(md,h+n*k+t,&o,&d)!=AMDT_OK) return 4;
+        if(amdt_parse(md,length,&o,&d)!=AMDT_OK) return 4;
         parse=now()-parse;
         for(path=0;path<2;path++) {
             watch w={0},v={0}; amdt_status s; amdt_textrows r; amdt_cairo_bidi_page *p=NULL; double start,total,view=0,late=0;

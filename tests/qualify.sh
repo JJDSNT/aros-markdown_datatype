@@ -80,6 +80,7 @@ wait
 for p in native cairo bidi; do step $p i386 compiled-only compiled_i386 $p; step $p hosted-x86_64 size-and-libraries sizes $p; done &
 for p in native cairo bidi; do (PROFILE=$p; export PROFILE; step $p hosted-x86_64 text-class tests/aros/run.sh) & done
 step bidi hosted-x86_64 unicode-and-renderer native/ports/run.sh render &
+step cairo hosted-x86_64 unicode-and-marks env PORTS_RUN=cairo native/ports/run.sh cairo &
 for p in cairo bidi; do step $p hosted-x86_64 pictures-as-host tests/aros/pictures.sh $p & done
 wait
 if [ "${MEASURE:-1}" = 1 ]; then

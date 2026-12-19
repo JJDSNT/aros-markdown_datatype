@@ -28,6 +28,7 @@ g page $B/test-bidi-page $F $O/page.png
 g literal $B/test-bidi-literal $F $O/literal.png $O/unicode-literal.png $CJK
 g viewer $B/test-bidi-viewer $F $O/viewer.png
 g memory $B/test-render-memory $F tests/fixtures/render.md
+g growth $B/test-growth $F
 g ltr $B/test-ltr $F $SB/DerivedBidiClass.txt
 wait
 rc=0 n=0

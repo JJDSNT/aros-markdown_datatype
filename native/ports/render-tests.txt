@@ -20,6 +20,7 @@ render page-320 | amdt-render DATA/render.md OUT/page-320.png 320 FONTS
 render page-620 | amdt-render DATA/render.md OUT/page-620.png 620 FONTS
 render page-1200 | amdt-render DATA/render.md OUT/page-1200.png 1200 FONTS
 render page-unicode-620 | amdt-render-unicode DATA/render.md OUT/page-unicode-620.png 620 FONTS
+render growth | test-growth FONTS
 render memory | test-render-memory FONTS DATA/render.md
 # AROS only
 native rastport | rendering rastport DATA/render.md FONTS OUT/rastport.png
@@ -29,3 +30,11 @@ native tasks-8 | rendering tasks DATA/render.md FONTS 8 6
 unlocked tasks-unlocked | rendering tasks DATA/render.md FONTS 8 6 UNLOCKED
 # measures time: run.sh latency, alone
 latency cancel-latency | cancel-latency FONTS 256 16 100
+# the cairo profile, from its own build
+cairo ltr-hb | test-hb FONTS/DejaVuSans.ttf FONTS/DejaVuSans-Bold.ttf FONTS/NotoSansCJK-Regular.ttc FONTS/NotoSansDevanagari-Regular.ttf FONTS/NotoColorEmoji.ttf
+cairo ltr-itemize | test-itemize
+cairo ltr-unicode | test-unicode DATA/GraphemeBreakTest.txt --candidate-17
+cairo ltr-display-unicode | test-display-unicode
+cairo ltr-linebreak | test-linebreak DATA/LineBreakTest.txt DATA/linebreak-known.txt --candidate-17
+cairo ltr-marks | test-ltr FONTS DATA/DerivedBidiClass.txt
+cairo ltr-growth | test-growth FONTS

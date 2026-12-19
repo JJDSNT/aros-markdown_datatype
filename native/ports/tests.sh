@@ -27,14 +27,17 @@ targets=; for t in test-hb test-cairo amdt-render test-unicode test-display-unic
 	test-bidi test-bidi-properties test-bidi-alloc test-bidi-shape test-bidi-wrap test-bidi-geometry \
 	test-bidi-page test-bidi-literal test-bidi-viewer; do targets="$targets $build/$t"; done
 mkdir -p $build
-latency() { $cc ${CFLAGS:--O2} ${LDFLAGS:-} -Wall -Wextra -Werror -Iinclude $(pkg-config --cflags cairo freetype2) tests/cancel_latency.c \
-	$build/libamdt-view.a $build/libamdt.a $(pkg-config --static --libs harfbuzz cairo freetype2) -o $build/cancel-latency; }
+long_texts() { $cc ${CFLAGS:--O2} ${LDFLAGS:-} -Wall -Wextra -Werror -Iinclude $(pkg-config --cflags cairo freetype2) tests/cancel_latency.c \
+	$build/libamdt-view.a $build/libamdt.a $(pkg-config --static --libs harfbuzz cairo freetype2) -o $build/cancel-latency
+	wrap=-Wl,--wrap=amdt_display_get_run,--wrap=amdt_get_node,--wrap=hb_shape
+	$cc ${CFLAGS:--O2} ${LDFLAGS:-} -Wall -Wextra -Werror -Iinclude $(pkg-config --cflags harfbuzz cairo freetype2) $wrap tests/test_growth.c \
+	$build/libamdt-view.a $build/libamdt.a $(pkg-config --static --libs harfbuzz cairo freetype2) -o $build/test-growth; }
 if [ $bidi = 0 ]; then # the same Unicode corpora, but for the bidirectional ones
 	targets=; for t in test-hb test-unicode test-display-unicode test-itemize test-linebreak test-ltr; do targets="$targets $build/$t"; done
-	common $targets $build/page-hash $build/libamdt-view.a $build/libamdt.a; latency; exit
+	common $targets $build/page-hash $build/libamdt-view.a $build/libamdt.a; long_texts; exit
 fi
 common $targets $build/page-hash $build/libamdt-view.a $build/libamdt.a
-latency
+long_texts
 common UNICODE_BREAKS=1 $build/test-cairo-unicode $build/amdt-render-unicode
 
 [ "${SANITIZE:-0}" = 0 ] || exit 0 # the next program replaces malloc itself
