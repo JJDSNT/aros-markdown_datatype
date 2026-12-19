@@ -73,6 +73,21 @@ AROS pull request
   so one object does not race with itself. Other objects and programs still
   can; only the fix in AROS solves that. The default font is a bitmap font.
 
+### FreeType crashes when memory runs out (read)
+
+`ft_alloc()` in the AROS `ftsystem.c`
+(`workbench/libs/freetype2/freetype-2.15.0-aros.diff:90`) writes the block
+size through the result of `AllocPooled()` without checking it for NULL. It
+also returns an address 4 bytes after that result, so FreeType's structures
+are only 4-byte aligned on 64-bit systems. Both are still in `master`, and
+pull request 2811 changes only the pool flags.
+
+- **How we deal with it:** not yet. Our allocation failure test does not cover
+  memory taken by FreeType on AROS, because it comes from this pool. The
+  proper fix is in AROS. FreeType also lets a program supply its own memory
+  functions (`FT_New_Library()`), which is an option to decide on before the
+  Cairo renderer goes into the class.
+
 ### Outline fonts lose the bottom of some letters (seen, cause unknown)
 
 With `Vera Sans` at size 18 in MultiView, the lower part of letters such as
@@ -143,3 +158,68 @@ process and frees on another.
 
 - **How we deal with it:** `native/memory.c` implements them with
   `AllocVec()`, whose memory belongs to no process.
+
+### The layout process has a small stack (read; use measured)
+
+datatypes.library starts the layout process with `AROS_STACKSIZE`
+(`doasynclayout.c:191`): 40960 bytes on x86-64 and 16384 on m68k. Laying out
+and drawing `tests/fixtures/render.md` with Cairo used up to 30368 bytes of
+stack on x86-64.
+
+- **How we deal with it:** not yet, as the class does not use Cairo. When it
+  does, it must work on a stack of its own (`NewStackSwap()` or its own
+  process). 30 KB of 40 KB is no margin, and m68k starts with less than that.
+
+### WritePixelArrayAlpha() does not take Cairo's transparent pixels (seen)
+
+Cairo stores colours already multiplied by their alpha;
+`WritePixelArrayAlpha()` multiplies them again. 50% red on white gives
+`bf7f7f` instead of `ff7f7f`. This is a difference of convention, not a bug.
+
+- **How we deal with it:** the renderer gives an opaque picture and
+  `WritePixelArray()` copies it. Transparency is resolved inside Cairo.
+
+# Graphics libraries (Pixman, Cairo, HarfBuzz)
+
+These come from the AROS `contrib` recipes or from the libraries themselves.
+
+### Cairo has no mutexes and Pixman no per-task data (read)
+
+The `contrib` recipes build Cairo with `CAIRO_NO_MUTEX` and Pixman with
+`PIXMAN_NO_TLS`, so two processes must not use them at the same time.
+
+- **How we deal with it:** one semaphore around every renderer call. Tested
+  with 8 processes. Without the semaphore the same test also gave the right
+  pictures, which proves nothing: it is one run on a single-CPU system.
+
+### Cairo keeps released fonts (seen, on every system)
+
+Cairo keeps the last 256 released scaled fonts, each with its font file.
+Loading and releasing our 7 fonts for every object kept about 4.2 MB each time
+and levelled off at 183 MB on the host. The test system has 256 MB.
+
+- **How we deal with it:** the class must load its fonts once and share them
+  among its objects; with that, 20 objects leave nothing behind. It must also
+  call `cairo_debug_reset_static_data()` when it is expunged, or the memory
+  stays allocated.
+
+### HarfBuzz hides a lack of memory (seen, on every system)
+
+When HarfBuzz cannot allocate memory for a font table it goes on as if the
+table were empty: default metrics, no ligatures, no kerning. It reports no
+error, and the font may stay that way. Of the injected allocation failures, 22
+gave a wrong picture without an error (684 injected on the host, 543 on AROS).
+
+- **How we deal with it:** counted in `tests/test_render_memory.c`, not solved.
+  In the class, `native/memory.c` can record a refused allocation, so that the
+  class drops the result and the fonts loaded meanwhile.
+
+### Building notes
+
+- Cairo must be built with `b_staticpic=false`, as `config/conf.meson.in` does:
+  the AROS loader has no GOT relocations and refuses the program. The shell
+  then leaves `RC` as it was, so a script can take that for success.
+- On an overlay file system the guest can hang when opening a large file:
+  `emul-handler` opens read-write, the host first copies the whole file, and
+  the timer signals of AROS interrupt the copy for ever. Seen with a 19 MB
+  font. Our port tests put such files in the writable layer.

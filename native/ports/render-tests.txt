@@ -1,0 +1,29 @@
+# group name | program and arguments; FONTS, OUT and DATA are replaced
+render hb | test-hb FONTS/DejaVuSans.ttf FONTS/DejaVuSans-Bold.ttf FONTS/NotoSansCJK-Regular.ttc FONTS/NotoSansDevanagari-Regular.ttf FONTS/NotoColorEmoji.ttf
+render itemize | test-itemize
+render unicode | test-unicode DATA/GraphemeBreakTest.txt --candidate-17
+render display-unicode | test-display-unicode
+render linebreak | test-linebreak DATA/LineBreakTest.txt DATA/linebreak-known.txt --candidate-17
+render bidi | test-bidi DATA/BidiCharacterTest.txt
+render bidi-classes | test-bidi --classes DATA/BidiTest.txt
+render bidi-properties | test-bidi-properties DATA/DerivedBidiClass.txt DATA/DerivedBidiClass-2.7.txt
+render bidi-alloc | test-bidi-alloc
+render cairo | test-cairo FONTS FONTS/NotoSansCJK-Regular.ttc FONTS/NotoSansDevanagari-Regular.ttf
+render cairo-unicode | test-cairo-unicode FONTS FONTS/NotoSansCJK-Regular.ttc FONTS/NotoSansDevanagari-Regular.ttf
+render bidi-shape | test-bidi-shape FONTS FONTS/NotoSansCJK-Regular.ttc OUT/bidi-line.png
+render bidi-wrap | test-bidi-wrap FONTS FONTS/NotoSansCJK-Regular.ttc OUT/bidi-wrap.png
+render bidi-geometry | test-bidi-geometry FONTS FONTS/NotoSansCJK-Regular.ttc OUT/bidi-selection.png
+render bidi-page | test-bidi-page FONTS OUT/bidi-page.png
+render bidi-literal | test-bidi-literal FONTS OUT/bidi-literal.png OUT/bidi-unicode-literal.png FONTS/NotoSansCJK-Regular.ttc
+render bidi-viewer | test-bidi-viewer FONTS OUT/bidi-viewer.png
+render page-320 | amdt-render DATA/render.md OUT/page-320.png 320 FONTS
+render page-620 | amdt-render DATA/render.md OUT/page-620.png 620 FONTS
+render page-1200 | amdt-render DATA/render.md OUT/page-1200.png 1200 FONTS
+render page-unicode-620 | amdt-render-unicode DATA/render.md OUT/page-unicode-620.png 620 FONTS
+render memory | test-render-memory FONTS DATA/render.md
+# AROS only
+native rastport | rendering rastport DATA/render.md FONTS OUT/rastport.png
+native tasks-1 | rendering tasks DATA/render.md FONTS 1 4
+native tasks-8 | rendering tasks DATA/render.md FONTS 8 6
+# observation, not a gate (run.sh unlocked): the ports without serialization
+unlocked tasks-unlocked | rendering tasks DATA/render.md FONTS 8 6 UNLOCKED

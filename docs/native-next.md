@@ -185,6 +185,34 @@ Limits of this text profile:
 
 Not tested: a real printer, allocation failure outside the class, and m68k. R0/R1 are advanced, not accepted.
 
+## Graphics ports on hosted AROS (2026-12-19)
+
+Pixman 0.46.4, Cairo 1.18.4 and HarfBuzz 14.5.0 were built with the options of
+AROS contrib `918b13c748` (static, without Fontconfig and ICU) and compared
+with the same sources on the host, x86-64 only:
+
+| Step | Result |
+| --- | --- |
+| Pixman | 31 upstream tests pass on both with the same output and checksums; 2 skip themselves on both (they need `mprotect`); `thread-test` and `fence-image-self-test` were not built |
+| Cairo | 19 + 19 renderer groups pass; 6 rectangles written to a window and read back are identical, clip region respected (24-bit screen) |
+| HarfBuzz, bidi, Unicode | all groups and corpora pass with the same output |
+| Together | 11 pictures, 4 of them the full `render.md` page, have identical pixels; same line and span counts; same memory per object |
+| Several processes | 8 processes, serialized with a semaphore: 144 of 144 pictures equal to the serial ones |
+
+```
+native/ports/build.sh host; native/ports/build.sh aros   # sources in build/ports
+native/ports/tests.sh host; native/ports/tests.sh aros
+native/ports/run.sh                                      # both sides and comparison
+```
+
+Consequences for the class, explained in
+[AROS bugs and limitations](aros-bugs-and-limitations.md): share the fonts
+among objects, use a larger stack than the layout process has, serialize the
+renderer, and detect refused allocations.
+
+Not done: Cairo mutexes and Pixman TLS (C1a-C1c stay open), big-endian, the
+renderer inside the class itself, other screen depths.
+
 ## Native sequence once SDK and hosted/test targets are available
 
 | Work | Existing gate | Acceptance evidence |
