@@ -30,8 +30,8 @@ void amdt_display_options_init(amdt_display_options *o)
 {
     if(!o) return;
     memset(o,0,sizeof(*o));
-    o->max_bytes=AMDT_DISPLAY_BYTE_LIMIT; o->max_runs=AMDT_DISPLAY_RUN_LIMIT;
-    o->max_input_bytes=AMDT_DISPLAY_INPUT_LIMIT; o->max_nodes=AMDT_DISPLAY_NODE_LIMIT;
+    o->max_bytes=AMDT_SPAN_LIMIT; o->max_runs=AMDT_UNLIMITED;
+    o->max_input_bytes=AMDT_UNLIMITED; o->max_nodes=AMDT_UNLIMITED;
 }
 
 void amdt_display_free(amdt_display *d)
@@ -230,10 +230,8 @@ static amdt_status build_scope(const amdt_document *doc,uint32_t block,uint32_t 
     uint32_t i;
     memset(&b,0,sizeof(b));
     if(options) b.opt=*options; else amdt_display_options_init(&b.opt);
-    if(!b.opt.max_bytes || b.opt.max_bytes>AMDT_DISPLAY_BYTE_LIMIT ||
-       !b.opt.max_runs || b.opt.max_runs>AMDT_DISPLAY_RUN_LIMIT ||
-       !b.opt.max_input_bytes || b.opt.max_input_bytes>AMDT_DISPLAY_INPUT_LIMIT ||
-       !b.opt.max_nodes || b.opt.max_nodes>AMDT_DISPLAY_NODE_LIMIT)
+    if(!b.opt.max_bytes || b.opt.max_bytes>AMDT_SPAN_LIMIT ||
+       !b.opt.max_runs || !b.opt.max_input_bytes || !b.opt.max_nodes)
         return AMDT_INVALID_ARGUMENT;
     a=b.opt.allocator;
     if(!a.allocate && !a.resize && !a.release) {

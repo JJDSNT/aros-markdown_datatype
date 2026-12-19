@@ -107,7 +107,8 @@ amdt_status amdt_bidi_geometry_build(const amdt_bidi_wrapped *w,const amdt_displ
             uint32_t k;
             if(!run) return AMDT_RENDER_ERROR;
             for(k=0;k<run->count;k++) if(!k || run->glyphs[k].cluster!=run->glyphs[k-1].cluster) {
-                if(clusters==AMDT_BIDI_GEOMETRY_CLUSTER_LIMIT) return AMDT_LIMIT;
+                /* at most one per byte: AMDT_SPAN_LIMIT bounds every array here */
+                if(clusters==AMDT_SPAN_LIMIT) return AMDT_LIMIT;
                 clusters++;
             }
         }
@@ -116,7 +117,6 @@ amdt_status amdt_bidi_geometry_build(const amdt_bidi_wrapped *w,const amdt_displ
     if(!g) goto fail;
     g->display=display; g->length=(uint32_t)amdt_display_text(display).length;
     g->line_count=n; g->cluster_cap=clusters; g->stop_cap=2u*clusters+2u*n;
-    if(g->stop_cap>AMDT_BIDI_GEOMETRY_STOP_LIMIT) { status=AMDT_LIMIT; goto fail; }
     if(n) {
         g->lines=calloc(n,sizeof(*g->lines)); g->stops=malloc((size_t)g->stop_cap*sizeof(*g->stops));
         covered=malloc(g->length?g->length:1);

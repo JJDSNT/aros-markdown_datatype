@@ -172,7 +172,10 @@ static amdt_status resize_bidi(amdt_viewer *v,uint32_t width)
     amdt_cairo_bidi_page *next=NULL;
     amdt_bidi_page_position caret,anchor;
     int has_caret,has_anchor;
-    amdt_status s=amdt_cairo_bidi_page_build(v->doc,&v->fonts,width,&v->bidi_options,&next);
+    amdt_bidi_page_options options=v->bidi_options;
+    amdt_status s;
+    options.previous=v->bidi;
+    s=amdt_cairo_bidi_page_build(v->doc,&v->fonts,width,&options,&next);
     if(s!=AMDT_OK) return s; /* No state changed until next is complete. */
     has_caret=v->has_bidi_caret && remap_position(v->bidi,next,v->bidi_caret,&caret);
     has_anchor=v->has_bidi_anchor && remap_position(v->bidi,next,v->bidi_anchor,&anchor);

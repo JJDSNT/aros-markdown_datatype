@@ -38,7 +38,7 @@ amdt_status amdt_hb_font_metrics(const amdt_hb_font *font,uint32_t *ascent,uint3
 
 /* Shape a single script/direction span (not a bidi paragraph). AUTO guesses
  * properties with HarfBuzz. Explicit direction may be useful for neutrals.
- * Max input 64 KiB, output 262144 glyphs; invalid UTF-8 is rejected.
+ * Max input AMDT_SPAN_LIMIT; invalid UTF-8 is rejected.
  * Result is in HarfBuzz glyph order, with logical UTF-8 cluster offsets.
  * Glyph ID zero is reported in missing; no automatic fallback.
  * On failure *out is NULL. Font must remain alive while glyph IDs are used. */
@@ -52,6 +52,11 @@ amdt_status amdt_hb_shape(const amdt_hb_font *font, const char *utf8, size_t len
 amdt_status amdt_hb_shape_range(const amdt_hb_font *font,const char *context,size_t context_length,
                                 uint32_t offset,uint32_t length,amdt_hb_direction direction,
                                 uint32_t script_tag,amdt_hb_run **out);
+/* One glyph of a single-glyph run repeated for every given cluster (visual
+ * order, so descending for RTL), each with the same advance in 26.6 pixels.
+ * For visible substitutes of text that no font can draw. */
+amdt_status amdt_hb_run_repeat(const amdt_hb_run *unit,const uint32_t *clusters,uint32_t count,
+                               uint32_t advance,amdt_hb_direction direction,amdt_hb_run **out);
 void amdt_hb_run_free(amdt_hb_run *run);
 
 /* Recognize the existing conservative single-script LTR profile. */

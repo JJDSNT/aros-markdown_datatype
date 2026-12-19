@@ -131,7 +131,7 @@ static void explicit_rejections(void)
     amdt_metrics m;
     amdt_style s={0,0};
     CHECK(amdt_hb_shape(latin,"\xc0\xaf",2,AMDT_HB_AUTO,&r)==AMDT_INVALID_UTF8 && !r);
-    CHECK(amdt_hb_shape(latin,"",65537,AMDT_HB_AUTO,&r)==AMDT_LIMIT && !r);
+    CHECK(amdt_hb_shape(latin,"",(size_t)AMDT_SPAN_LIMIT+1,AMDT_HB_AUTO,&r)==AMDT_LIMIT && !r);
     CHECK(amdt_hb_font_create("bad",3,0,16,&bad)!=AMDT_OK && !bad);
     r=shape(latin,"\xf4\x8f\xbf\xbf"); CHECK(r->missing>0); amdt_hb_run_free(r);
     r=shape(latin,""); CHECK(!r->count && !r->x_advance); amdt_hb_run_free(r);

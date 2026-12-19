@@ -7,7 +7,34 @@ gates. Do not count host success as a native gate pass. The DataType
 remains independent of Sapience, Bellatrix and other application projects.
 
 The architecture, including which renderer ships, is settled in
-[architecture.md](architecture.md).
+[architecture.md](architecture.md); the rules for all further work are in
+[engineering-guidelines.md](engineering-guidelines.md).
+
+## Order of work (revised 2026-12-19)
+
+This replaces the parts of the lists below that planned two renderers or a
+cache per renderer. There is one compositor to finish, integrate and qualify.
+
+Track A, the DataType, in this repository:
+
+1. [The bidi compositor](bidi-compositor.md) without fixed ceilings, with
+   substitutes, compact spacing, bounded memory and linear cost.
+2. The compositor in the class: shared fonts, own stack of a measured size,
+   serialized rendering, refusal of results made without memory, contingency
+   through `text.datatype`.
+3. Retirement of the original page compositor, in its own commit, after proof
+   that its functions and regression tests are covered.
+
+Track B, the libraries, outside this repository, each in its own branch and
+useful to every consumer. It does not hold up track A, but blocks production:
+
+1. FreeType: unchecked allocation and alignment in the AROS `ftsystem.c`.
+2. Stack: find which library and function uses it, then decide.
+3. HarfBuzz: report a table that could not be loaded.
+4. Cairo mutexes (C1a), Pixman per-task data (C1b), both together (C1c).
+
+A workaround of track A goes when its item in track B is qualified: see
+[the table](aros-bugs-and-limitations.md#workarounds-and-when-they-go).
 
 ## What can be advanced before AROS access
 
@@ -105,13 +132,11 @@ The architecture, including which renderer ships, is settled in
   Complete bidi page support remains open. Compare native charset.library and
   utf8proc.library before choosing production segmentation provider;
   qualify optional libunibreak on each native architecture if retained.
-- [ ] Optimize remaining interactive costs (visible shaped-run cache
-  with measured per-instance budget, table-box and hit-test traversal,
-  layout cancellation/latency), retain selection/history. Extend native
-  differential pixel tests and memory benchmarks before enabling the ink
-  index on each target. Add native timer-driven drag scrolling and
-  vertical key binding, focus order, navigation/search refinements based
-  on the consumer contract. Distinguish raw Markdown export from plain
+- [x] Interactive costs of the compositor: bounded glyph cache, skipping of
+  what is outside the view, reuse of measures on resize, linear scaling
+  ([figures](renderer-comparison.md#after-the-convergence-work)).
+- [ ] Native timer-driven drag scrolling and vertical key binding, focus
+  order, navigation and search. Distinguish raw Markdown export from plain
   displayed text and expose only methods supported by the native class.
 - [ ] Address documented upstream GFM differences (tables, permissive
   autolinks, single-tilde precedence) against pinned oracle; keep raw HTML
@@ -182,7 +207,8 @@ Limits of this text profile:
 - links are styled but not active; strikethrough has no mark; images show
   their alternative text;
 - code lines longer than 65535 pixels are cut (16-bit line structure);
-- source over 4 MiB, or over the core's other limits, does not open;
+- a paragraph over 32 MiB or nesting deeper than 128 does not open; otherwise
+  memory is the limit, until the class sets a budget of its own;
 - empty files have no type in datatypes.library and never reach the class;
 - no text search, and clipboard text opens as plain text.
 

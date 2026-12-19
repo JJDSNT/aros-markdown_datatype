@@ -8,8 +8,6 @@ extern "C" {
 /* Optional Unicode 15.1 UAX #9 provider; internal API, not an AROS ABI.
  * Native-endian UTF-32 is private; public positions are logical UTF-8 bytes.
  * A single analysis is confined to its owner task. No mutable global cache. */
-#define AMDT_BIDI_MAX_BYTES 65536u
-#define AMDT_BIDI_MAX_PARAGRAPHS 1024u
 typedef enum {
     AMDT_BIDI_AUTO_LTR, AMDT_BIDI_AUTO_RTL, AMDT_BIDI_LTR, AMDT_BIDI_RTL
 } amdt_bidi_direction;

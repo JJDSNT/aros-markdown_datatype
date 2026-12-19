@@ -3,11 +3,19 @@
 /* Private cooperation between Cairo scope and experimental page compositor. */
 #include "amdt_cairo_bidi.h"
 #include <cairo.h>
+/* Whole pixels whose 26.6 value still fits the signed layout coordinates. */
+#define AMDT_BIDI_EXTENT_LIMIT (0x3fffffffu/64u)
+uint32_t amdt_bidi_fonts_reach(const amdt_cairo_fonts *);
+/* Caret geometry is made on demand: drawing plain text does not need it. */
+amdt_status amdt_bidi_scope_geometry(amdt_cairo_bidi_scope *,const amdt_display *);
+uint32_t amdt_bidi_scope_reach(const amdt_cairo_bidi_scope *);
+int amdt_bidi_scope_soft(const amdt_cairo_bidi_scope *); /* any line ended for lack of width */
 amdt_status amdt_bidi_scope_build_content(const amdt_bidi_shape_analysis *,
                                         const amdt_cairo_fonts *,uint32_t,
                                         const amdt_bidi_wrap_options *,amdt_cairo_bidi_scope **);
 amdt_bidi_wrap_stats amdt_bidi_scope_work(const amdt_cairo_bidi_scope *);
-amdt_status amdt_bidi_scope_paint(const amdt_cairo_bidi_scope *,cairo_t *,double,double,
+amdt_status amdt_bidi_scope_paint(const amdt_cairo_bidi_scope *,cairo_t *,double x,double y,
+                                 double top,double bottom, /* the view, in the same coordinates */
                                  const amdt_cairo_bidi_scope_render_options *);
 amdt_status amdt_bidi_canvas_create(uint32_t,uint32_t,amdt_cairo_bitmap **,cairo_t **);
 amdt_status amdt_bidi_canvas_finish(cairo_t *);
@@ -28,6 +36,7 @@ amdt_status amdt_bidi_literal_stop_at(const amdt_bidi_literal *,uint32_t,
 amdt_status amdt_bidi_literal_semantic(const amdt_bidi_literal *,amdt_bidi_visual_position,amdt_caret *);
 uint32_t amdt_bidi_literal_find(const amdt_bidi_literal *,amdt_caret,amdt_display_affinity);
 amdt_status amdt_bidi_literal_hit(const amdt_bidi_literal *,int64_t,int64_t,amdt_bidi_visual_position *);
-amdt_status amdt_bidi_literal_paint(const amdt_bidi_literal *,cairo_t *,double,double,
+amdt_status amdt_bidi_literal_paint(const amdt_bidi_literal *,cairo_t *,double x,double y,
+                                    double top,double bottom,
                                     const amdt_cairo_render_options *,const amdt_bidi_visual_position *);
 #endif

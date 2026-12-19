@@ -1,4 +1,5 @@
 #include "amdt_bidi.h"
+#include "amdt_grow.h"
 #include <SheenBidi.h>
 #include <stdlib.h>
 
@@ -8,7 +9,7 @@ struct amdt_bidi {
     amdt_bidi_scalar *scalars;
     amdt_bidi_paragraph *paragraphs;
     SBParagraphRef *refs;
-    uint32_t count,paragraph_count;
+    uint32_t count,paragraph_count,paragraph_cap,ref_cap;
 };
 struct amdt_bidi_line {
     amdt_bidi_run *runs;
@@ -53,23 +54,20 @@ amdt_status amdt_bidi_build(const char *s,size_t n,amdt_bidi_direction dir,amdt_
     amdt_bidi *a;
     amdt_status status=AMDT_OUT_OF_MEMORY;
     size_t pos=0,used;
-    uint32_t i,cap;
+    uint32_t i;
     SBCodepointSequence seq;
     const SBBidiType *types;
     if(!out) return AMDT_INVALID_ARGUMENT;
     *out=NULL;
     if((!s && n) || (unsigned)dir>=sizeof(bases)/sizeof(bases[0])) return AMDT_INVALID_ARGUMENT;
-    if(n>AMDT_BIDI_MAX_BYTES) return AMDT_LIMIT;
+    if(n>AMDT_SPAN_LIMIT) return AMDT_LIMIT;
     a=calloc(1,sizeof(*a));
     if(!a) return AMDT_OUT_OF_MEMORY;
     if(!n) { *out=a; return AMDT_OK; }
     a->codepoints=malloc(n*sizeof(*a->codepoints));
     a->offsets=malloc((n+1)*sizeof(*a->offsets));
     a->scalars=malloc(n*sizeof(*a->scalars));
-    cap=n<AMDT_BIDI_MAX_PARAGRAPHS?(uint32_t)n:AMDT_BIDI_MAX_PARAGRAPHS;
-    a->paragraphs=malloc(cap*sizeof(*a->paragraphs));
-    a->refs=malloc(cap*sizeof(*a->refs));
-    if(!a->codepoints || !a->offsets || !a->scalars || !a->paragraphs || !a->refs) goto fail;
+    if(!a->codepoints || !a->offsets || !a->scalars) goto fail;
     while(pos<n) {
         i=a->count;
         if(!decode((const unsigned char *)s+pos,n-pos,&a->codepoints[i],&used)) {
@@ -93,7 +91,11 @@ amdt_status amdt_bidi_build(const char *s,size_t n,amdt_bidi_direction dir,amdt_
         const SBLevel *levels;
         amdt_bidi_paragraph *p;
         uint32_t j;
-        if(a->paragraph_count==cap) { status=AMDT_LIMIT; goto fail; }
+        status=amdt_grow(&a->paragraphs,&a->paragraph_cap,a->paragraph_count,a->count,sizeof(*a->paragraphs));
+        if(status==AMDT_OK)
+            status=amdt_grow(&a->refs,&a->ref_cap,a->paragraph_count,a->count,sizeof(*a->refs));
+        if(status!=AMDT_OK) goto fail;
+        status=AMDT_OUT_OF_MEMORY;
         SBAlgorithmGetParagraphBoundary(a->algorithm,i,a->count-i,&len,&sep);
         if(!len || len>a->count-i || sep>len) { status=AMDT_RENDER_ERROR; goto fail; }
         ref=SBAlgorithmCreateParagraph(a->algorithm,i,len,bases[dir]);

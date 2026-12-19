@@ -69,3 +69,60 @@ The original has ceilings too, only higher: 100000 lines and 100000 fragments.
 
 Of the 11 reference pictures, 4 come from the original (`page-*`) and 7 from
 the bidi code (`bidi-*`).
+
+# After the convergence work
+
+Measured 2026-12-19, same host and method, after the changes described in
+[bidi-compositor.md](bidi-compositor.md). Nothing else ran during the
+measurements. The bidi compositor only; the others did not change.
+
+| Document | Layout before | Layout now | Memory before | Memory now | View before | View now |
+|---|---:|---:|---:|---:|---:|---:|
+| `render.md`, 1 KB | 0.9 ms | 0.6 ms | 233 KB | 86 KB | 0.4 ms | 0.3 ms |
+| research 0001, 28 KB | 22.9 ms | 13.2 ms | 4055 KB | 236 KB | 0.8 ms | 1.2 ms |
+| the same fifteen times, 420 KB | 352.4 ms | 188.4 ms | 61523 KB | 523 KB | 9.3 ms | 1.2 ms |
+
+Memory is that of the retained page after one view. The original compositor
+needs 85.4 ms and 5534 KB for the last document.
+
+Page heights at 620 pixels, original / bidi: `render.md` 1324 / 1334, research
+0001 8989 / 8790. The long document is shorter because its table columns
+differ a little.
+
+## Host and hosted AROS
+
+[page_costs.c](../research/probes/page_costs.c) on the 420 KB document. The
+clock of the AROS guest moves in steps of 5 ms, so only means and large figures
+count there.
+
+| | Linux | Hosted AROS |
+|---|---:|---:|
+| Scrolling 18 pixels at a time, mean per view | 0.5 ms | 0.7 ms |
+| Scrolling a page at a time, mean per view | 1.2 ms | 1.6 ms |
+| Jumping through the document, mean per view | 1.9 ms | 2.7 ms |
+| Resize 620 to 640, reusing measures / from nothing | 175 / 216 ms | 245 / 320 ms |
+| Resize 400 to 300, reusing measures / from nothing | 202 / 238 ms | 340 / 420 ms |
+
+- The cost was not moved to scrolling: the slowest of 3000 views took 4 ms on
+  the host. The cache at its minimum scrolls as fast, so its size matters for
+  memory, not for speed.
+- On resize 22 to 33% of the blocks keep their measures. The rest wraps, and
+  its lines do change. That saves 15 to 20% on the host and 20 to 30% on AROS.
+
+Layout time against size, in ms:
+
+| Content | 25 KB | 50 KB | 100 KB | 200 KB | 400 KB | 800 KB | AROS, 800 KB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| one paragraph | 10 | 21 | 45 | 97 | 205 | 409 | 510 |
+| list items | 7 | 15 | 29 | 66 | 127 | 252 | 650 |
+| table rows | 13 | 24 | 49 | 96 | 200 | 401 | 1530 |
+| code lines | 5 | 12 | 24 | 48 | 94 | 183 | 360 |
+
+Growth is linear on both systems. Twelve further kinds of content (styles,
+links, Hebrew, Arabic, CJK, entities, nested lists, small tables, emoji) are
+linear up to 200 KB on the host.
+
+Open: documents of many small blocks cost 2.6 to 3.8 times more on AROS than on
+the host, running text only 1.2 times. The number of allocations per block is
+the suspect, not yet measured; the class has its own allocator, so this is to
+be measured there.

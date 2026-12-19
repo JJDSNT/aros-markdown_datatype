@@ -1,5 +1,8 @@
 # Directed line shaping and Cairo pixel checkpoint
 
+> Checkpoint record. Limits, refusals, spacing and fitting have changed since:
+> see [the page compositor as it is now](bidi-compositor.md).
+
 Date: 2026-12-18. Optional host proof, NOT a native DataType or a
 bidirectional document layout release.
 

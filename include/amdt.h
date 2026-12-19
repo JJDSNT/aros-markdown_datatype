@@ -12,6 +12,12 @@ extern "C" {
 #endif
 
 #define AMDT_NONE UINT32_MAX
+/* Budgets bound work on request. Their defaults set no ceiling on document
+ * size: memory (AMDT_OUT_OF_MEMORY, nothing partial) and cancellation do. */
+#define AMDT_UNLIMITED UINT32_MAX
+/* Longest single paragraph or line. Not a policy: below it every per-byte
+ * array of the layout code fits a 32-bit size_t and 32-bit indices. */
+#define AMDT_SPAN_LIMIT (32u*1024u*1024u)
 
 typedef enum {
     AMDT_OK, AMDT_INVALID_ARGUMENT, AMDT_INVALID_UTF8, AMDT_LIMIT,

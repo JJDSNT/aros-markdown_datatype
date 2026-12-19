@@ -4,30 +4,37 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* Experimental retained document compositor. Separate from the existing
- * page/viewer ABI. Prose, headings, list groups, quotes, rules, GFM cells.
+/* The document compositor (docs/architecture.md). Prose, headings, list groups, quotes, rules, GFM cells.
  * Code/HTML blocks use source-ordered literal layout with isolated RTL
  * letter runs and visible control/missing-grapheme labels; unsupported
  * geometry fails atomically rather than omitting content.
  * The immutable document and font objects must outlive the page; the
  * portfolio is copied. Serialized use, no native ABI or side effects. */
-#define AMDT_BIDI_PAGE_SCOPE_LIMIT 2048u
-#define AMDT_BIDI_PAGE_LINE_LIMIT 16384u
-#define AMDT_BIDI_PAGE_GLYPH_LIMIT 524288u
-#define AMDT_BIDI_PAGE_PROBE_LIMIT 65536u
-#define AMDT_BIDI_PAGE_BYTE_BUDGET (64u*1024u*1024u)
-#define AMDT_BIDI_PAGE_EXTENT_LIMIT (1u<<20)
-#define AMDT_BIDI_PAGE_LITERAL_BYTE_LIMIT (2u*1024u*1024u)
-#define AMDT_BIDI_PAGE_LITERAL_FRAGMENT_LIMIT 100000u
+/* Longest page side: whole pixels whose 26.6 value fits a signed 32-bit
+ * coordinate. The only fixed bound on a page. */
+#define AMDT_BIDI_PAGE_EXTENT_LIMIT (0x3fffffffu/64u)
+/* Glyphs kept ready between calls by default, about 150 bytes each. */
+#define AMDT_BIDI_PAGE_CACHE_GLYPHS 8192u
 typedef struct amdt_cairo_bidi_page amdt_cairo_bidi_page;
 typedef struct {
     uint32_t max_scopes,max_lines,max_glyphs,max_probes,max_probe_bytes;
     uint32_t max_literal_bytes,max_literal_fragments;
+    /* A page keeps the measures of every block, and glyphs only for recently
+     * used ones: this many, or twice those of the last view if that is more.
+     * AMDT_UNLIMITED keeps everything. The rest is remade when needed, which
+     * can fail with AMDT_OUT_OF_MEMORY in any later call. */
+    uint32_t cache_glyphs;
+    /* A page of the same document and fonts at another width, or NULL. Blocks
+     * that did not wrap there and still fit keep their measures without being
+     * shaped again. Only used during the build. */
+    const struct amdt_cairo_bidi_page *previous;
     int (*cancel)(void *context);
     void *cancel_context;
 } amdt_bidi_page_options;
 /* Origins and extents in whole document pixels. Scope geometry uses
- * local 26.6 pixels relative to x/y. Cell rectangle includes padding. */
+ * local 26.6 pixels relative to x/y. Cell rectangle includes padding.
+ * display/geometry/literal belong to the glyph cache: use them before the
+ * next call on the same page. */
 typedef struct {
     uint32_t block,group,x,y,width,height;
     uint32_t cell_x,cell_y,cell_width,cell_height; /* width=0 outside table */
@@ -43,6 +50,9 @@ typedef struct {
     uint32_t scopes,lines,glyphs,probes,probe_bytes;
     uint32_t literal_blocks,literal_bytes,literal_fragments;
     uint32_t literal_rtl_fragments,literal_escaped_fragments;
+    uint32_t missing; /* prose graphemes shown by a substitute mark */
+    uint32_t reused; /* blocks measured from the previous page */
+    uint32_t cached_glyphs,remade; /* now kept; blocks remade since the build */
 } amdt_bidi_page_stats; /* cumulative fit work, including provisional table pass */
 void amdt_bidi_page_options_init(amdt_bidi_page_options *);
 amdt_status amdt_cairo_bidi_page_build(const amdt_document *,const amdt_cairo_fonts *,
@@ -52,6 +62,7 @@ void amdt_cairo_bidi_page_free(amdt_cairo_bidi_page *);
 uint32_t amdt_cairo_bidi_page_width(const amdt_cairo_bidi_page *);
 uint32_t amdt_cairo_bidi_page_height(const amdt_cairo_bidi_page *);
 uint32_t amdt_cairo_bidi_page_count(const amdt_cairo_bidi_page *);
+/* NULL for a bad index or when the block could not be remade. */
 const amdt_bidi_page_box *amdt_cairo_bidi_page_box(const amdt_cairo_bidi_page *,uint32_t);
 amdt_bidi_page_stats amdt_cairo_bidi_page_statistics(const amdt_cairo_bidi_page *);
 /* Viewport scroll is in whole document pixels. No native side effects.

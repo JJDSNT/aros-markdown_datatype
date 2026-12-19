@@ -185,10 +185,17 @@ static void paragraph_break_and_restricted_controls(void)
     CHECK(amdt_bidi_shape_line(f.analysis,0,0,4,&fonts,&bad)==AMDT_INVALID_ARGUMENT && !bad);
     amdt_bidi_shaped_line_free(l); release(&f);
     f=build("abc \xe2\x80\xae אב",AMDT_BIDI_AUTO_LTR);
-    CHECK(amdt_bidi_shape_line(f.analysis,0,0,(uint32_t)amdt_display_text(f.display).length,&fonts,&bad)==AMDT_RENDER_ERROR && !bad);
-    /* Even an override outside the requested physical line must not
-     * silently influence a partially supported line. */
-    CHECK(amdt_bidi_shape_line(f.analysis,0,8,4,&fonts,&bad)==AMDT_RENDER_ERROR && !bad);
+    /* A directional control is invisible and without width; its effect is in
+     * the levels, also for a physical line that does not contain it. */
+    {
+        uint32_t i,n=(uint32_t)amdt_display_text(f.display).length;
+        CHECK(amdt_bidi_shape_line(f.analysis,0,0,n,&fonts,&bad)==AMDT_OK);
+        for(i=0;i<amdt_bidi_shaped_count(bad);i++) CHECK(!amdt_bidi_shaped_get(bad,i)->substitute);
+        amdt_bidi_shaped_line_free(bad);
+        CHECK(amdt_bidi_shape_line(f.analysis,0,8,4,&fonts,&bad)==AMDT_OK);
+        CHECK(amdt_bidi_shaped_get(bad,0)->level&1);
+        amdt_bidi_shaped_line_free(bad);
+    }
     release(&f);
 }
 static const amdt_hb_font *no_font(void *ctx,amdt_style style,uint32_t candidate,const void **cookie)
@@ -210,14 +217,49 @@ static void limits_and_line_context(void)
     release(&f);
     {
         const char piece[]="[a](#)";
-        size_t count=AMDT_BIDI_SHAPE_ITEM_LIMIT+1u,i;
+        size_t count=3000u,i; /* above the former 1024 items */
         char *md=malloc(count*(sizeof(piece)-1)+1);
         CHECK(md);
         for(i=0;i<count;i++) memcpy(md+i*(sizeof(piece)-1),piece,sizeof(piece)-1);
         md[count*(sizeof(piece)-1)]=0;
         f=build(md,AMDT_BIDI_LTR);
-        CHECK(amdt_bidi_shape_line(f.analysis,0,0,(uint32_t)amdt_display_text(f.display).length,&fonts,&l)==AMDT_LIMIT && !l);
+        CHECK(amdt_bidi_shape_line(f.analysis,0,0,(uint32_t)amdt_display_text(f.display).length,&fonts,&l)==AMDT_OK);
+        CHECK(amdt_bidi_shaped_count(l)==count); amdt_bidi_shaped_line_free(l);
         release(&f); free(md);
+    }
+}
+/* What no font has: one mark per grapheme, its neighbours untouched, the
+ * original bytes still behind it. The portfolio here is DejaVu Sans only. */
+static const amdt_hb_font *one_font(void *ctx,amdt_style style,uint32_t candidate,const void **cookie)
+{ (void)ctx; (void)style; *cookie=regular; return candidate?NULL:regular; }
+static void substitutes(void)
+{
+    static const struct { const char *text; uint32_t marks; } cases[]={
+        {"abc",0},{"a漢b",1},{"漢字 x",2},{"שלום漢אב",1},{"x \xf3\xb0\x80\x80 y",1}, /* private use */
+        {"ไทย",3},{"a\x01" "b",1},{"a\xc2\xad" "b",0},{"\xe2\x80\x8b",0},{"e\xcc\x81",0},{"`a\tb`",0}};
+    const amdt_bidi_shape_fonts only={NULL,one_font};
+    uint32_t i,j,k;
+    for(i=0;i<sizeof(cases)/sizeof(cases[0]);i++) {
+        fixture f=build(cases[i].text,AMDT_BIDI_AUTO_LTR);
+        uint32_t n=(uint32_t)amdt_display_text(f.display).length,marks=0,covered=0;
+        amdt_bidi_shaped_line *l=NULL,*again=NULL;
+        unsigned char *faces=calloc(n,1);
+        CHECK(faces && amdt_bidi_shape_line(f.analysis,0,0,n,&only,&l)==AMDT_OK);
+        for(j=0;j<amdt_bidi_shaped_count(l);j++) {
+            const amdt_bidi_shaped_item *it=amdt_bidi_shaped_get(l,j);
+            covered+=it->length;
+            if(it->substitute==AMDT_SHAPED_MISSING) marks+=it->run->count;
+            CHECK(!it->run->missing);
+        }
+        if(covered!=n || marks!=cases[i].marks) printf("  case %u: %u marks, %u of %u bytes\n",i,marks,covered,n);
+        CHECK(covered==n && marks==cases[i].marks);
+        for(k=0;k<2;k++) { /* filling the memory of faces, then using it */
+            CHECK(amdt_bidi_shape_line_cached(f.analysis,0,0,n,&only,faces,&again)==AMDT_OK);
+            CHECK(amdt_bidi_shaped_count(again)==amdt_bidi_shaped_count(l) &&
+                  amdt_bidi_shaped_width(again)==amdt_bidi_shaped_width(l));
+            amdt_bidi_shaped_line_free(again);
+        }
+        free(faces); amdt_bidi_shaped_line_free(l); release(&f);
     }
 }
 static void cairo_pixels(void)
@@ -253,7 +295,7 @@ int main(int argc,char **argv)
     bold=load_hb(path); cjk=load_hb(argv[2]);
     CHECK(host_fonts_load(argv[1],&cairo_fonts)==AMDT_OK);
     RUN(visual_order_and_style); RUN(contextual_arabic); RUN(mirror_and_line_range);
-    RUN(grapheme_and_fallback); RUN(paragraph_break_and_restricted_controls); RUN(limits_and_line_context); RUN(cairo_pixels);
+    RUN(grapheme_and_fallback); RUN(paragraph_break_and_restricted_controls); RUN(limits_and_line_context); RUN(substitutes); RUN(cairo_pixels);
     host_fonts_free(&cairo_fonts);
     amdt_hb_font_free(cjk); amdt_hb_font_free(bold); amdt_hb_font_free(regular);
     printf("%u bidi shaping/raster groups passed\n",groups);

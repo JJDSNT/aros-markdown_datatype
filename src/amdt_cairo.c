@@ -1,6 +1,7 @@
 #include "amdt_cairo.h"
 #include "amdt_syntax.h"
 #include "amdt_hb.h"
+#include "amdt_grow.h"
 #ifdef AMDT_WITH_BIDI_SHAPING
 #include "amdt_cairo_bidi_internal.h"
 #include "amdt_unicode.h"
@@ -41,6 +42,7 @@ struct amdt_cairo_font {
     amdt_hb_font *hb;
     cairo_font_face_t *face;
     uint32_t size;
+    uint32_t reach; /* pixels any glyph can draw away from its origin */
 };
 
 struct amdt_cairo_page {
@@ -88,6 +90,7 @@ amdt_status amdt_cairo_font_create(const void *bytes, size_t length, uint32_t fa
 {
     amdt_cairo_font *f=NULL;
     ft_owner *owner=NULL;
+    FT_Face owner_face;
     amdt_status status;
     if (!out) return AMDT_INVALID_ARGUMENT;
     *out=NULL;
@@ -113,8 +116,21 @@ amdt_status amdt_cairo_font_create(const void *bytes, size_t length, uint32_t fa
     if (status!=AMDT_OK) goto done;
     status=cstatus(cairo_font_face_set_user_data(f->face,&owner_key,owner,ft_owner_free));
     if (status!=AMDT_OK) goto done;
+    owner_face=owner->face;
     owner=NULL; /* transferred even if Cairo later retains the face */
     f->size=pixel_size;
+    {
+        /* The face's own bounds, but not below twice the size: some fonts
+         * state none, or too little. Only used to skip what is out of view. */
+        const FT_BBox *b=&owner_face->bbox;
+        FT_Pos far=b->yMax,upem=owner_face->units_per_EM;
+        if(-b->yMin>far) far=-b->yMin;
+        if(b->xMax>far) far=b->xMax;
+        if(-b->xMin>far) far=-b->xMin;
+        f->reach=2u*pixel_size;
+        if(upem>0 && far>0 && far/upem<64 && (uint32_t)(far*(FT_Pos)pixel_size/upem)+1u>f->reach)
+            f->reach=(uint32_t)(far*(FT_Pos)pixel_size/upem)+1u;
+    }
     *out=f; f=NULL;
 done:
     amdt_cairo_font_free(f);
@@ -348,6 +364,9 @@ static literal_class literal_classify(const char *s,size_t n)
             if(!base) cl.escape=1; /* orphan mark, including invisible standalone marks */
             continue;
         }
+        /* These two letters extend the grapheme before them. After a letter of
+         * another script no font can shape that as one unit. */
+        if((cp==0x0e33 || cp==0x0eb3) && cl.script!=script) cl.escape=1;
         base=1;
         if(!literal_letter(cat) || hb_script_get_horizontal_direction(script)!=HB_DIRECTION_RTL)
             rtl_possible=0;
@@ -1451,6 +1470,7 @@ static amdt_status draw_bidi_plan(cairo_t *cr,const amdt_bidi_shaped_line *line,
         double x=origin_x+px(item->x);
         amdt_status status;
         if(item->style.flags&AMDT_STYLE_LINK) cairo_set_source_rgb(cr,0.10,0.30,0.70);
+        else if(item->substitute) cairo_set_source_rgb(cr,0.55,0.59,0.64);
         else cairo_set_source_rgb(cr,0.12,0.15,0.19);
         status=draw_run(cr,f,item->run,x,baseline,NULL);
         if(status!=AMDT_OK) return status;
@@ -1511,10 +1531,23 @@ done:
     amdt_cairo_bitmap_free(b); amdt_bidi_shaped_line_free(line);
     return status;
 }
+/* How far ink may lie from a line: the portfolio's glyphs, moved by their own
+ * offsets. Painting skips only lines farther than that from the view. */
+static uint32_t portfolio_reach(const amdt_cairo_fonts *fonts)
+{
+    const amdt_cairo_font *all[]={fonts->regular,fonts->bold,fonts->italic,fonts->bold_italic,fonts->mono};
+    uint32_t i,reach=0;
+    for(i=0;i<sizeof(all)/sizeof(all[0]);i++) if(all[i] && all[i]->reach>reach) reach=all[i]->reach;
+    for(i=0;i<6;i++) if(fonts->headings[i] && fonts->headings[i]->reach>reach) reach=fonts->headings[i]->reach;
+    for(i=0;i<AMDT_CAIRO_FALLBACK_LIMIT;i++)
+        if(fonts->fallbacks[i] && fonts->fallbacks[i]->reach>reach) reach=fonts->fallbacks[i]->reach;
+    return reach+2u;
+}
+uint32_t amdt_bidi_fonts_reach(const amdt_cairo_fonts *fonts) { return portfolio_reach(fonts); }
 struct amdt_cairo_bidi_scope {
     amdt_bidi_wrapped *wrapped;
     amdt_bidi_geometry *geometry;
-    uint32_t width,inset;
+    uint32_t width,inset,reach;
     amdt_cairo_bidi_scope_stats stats;
 };
 void amdt_cairo_bidi_scope_free(amdt_cairo_bidi_scope *s)
@@ -1525,10 +1558,12 @@ const amdt_bidi_geometry *amdt_cairo_bidi_scope_geometry(const amdt_cairo_bidi_s
 { return s?s->geometry:NULL; }
 amdt_cairo_bidi_scope_stats amdt_cairo_bidi_scope_statistics(const amdt_cairo_bidi_scope *s)
 { amdt_cairo_bidi_scope_stats z={0}; return s?s->stats:z; }
+amdt_status amdt_bidi_scope_geometry(amdt_cairo_bidi_scope *s,const amdt_display *display)
+{ return s->geometry?AMDT_OK:amdt_bidi_geometry_build(s->wrapped,display,&s->geometry); }
 static amdt_status scope_build(const amdt_bidi_shape_analysis *a,
                                        const amdt_cairo_fonts *fonts,uint32_t width,
                                        const amdt_bidi_wrap_options *fit_options,
-                                       uint32_t inset,amdt_cairo_bidi_scope **out)
+                                       uint32_t inset,int geometry,amdt_cairo_bidi_scope **out)
 {
     amdt_cairo_fonts portfolio;
     amdt_bidi_shape_fonts shaping;
@@ -1539,23 +1574,37 @@ static amdt_status scope_build(const amdt_bidi_shape_analysis *a,
     if(!out) return AMDT_INVALID_ARGUMENT;
     *out=NULL;
     if(!a || !fonts || !fonts->regular || !width) return AMDT_INVALID_ARGUMENT;
-    if(width>IMAGE_LIMIT) return AMDT_LIMIT;
+    if(width>AMDT_BIDI_EXTENT_LIMIT) return AMDT_LIMIT;
     s=calloc(1,sizeof(*s));
     if(!s) return AMDT_OUT_OF_MEMORY;
-    s->width=width; s->inset=inset;
+    s->width=width; s->inset=inset; s->reach=portfolio_reach(fonts);
     amdt_bidi_wrap_options_init(&fit);
     if(fit_options) fit=*fit_options;
     fit.width=(width-2u*s->inset)*64u;
     portfolio=*fonts; shaping.context=&portfolio; shaping.select=bidi_face;
     status=amdt_bidi_wrap_build(a,&shaping,&fit,&s->wrapped);
-    if(status==AMDT_OK)
-        status=amdt_bidi_geometry_build(s->wrapped,amdt_bidi_shape_display(a),&s->geometry);
+    if(status==AMDT_OK && geometry) status=amdt_bidi_scope_geometry(s,amdt_bidi_shape_display(a));
     if(status!=AMDT_OK) { amdt_cairo_bidi_scope_free(s); return status; }
     s->stats.lines=amdt_bidi_wrap_count(s->wrapped);
     s->stats.content_width=amdt_bidi_wrap_width(s->wrapped);
     s->stats.content_height=amdt_bidi_wrap_height(s->wrapped);
     for(i=0;i<s->stats.lines;i++)
-        if(amdt_bidi_wrap_get(s->wrapped,i)->flags&AMDT_WRAP_OVERFLOW) s->stats.overflow++;
+    {
+        const amdt_bidi_wrapped_line *line=amdt_bidi_wrap_get(s->wrapped,i);
+        uint32_t j,k,far=0;
+        if(line->flags&AMDT_WRAP_OVERFLOW) s->stats.overflow++;
+        for(j=0;j<amdt_bidi_shaped_count(line->shaped);j++) {
+            const amdt_hb_run *run=amdt_bidi_shaped_get(line->shaped,j)->run;
+            for(k=0;k<run->count;k++) {
+                int64_t dx=run->glyphs[k].x_offset,dy=run->glyphs[k].y_offset;
+                if(dx<0) dx=-dx;
+                if(dy<0) dy=-dy;
+                if(dx/64>far) far=(uint32_t)(dx/64);
+                if(dy/64>far) far=(uint32_t)(dy/64);
+            }
+        }
+        if(portfolio_reach(fonts)+far+1u>s->reach) s->reach=portfolio_reach(fonts)+far+1u;
+    }
     *out=s; return AMDT_OK;
 }
 amdt_status amdt_cairo_bidi_scope_build(const amdt_bidi_shape_analysis *a,
@@ -1563,14 +1612,22 @@ amdt_status amdt_cairo_bidi_scope_build(const amdt_bidi_shape_analysis *a,
                                        const amdt_bidi_wrap_options *fit_options,
                                        amdt_cairo_bidi_scope **out)
 {
-    return scope_build(a,fonts,width,fit_options,width/4u<12u?width/4u:12u,out);
+    if(width>IMAGE_LIMIT) { if(out) *out=NULL; return AMDT_LIMIT; }
+    return scope_build(a,fonts,width,fit_options,width/4u<12u?width/4u:12u,1,out);
 }
 amdt_status amdt_bidi_scope_build_content(const amdt_bidi_shape_analysis *a,
                                          const amdt_cairo_fonts *fonts,uint32_t width,
                                          const amdt_bidi_wrap_options *fit_options,
                                          amdt_cairo_bidi_scope **out)
 {
-    return scope_build(a,fonts,width,fit_options,0,out);
+    return scope_build(a,fonts,width,fit_options,0,0,out);
+}
+uint32_t amdt_bidi_scope_reach(const amdt_cairo_bidi_scope *s) { return s->reach; }
+int amdt_bidi_scope_soft(const amdt_cairo_bidi_scope *s)
+{
+    uint32_t i;
+    for(i=0;i<s->stats.lines;i++) if(amdt_bidi_wrap_get(s->wrapped,i)->flags&AMDT_WRAP_SOFT) return 1;
+    return 0;
 }
 amdt_bidi_wrap_stats amdt_bidi_scope_work(const amdt_cairo_bidi_scope *s)
 { return amdt_bidi_wrap_statistics(s?s->wrapped:NULL); }
@@ -1590,14 +1647,14 @@ uint32_t amdt_cairo_bidi_scope_link_at(const amdt_cairo_bidi_scope *s,uint32_t h
                                      ((int64_t)y-s->inset)*64);
 }
 amdt_status amdt_bidi_scope_paint(const amdt_cairo_bidi_scope *s,cairo_t *cr,
-                                  double origin_x,double origin_y,
+                                  double origin_x,double origin_y,double top,double bottom,
                                   const amdt_cairo_bidi_scope_render_options *render)
 {
     amdt_bidi_selection_rect *rects=NULL;
     const amdt_bidi_visual_stop *caret=NULL;
     uint32_t i,count=0;
     amdt_status status;
-    if(!s || !cr) return AMDT_INVALID_ARGUMENT;
+    if(!s || !cr || (!s->geometry && render && (render->selection || render->caret))) return AMDT_INVALID_ARGUMENT;
     if(render && render->selection) {
         status=amdt_bidi_geometry_rects(s->geometry,*render->selection,NULL,0,&count);
         if(status!=AMDT_OK) return status;
@@ -1617,6 +1674,7 @@ amdt_status amdt_bidi_scope_paint(const amdt_cairo_bidi_scope *s,cairo_t *cr,
     cairo_set_source_rgb(cr,0.73,0.85,0.99);
     for(i=0;i<count;i++) {
         const amdt_bidi_selection_rect *r=&rects[i];
+        if(origin_y+px(r->y)>bottom || origin_y+px((uint64_t)r->y+r->height)<top) continue;
         cairo_rectangle(cr,origin_x+px(r->x),origin_y+px(r->y),px(r->width),px(r->height));
         cairo_fill(cr);
     }
@@ -1624,7 +1682,8 @@ amdt_status amdt_bidi_scope_paint(const amdt_cairo_bidi_scope *s,cairo_t *cr,
         const amdt_bidi_wrapped_line *line=amdt_bidi_wrap_get(s->wrapped,i);
         double x=(double)origin_x+px(amdt_bidi_wrap_origin(s->wrapped,i));
         double baseline=(double)origin_y+(double)(((uint64_t)line->y+line->ascent+32u)/64u);
-        if(!line->shaped) continue;
+        if(!line->shaped || baseline+s->reach<top) continue;
+        if(baseline-s->reach>bottom) break;
         status=draw_bidi_plan(cr,line->shaped,x,baseline);
         if(status!=AMDT_OK) goto done;
     }
@@ -1707,7 +1766,7 @@ amdt_status amdt_cairo_bidi_scope_render(const amdt_cairo_bidi_scope *s,uint32_t
     if(!s) return AMDT_INVALID_ARGUMENT;
     status=amdt_bidi_canvas_create(s->width,height,&b,&cr);
     if(status!=AMDT_OK) return status;
-    status=amdt_bidi_scope_paint(s,cr,s->inset,s->inset,render);
+    status=amdt_bidi_scope_paint(s,cr,s->inset,s->inset,0,height,render);
     finish=amdt_bidi_canvas_finish(cr);
     if(status==AMDT_OK) status=finish;
     if(status==AMDT_OK) *out=b; else amdt_cairo_bitmap_free(b);
@@ -1764,20 +1823,15 @@ static uint8_t literal_mask(amdt_display_affinity a)
 static amdt_status literal_add(amdt_bidi_literal *l,uint32_t line,uint32_t x,uint32_t offset,amdt_display_affinity a)
 {
     literal_stop *q;
+    amdt_status status;
     if(l->count) {
         q=&l->stops[l->count-1];
         if(q->line==line && q->x==x && q->offset==offset) {
             q->affinities|=literal_mask(a); return AMDT_OK;
         }
     }
-    if(l->count==l->limit) return AMDT_LIMIT;
-    if(l->count==l->capacity) {
-        uint32_t cap=l->capacity?l->capacity*2:16;
-        if(cap>l->limit) cap=l->limit;
-        q=realloc(l->stops,(size_t)cap*sizeof(*q));
-        if(!q) return AMDT_OUT_OF_MEMORY;
-        l->capacity=cap; l->stops=q;
-    }
+    status=amdt_grow(&l->stops,&l->capacity,l->count,l->limit,sizeof(*l->stops));
+    if(status!=AMDT_OK) return status;
     l->stops[l->count++]=(literal_stop){line,x,offset,literal_mask(a)};
     return AMDT_OK;
 }
@@ -1844,7 +1898,10 @@ amdt_status amdt_bidi_literal_build(const amdt_document *doc,uint32_t block,
     l->leaf=n->first_child; l->stats.bytes=(uint32_t)text.length;
     /* Bound all stops by glyph/fragment endpoints plus line start/end.
      * The page caller supplies capped aggregate budgets. */
-    l->limit=2u*(max_glyphs+max_fragments+max_lines)+2u;
+    {
+        uint64_t limit=2u*((uint64_t)max_glyphs+max_fragments+max_lines)+2u;
+        l->limit=limit>AMDT_UNLIMITED?AMDT_UNLIMITED:(uint32_t)limit;
+    }
     s=cairo_page_root(doc,fonts,width,block,max_lines,max_fragments,cancel,context,&l->page);
     if(s!=AMDT_OK) goto fail;
     l->stats.lines=amdt_layout_line_count(l->page->layout);
@@ -1919,6 +1976,7 @@ amdt_status amdt_bidi_literal_hit(const amdt_bidi_literal *l,int64_t x,int64_t y
     return AMDT_OK;
 }
 amdt_status amdt_bidi_literal_paint(const amdt_bidi_literal *l,cairo_t *cr,double x,double y,
+                                    double top,double bottom,
                                     const amdt_cairo_render_options *options,const amdt_bidi_visual_position *caret)
 {
     uint32_t i;
@@ -1927,7 +1985,11 @@ amdt_status amdt_bidi_literal_paint(const amdt_bidi_literal *l,cairo_t *cr,doubl
     if(!l || !cr || (caret && amdt_bidi_literal_semantic(l,*caret,&dummy)!=AMDT_OK)) return AMDT_INVALID_ARGUMENT;
     cairo_save(cr); cairo_translate(cr,x,y);
     for(i=0;i<l->stats.lines;i++) {
-        s=draw_line(cr,l->page,amdt_layout_line(l->page->layout,i),options);
+        const amdt_line *line=amdt_layout_line(l->page->layout,i);
+        double reach=portfolio_reach(&l->page->fonts);
+        if(y+px((uint64_t)line->y+line->ascent+line->descent)+reach<top) continue;
+        if(y+px(line->y)-reach>bottom) break;
+        s=draw_line(cr,l->page,line,options);
         if(s!=AMDT_OK) break;
     }
     if(s==AMDT_OK && caret) {

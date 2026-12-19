@@ -7,8 +7,7 @@
 #include <stdlib.h>
 
 #define FONT_LIMIT (64u * 1024u * 1024u)
-#define RUN_LIMIT (64u * 1024u)
-#define GLYPH_LIMIT 262144u
+#define RUN_LIMIT AMDT_SPAN_LIMIT
 
 struct amdt_hb_font {
     hb_font_t *font;
@@ -102,6 +101,28 @@ void amdt_hb_run_free(amdt_hb_run *run)
     free(run);
 }
 
+amdt_status amdt_hb_run_repeat(const amdt_hb_run *unit,const uint32_t *clusters,uint32_t count,
+                               uint32_t advance,amdt_hb_direction direction,amdt_hb_run **out)
+{
+    amdt_hb_run *run;
+    uint32_t i;
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    *out=NULL;
+    if(!unit || unit->count!=1 || !clusters || !count || advance>INT32_MAX) return AMDT_INVALID_ARGUMENT;
+    if((uint64_t)count*sizeof(*run->glyphs)>SIZE_MAX) return AMDT_OUT_OF_MEMORY;
+    run=calloc(1,sizeof(*run));
+    if(!run) return AMDT_OUT_OF_MEMORY;
+    run->glyphs=malloc((size_t)count*sizeof(*run->glyphs));
+    if(!run->glyphs) { free(run); return AMDT_OUT_OF_MEMORY; }
+    run->count=count; run->ascent=unit->ascent; run->descent=unit->descent; run->direction=direction;
+    for(i=0;i<count;i++) {
+        run->glyphs[i]=unit->glyphs[0];
+        run->glyphs[i].cluster=clusters[i]; run->glyphs[i].x_advance=(int32_t)advance;
+    }
+    run->x_advance=(int64_t)advance*count;
+    *out=run; return AMDT_OK;
+}
+
 static amdt_status shape_range(const amdt_hb_font *font,const char *s,size_t context_length,
                                size_t offset,size_t n,amdt_hb_direction direction,
                                hb_script_t script,int contextual,amdt_hb_run **out)
@@ -148,12 +169,11 @@ static amdt_status shape_range(const amdt_hb_font *font,const char *s,size_t con
     info=hb_buffer_get_glyph_infos(buf,&count);
     pos=hb_buffer_get_glyph_positions(buf,&positions);
     if (!hb_buffer_allocation_successful(buf)) { status=AMDT_OUT_OF_MEMORY; goto done; }
-    if (count>GLYPH_LIMIT) { status=AMDT_LIMIT; goto done; }
     if (count!=positions || (count && (!info || !pos))) goto done;
     run=calloc(1,sizeof(*run));
     if (!run) { status=AMDT_OUT_OF_MEMORY; goto done; }
     if (count) {
-        /* GLYPH_LIMIT bounds this multiplication even on 32-bit targets. */
+        if ((uint64_t)count*sizeof(*run->glyphs)>SIZE_MAX) { status=AMDT_OUT_OF_MEMORY; goto done; }
         run->glyphs=malloc((size_t)count*sizeof(*run->glyphs));
         if (!run->glyphs) { status=AMDT_OUT_OF_MEMORY; goto done; }
     }

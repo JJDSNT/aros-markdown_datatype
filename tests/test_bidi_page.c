@@ -37,23 +37,19 @@ static void crop_matches(const amdt_cairo_bidi_page *p,const amdt_cairo_bitmap *
     amdt_cairo_bitmap *crop=NULL; uint32_t x,y;
     CHECK(sx+w<=amdt_cairo_bitmap_width(full) && sy+h<=amdt_cairo_bitmap_height(full));
     OK(amdt_cairo_bidi_page_render(p,w,h,sx,sy,r,caret,&crop));
-    /* Cairo/FreeType clipping can round an antialias edge differently
-     * between a full image and a clipped viewport. Bound both pixel
-     * population and per-channel delta; repeated same-viewport raster
-     * must still be byte-identical. */
+    /* Cairo composes a glyph run by another route when the viewport cuts it,
+     * which can lose a column of antialiasing in that run, also with no
+     * skipping of blocks or lines on our side. So only text cut by an edge may
+     * differ, in a few pixels; everything else must be identical. */
     {
-        uint32_t diff=0,max_delta=0;
+        enum { CUT=40 }; /* no line of these pages is taller */
+        uint32_t cut=0,inside=0;
         for(y=0;y<h;y++) for(x=0;x<w;x++) {
-            uint32_t a=pixel(crop,x,y),b=pixel(full,sx+x,sy+y),i;
-            if(a==b) continue;
-            diff++;
-            for(i=0;i<32;i+=8) {
-                uint32_t av=(a>>i)&255,bv=(b>>i)&255,delta=av>bv?av-bv:bv-av;
-                if(delta>max_delta) max_delta=delta;
-            }
+            if(pixel(crop,x,y)==pixel(full,sx+x,sy+y)) continue;
+            if(y<CUT || y+CUT>=h || x<CUT || x+CUT>=w) cut++; else inside++;
         }
-        CHECK(max_delta<=4 && diff<=w*h/1000+1);
-        printf("  crop %ux%u: %u differing pixels; maximum channel delta %u\n",w,h,diff,max_delta);
+        printf("  crop %u,%u %ux%u: %u pixels differ in cut lines, %u elsewhere\n",sx,sy,w,h,cut,inside);
+        CHECK(!inside && cut<=w*h/1000+1);
     }
     amdt_cairo_bitmap_free(crop);
 }
@@ -71,7 +67,7 @@ static void hierarchy_and_reflow(void)
         CHECK(b->geometry && b->display && b->width && b->height);
         if(b->group!=AMDT_NONE) { CHECK(n->kind==AMDT_LIST_ITEM && b->x>12); groups++; }
         if(n->kind==AMDT_HEADING) heads++;
-        if(n->parent!=AMDT_NONE && amdt_get_node(d,n->parent)->kind==AMDT_QUOTE) { CHECK(b->x==30); quotes++; }
+        if(n->parent!=AMDT_NONE && amdt_get_node(d,n->parent)->kind==AMDT_QUOTE) { CHECK(b->x==40); quotes++; }
         prev=b->y+b->height;
     }
     CHECK(groups==6 && heads==2 && quotes==1);
@@ -160,6 +156,16 @@ static void table_alignment_and_overflow(void)
         amdt_cairo_bitmap_free(full);
     }
     CHECK(!amdt_bidi_geometry_stop_count(amdt_cairo_bidi_page_box(p,7)->geometry));
+    {
+        /* Content decides: narrow when it can be, wrapped inside the page when
+         * it must, with every column between its longest word and its text. */
+        amdt_document *small=parse("| a | b |\n|---|---|\n| c | d |\n"),*wide=parse("| a | b |\n|---|---|\n| one two three four five six seven | a few words more than fit here |\n");
+        amdt_cairo_bidi_page *q=page(small,400),*r=page(wide,220);
+        CHECK(amdt_cairo_bidi_page_box(q,1)->cell_x+amdt_cairo_bidi_page_box(q,1)->cell_width<100);
+        CHECK(amdt_cairo_bidi_page_width(r)==220 && amdt_bidi_geometry_line_count(amdt_cairo_bidi_page_box(r,2)->geometry)>2);
+        CHECK(amdt_cairo_bidi_page_box(r,3)->cell_x+amdt_cairo_bidi_page_box(r,3)->cell_width==220-12);
+        amdt_cairo_bidi_page_free(q); amdt_cairo_bidi_page_free(r); amdt_free(small); amdt_free(wide);
+    }
     printf("  table overflow from 270 to %u px, 3 aligned columns, empty cell retained\n",amdt_cairo_bidi_page_width(p));
     amdt_cairo_bidi_page_free(p); amdt_free(d);
 }
@@ -248,12 +254,185 @@ static void failures_and_empty(void)
     amdt_cairo_bitmap_free(b); amdt_cairo_bidi_page_free(p);
     amdt_free(html); amdt_free(empty); amdt_free(code); amdt_free(d);
 }
+/* A page that keeps nothing between calls behaves as one that keeps all. */
+static void cache_is_invisible(void)
+{
+    static const char part[]="# Títle שלום\n\nSome *styled* [link](#a) text 漢 that wraps over lines, سلام.\n\n"
+        "- one\n- two\n  1. nested\n\n> quote\n> > deep\n\n| a | b |\n|:-:|--:|\n| long cell text here | 2 |\n|  | x |\n\n"
+        "```c\nint x; /* code */\n```\n\n---\n\n";
+    enum { REPEAT=8 };
+    char *md=malloc(sizeof(part)*REPEAT);
+    amdt_document *d;
+    amdt_bidi_page_options o;
+    amdt_cairo_bidi_page *all=NULL,*none=NULL;
+    amdt_bidi_page_position a,b,from;
+    amdt_cairo_bitmap *full=NULL;
+    amdt_selection sa,sb;
+    uint32_t i,h,steps=0,seed=1;
+    CHECK(md); md[0]=0; for(i=0;i<REPEAT;i++) strcat(md,part);
+    d=parse(md); amdt_bidi_page_options_init(&o);
+    o.cache_glyphs=AMDT_UNLIMITED; OK(amdt_cairo_bidi_page_build(d,&fonts.fonts,300,&o,&all));
+    o.cache_glyphs=1; OK(amdt_cairo_bidi_page_build(d,&fonts.fonts,300,&o,&none));
+    CHECK(amdt_cairo_bidi_page_statistics(none).cached_glyphs<200);
+    CHECK(amdt_cairo_bidi_page_statistics(all).cached_glyphs>800);
+    h=amdt_cairo_bidi_page_height(all);
+    CHECK(h==amdt_cairo_bidi_page_height(none) && h<4096 && amdt_cairo_bidi_page_width(all)==amdt_cairo_bidi_page_width(none));
+    CHECK(amdt_cairo_bidi_page_count(all)==amdt_cairo_bidi_page_count(none));
+    OK(amdt_cairo_bidi_page_select_all(all,&sa)); OK(amdt_cairo_bidi_page_select_all(none,&sb));
+    CHECK(!memcmp(&sa.start,&sb.start,sizeof(sa.start)) && !memcmp(&sa.end,&sb.end,sizeof(sa.end)));
+    /* Every caret stop forward, with both vertical moves from each. */
+    OK(amdt_cairo_bidi_page_edge(all,0,&a)); OK(amdt_cairo_bidi_page_edge(none,0,&b)); from=a;
+    for(;;) {
+        amdt_bidi_page_position va,vb; amdt_caret ca,cb; int k;
+        amdt_status s;
+        CHECK(a.scope==b.scope && a.position.stop==b.position.stop && a.position.affinity==b.position.affinity);
+        OK(amdt_cairo_bidi_page_semantic(all,a,&ca)); OK(amdt_cairo_bidi_page_semantic(none,b,&cb));
+        CHECK(ca.node==cb.node && ca.offset==cb.offset);
+        OK(amdt_cairo_bidi_page_find_semantic(none,cb,b.position.affinity,&vb));
+        if(steps%7==0) for(k=-1;k<=1;k+=2) {
+            s=amdt_cairo_bidi_page_vertical(all,a,k,100u*64u,&va);
+            CHECK(amdt_cairo_bidi_page_vertical(none,b,k,100u*64u,&vb)==s);
+            if(s==AMDT_OK) {
+                uint32_t x,y,y2;
+                CHECK(va.scope==vb.scope && va.position.stop==vb.position.stop);
+                OK(amdt_cairo_bidi_page_caret_point(all,a,&x,&y)); OK(amdt_cairo_bidi_page_caret_point(all,va,&x,&y2));
+                CHECK(k>0?y2>y:y2<y);
+            }
+        }
+        if(steps==900) from=a;
+        steps++;
+        s=amdt_cairo_bidi_page_step(all,a,1,&a); CHECK(amdt_cairo_bidi_page_step(none,b,1,&b)==s);
+        if(s!=AMDT_OK) break;
+    }
+    OK(amdt_cairo_bidi_page_edge(all,0,&b)); OK(amdt_cairo_bidi_page_selection(all,b,from,&sa));
+    OK(amdt_cairo_bidi_page_render(all,300,h,0,0,&sa,&from,&full));
+    for(i=0;i<24;i++) {
+        uint32_t y=((seed=seed*1103515245u+12345u)>>8)%(h-90); size_t stride;
+        amdt_cairo_bitmap *x=NULL,*z=NULL;
+        OK(amdt_cairo_bidi_page_render(all,300,90,0,y,&sa,&from,&x));
+        OK(amdt_cairo_bidi_page_render(none,300,90,0,y,&sa,&from,&z));
+        { const unsigned char *px=amdt_cairo_bitmap_data(x,&stride),*pz=amdt_cairo_bitmap_data(z,NULL);
+          CHECK(px && pz && stride>=1200 && !memcmp(px,pz,stride*90)); }
+        amdt_cairo_bitmap_free(x); amdt_cairo_bitmap_free(z);
+        if(i<4) crop_matches(none,full,0,y,300,90,&sa,&from);
+    }
+    /* Cells may be made once more, after their column is measured. */
+    CHECK(amdt_cairo_bidi_page_statistics(none).remade>100 && amdt_cairo_bidi_page_statistics(all).remade<=6*REPEAT);
+    printf("  %u caret stops, %u blocks remade without a cache, %u with a full one\n",steps,
+        amdt_cairo_bidi_page_statistics(none).remade,amdt_cairo_bidi_page_statistics(all).remade);
+    amdt_cairo_bitmap_free(full); amdt_cairo_bidi_page_free(all); amdt_cairo_bidi_page_free(none);
+    amdt_free(d); free(md);
+}
+static void shows(const char *md,const char *what,uint32_t width)
+{
+    amdt_document *d=parse(md);
+    amdt_cairo_bidi_page *p=page(d,width);
+    amdt_bidi_page_stats st=amdt_cairo_bidi_page_statistics(p);
+    uint32_t h=amdt_cairo_bidi_page_height(p),i;
+    for(i=0;i<3;i++) {
+        amdt_cairo_bitmap *b=NULL; uint32_t y=h>200?(h-200)/2*i:0;
+        OK(amdt_cairo_bidi_page_render(p,width,200,0,y,NULL,NULL,&b)); amdt_cairo_bitmap_free(b);
+    }
+    /* what stays is bounded by the view, not by the document */
+    CHECK(st.cached_glyphs<=st.glyphs+st.scopes);
+    printf("  %s: %zu KB, %u blocks, %u lines, %u px, %u of %u glyphs kept\n",what,strlen(md)/1024,st.scopes,st.lines,h,
+        amdt_cairo_bidi_page_statistics(p).cached_glyphs,st.glyphs);
+    amdt_cairo_bidi_page_free(p); amdt_free(d);
+}
+static char *repeat(const char *head,const char *part,uint32_t n)
+{
+    size_t h=strlen(head),k=strlen(part); char *s=malloc(h+k*n+1); uint32_t i;
+    CHECK(s); memcpy(s,head,h); for(i=0;i<n;i++) memcpy(s+h+k*i,part,k);
+    s[h+k*n]=0; return s;
+}
+/* A page built from another width is the page built from nothing. */
+static void reflow_reuses_measures(void)
+{
+    static const uint32_t widths[]={620,300,640,90,1000,333,620};
+    const char *md="# T\n\nA paragraph long enough to wrap at some of the widths, not at all. שלום\n\n- short\n- x 漢\n\n"
+        "| a | b |\n|---|:-:|\n| some longer cell text to wrap | 2 |\n| | אבג |\n\n~~~\na line of code that is long\n~~~\n\n> q\n\n"
+        "| x | y | z |\n|---|---|---|\n| 1 | 2 | Wort |\n";
+    amdt_document *d=parse(md);
+    amdt_cairo_bidi_page *old=page(d,500),*fresh,*next;
+    amdt_bidi_page_options o;
+    uint32_t i,j,reused=0;
+    for(i=0;i<sizeof(widths)/sizeof(*widths);i++) {
+        amdt_cairo_bitmap *x=NULL,*z=NULL; size_t stride; uint32_t h;
+        amdt_bidi_page_options_init(&o); o.previous=old; next=NULL;
+        OK(amdt_cairo_bidi_page_build(d,&fonts.fonts,widths[i],&o,&next)); fresh=page(d,widths[i]);
+        amdt_cairo_bidi_page_free(old); old=next;
+        h=amdt_cairo_bidi_page_height(fresh);
+        CHECK(h==amdt_cairo_bidi_page_height(next) && amdt_cairo_bidi_page_width(fresh)==amdt_cairo_bidi_page_width(next));
+        CHECK(amdt_cairo_bidi_page_statistics(fresh).missing==amdt_cairo_bidi_page_statistics(next).missing);
+        for(j=0;j<amdt_cairo_bidi_page_count(fresh);j++) {
+            amdt_bidi_page_box a=*amdt_cairo_bidi_page_box(fresh,j),b=*amdt_cairo_bidi_page_box(next,j);
+            CHECK(a.x==b.x && a.y==b.y && a.width==b.width && a.height==b.height && a.cell_width==b.cell_width);
+        }
+        OK(amdt_cairo_bidi_page_render(fresh,widths[i],h,0,0,NULL,NULL,&x));
+        OK(amdt_cairo_bidi_page_render(next,widths[i],h,0,0,NULL,NULL,&z));
+        { const unsigned char *px=amdt_cairo_bitmap_data(x,&stride),*pz=amdt_cairo_bitmap_data(z,NULL);
+          CHECK(px && pz && !memcmp(px,pz,stride*h)); }
+        reused+=amdt_cairo_bidi_page_statistics(next).reused;
+        amdt_cairo_bitmap_free(x); amdt_cairo_bitmap_free(z); amdt_cairo_bidi_page_free(fresh);
+    }
+    CHECK(reused>50); printf("  %u block measures reused over %u widths\n",reused,i);
+    amdt_cairo_bidi_page_free(old); amdt_free(d);
+}
+/* Each case is above one of the former ceilings. */
+static void no_size_ceiling(void)
+{
+    char *s;
+    s=repeat("","- item\n",20000); shows(s,"short blocks",620); free(s);
+    s=repeat("","some words that wrap ",12000); shows(s,"one paragraph",620); free(s);
+    s=repeat("","x",100000); shows(s,"one word",620); free(s);
+    s=repeat("","\xe2\x80\x8b",30000); shows(s,"zero-width breaks",620); free(s);
+    s=repeat("~~~\n","int value; /* long line */ ",12000); shows(s,"one code line",620); free(s);
+    s=repeat("~~~\n","int value;\n",120000); shows(s,"code lines",620); free(s);
+    s=repeat("| a | b |\n|---|---|\n","| c | d |\n",12000); shows(s,"table rows",620); free(s);
+    { char *a=repeat("","| h ",100),*b=repeat("","|---",100),*c=repeat("","| c ",100),*t=malloc(4000);
+      CHECK(t); sprintf(t,"%s|\n%s|\n%s|\n",a,b,c); shows(t,"100 columns",620); free(a); free(b); free(c); free(t); }
+    s=repeat("| a |\n|---|\n| ","w",3000); shows(s,"wide cell",620); free(s);
+}
+static size_t encode(uint32_t c,char *o)
+{
+    if(c<0x80) { o[0]=(char)c; return 1; }
+    if(c<0x800) { o[0]=(char)(0xc0|c>>6); o[1]=(char)(0x80|(c&63)); return 2; }
+    if(c<0x10000) { o[0]=(char)(0xe0|c>>12); o[1]=(char)(0x80|((c>>6)&63)); o[2]=(char)(0x80|(c&63)); return 3; }
+    o[0]=(char)(0xf0|c>>18); o[1]=(char)(0x80|((c>>12)&63)); o[2]=(char)(0x80|((c>>6)&63)); o[3]=(char)(0x80|(c&63)); return 4;
+}
+/* No character may keep a document from opening: every scalar of the planes
+ * with assignments in prose, between letters and in code. */
+static void any_character(void)
+{
+    uint32_t cp=1,pages=0,marks=0;
+    while(cp<0x110000) {
+        char md[8192]; size_t n=0; uint32_t k,first=cp;
+        amdt_document *d; amdt_cairo_bidi_page *p=NULL; amdt_cairo_bitmap *b=NULL; amdt_status s;
+        char raw[2048]; size_t m=0;
+        for(k=0;k<256 && cp<0x110000;cp++) {
+            if(cp>=0xd800 && cp<=0xdfff) continue;
+            if(cp==0x32000) cp=0xe0000;
+            if(cp==0xe1000) cp=0xfff00; /* unassigned, then uniform private use */
+            m+=encode(cp,raw+m); k++;
+            if(k%2) raw[m++]=k%3?'a':' ';
+        }
+        memcpy(md,raw,m); n=m; memcpy(md+n,"\n\n~~~\n",6); n+=6; memcpy(md+n,raw,m); n+=m; memcpy(md+n,"\n~~~\n",6);
+        d=parse(md); s=amdt_cairo_bidi_page_build(d,&fonts.fonts,500,NULL,&p);
+        if(s==AMDT_OK) s=amdt_cairo_bidi_page_render(p,500,600,0,0,NULL,NULL,&b);
+        if(s==AMDT_OK) { uint32_t i; for(i=0;i<amdt_cairo_bidi_page_count(p);i++) CHECK(amdt_cairo_bidi_page_box(p,i)); }
+        if(s!=AMDT_OK) { fprintf(stderr,"U+%04X..U+%04X: %s\n",first,cp-1,amdt_status_name(s)); exit(1); }
+        marks+=amdt_cairo_bidi_page_statistics(p).missing; pages++;
+        amdt_cairo_bitmap_free(b); amdt_cairo_bidi_page_free(p); amdt_free(d);
+    }
+    CHECK(marks>1000); printf("  %u pages, %u substitute marks\n",pages,marks);
+}
 int main(int argc,char **argv)
 {
     uint32_t groups=0;
     CHECK(argc==3); png_path=argv[2]; OK(host_fonts_load(argv[1],&fonts));
     RUN(hierarchy_and_reflow); RUN(cross_scope_selection); RUN(table_alignment_and_overflow);
     RUN(link_scroll_anchor_and_page_raster); RUN(failures_and_empty);
+    RUN(cache_is_invisible); RUN(reflow_reuses_measures); RUN(no_size_ceiling); RUN(any_character);
     host_fonts_free(&fonts);
     printf("%u bidi page groups passed\n",groups); return 0;
 }

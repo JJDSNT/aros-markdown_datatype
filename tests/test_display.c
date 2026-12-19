@@ -206,11 +206,11 @@ static void limits_and_failures(void)
     CHECK(amdt_display_build(d,1,&o,&p)==AMDT_CANCELLED && !p && !t.live);
     o.cancel=NULL; o.max_bytes=20;
     CHECK(amdt_display_build(d,1,&o,&p)==AMDT_LIMIT && !p && !t.live);
-    o.max_bytes=AMDT_DISPLAY_BYTE_LIMIT; o.max_runs=6;
+    o.max_bytes=AMDT_SPAN_LIMIT; o.max_runs=6;
     CHECK(amdt_display_build(d,1,&o,&p)==AMDT_LIMIT && !p && !t.live);
-    o.max_runs=AMDT_DISPLAY_RUN_LIMIT; o.max_input_bytes=10;
+    o.max_runs=AMDT_UNLIMITED; o.max_input_bytes=10;
     CHECK(amdt_display_build(d,1,&o,&p)==AMDT_LIMIT && !p && !t.live);
-    o.max_input_bytes=AMDT_DISPLAY_INPUT_LIMIT; o.max_bytes=AMDT_DISPLAY_BYTE_LIMIT+1;
+    o.max_input_bytes=AMDT_UNLIMITED; o.max_bytes=AMDT_SPAN_LIMIT+1;
     CHECK(amdt_display_build(d,1,&o,&p)==AMDT_INVALID_ARGUMENT && !p);
     amdt_display_free(good); amdt_free(d);
     d=parse("a **b** c");
@@ -218,28 +218,30 @@ static void limits_and_failures(void)
     CHECK(amdt_display_build(d,1,&o,&p)==AMDT_LIMIT && !p); amdt_free(d);
     printf("  %zu allocation/resize failure points, cancellation and limits preserved no partial projection\n",total);
 }
+/* Sizes above the former 64 KB and 16384-run ceilings, and exact budgets. */
 static void max_display_bytes(void)
 {
-    char *s=malloc(AMDT_DISPLAY_BYTE_LIMIT+2u);
+    const uint32_t bytes=300000u,runs=50000u;
+    char *s=malloc(bytes+2u);
     amdt_document *d;
     amdt_display *p=NULL;
-    CHECK(s); memset(s,'a',AMDT_DISPLAY_BYTE_LIMIT+1u); s[AMDT_DISPLAY_BYTE_LIMIT+1u]=0;
-    d=parse_n(s,AMDT_DISPLAY_BYTE_LIMIT,1); p=build(d,1);
-    CHECK(amdt_display_text(p).length==AMDT_DISPLAY_BYTE_LIMIT && amdt_display_run_count(p)==1);
-    roundtrip(p); amdt_display_free(p); amdt_free(d);
-    d=parse(s); CHECK(amdt_display_build(d,1,NULL,&p)==AMDT_LIMIT && !p);
+    amdt_display_options o;
+    CHECK(s); memset(s,'a',bytes+1u); s[bytes+1u]=0;
+    d=parse_n(s,bytes,1); p=build(d,1);
+    CHECK(amdt_display_text(p).length==bytes && amdt_display_run_count(p)==1);
+    amdt_display_free(p);
+    amdt_display_options_init(&o); o.max_bytes=bytes;
+    CHECK(amdt_display_build(d,1,&o,&p)==AMDT_OK); amdt_display_free(p); amdt_free(d);
+    d=parse(s); CHECK(amdt_display_build(d,1,&o,&p)==AMDT_LIMIT && !p);
     amdt_free(d); free(s);
-    /* Exact run budget: alternating nonspace/space and a styled
-     * final leaf. A further linked leaf exceeds the limit. */
-    s=malloc(AMDT_DISPLAY_RUN_LIMIT+12u); CHECK(s);
-    for(size_t i=0;i<AMDT_DISPLAY_RUN_LIMIT-1u;++i) s[i]=i%2?' ':'a';
-    /* 16383 runs + adjacent styled text = 16384; another style fails. */
-    memcpy(s+AMDT_DISPLAY_RUN_LIMIT-1u,"*b*",4);
-    d=parse(s); p=build(d,1);
-    CHECK(amdt_display_run_count(p)==AMDT_DISPLAY_RUN_LIMIT);
+    s=malloc(runs+12u); CHECK(s);
+    for(size_t i=0;i<runs-1u;++i) s[i]=i%2?' ':'a';
+    memcpy(s+runs-1u,"*b*",4);
+    amdt_display_options_init(&o); o.max_runs=runs;
+    d=parse(s); CHECK(amdt_display_build(d,1,&o,&p)==AMDT_OK && amdt_display_run_count(p)==runs);
     amdt_display_free(p); amdt_free(d);
-    memcpy(s+AMDT_DISPLAY_RUN_LIMIT-1u,"*b*[c](#)",10);
-    d=parse(s); CHECK(amdt_display_build(d,1,NULL,&p)==AMDT_LIMIT && !p);
+    memcpy(s+runs-1u,"*b*[c](#)",10);
+    d=parse(s); CHECK(amdt_display_build(d,1,&o,&p)==AMDT_LIMIT && !p);
     amdt_free(d); free(s);
 }
 
@@ -373,12 +375,12 @@ int main(int argc,char **argv)
 {
     unsigned groups=0;
     if(argc==2 && (!strcmp(argv[1],"--commonmark") || !strcmp(argv[1],"--gfm"))) {
-        char *buf=malloc(AMDT_DISPLAY_INPUT_LIMIT);
+        char *buf=malloc((8u*1024u*1024u));
         size_t n;
         amdt_document *d;
         CHECK(buf);
-        n=fread(buf,1,AMDT_DISPLAY_INPUT_LIMIT,stdin);
-        CHECK(n<AMDT_DISPLAY_INPUT_LIMIT && !ferror(stdin));
+        n=fread(buf,1,(8u*1024u*1024u),stdin);
+        CHECK(n<(8u*1024u*1024u) && !ferror(stdin));
         d=parse_n(buf,n,!strcmp(argv[1],"--gfm")); printf("%u\n",differential(d));
         amdt_free(d); free(buf); return 0;
     }

@@ -1,5 +1,8 @@
 # Portable bidirectional document composition
 
+> Checkpoint record. Limits, refusals, spacing and fitting have changed since:
+> see [the page compositor as it is now](bidi-compositor.md).
+
 Checkpoint: 2026-12-18. Extends the [retained bidirectional scope
 geometry](portable-bidi-geometry.md) to a **separate experimental page
 profile**. No default page/viewer, native AROS class, SDK or graphics

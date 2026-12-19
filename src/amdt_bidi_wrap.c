@@ -1,4 +1,5 @@
 #include "amdt_bidi_wrap.h"
+#include "amdt_grow.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -17,6 +18,8 @@ typedef struct {
     amdt_view text;
     const unsigned char *flags;
     unsigned char *policy; /* indexed by boundary position */
+    uint32_t guess; /* bytes of the last soft-broken line */
+    unsigned char *faces;  /* font found for each grapheme, kept between probes */
 } builder;
 enum { ALLOW=1u, TRIM=2u };
 
@@ -24,9 +27,7 @@ void amdt_bidi_wrap_options_init(amdt_bidi_wrap_options *o)
 {
     if(!o) return;
     memset(o,0,sizeof(*o)); o->width=640u*64u; o->line_gap=4u*64u;
-    o->max_lines=AMDT_BIDI_WRAP_LINE_LIMIT; o->max_probes=AMDT_BIDI_WRAP_PROBE_LIMIT;
-    o->max_probe_bytes=AMDT_BIDI_WRAP_BYTE_BUDGET;
-    o->max_items=AMDT_BIDI_WRAP_ITEM_LIMIT; o->max_glyphs=AMDT_BIDI_WRAP_GLYPH_LIMIT;
+    o->max_lines=o->max_probes=o->max_probe_bytes=o->max_items=o->max_glyphs=AMDT_UNLIMITED;
 }
 void amdt_bidi_wrap_free(amdt_bidi_wrapped *w)
 {
@@ -106,7 +107,7 @@ static amdt_status probe(builder *b,uint32_t paragraph,uint32_t start,uint32_t e
     if(stats->probes==b->opt.max_probes || end-start>b->opt.max_probe_bytes-stats->probe_bytes)
         return AMDT_LIMIT;
     stats->probes++; stats->probe_bytes+=end-start;
-    status=amdt_bidi_shape_line(b->a,paragraph,start,end-start,b->fonts,out);
+    status=amdt_bidi_shape_line_cached(b->a,paragraph,start,end-start,b->fonts,b->faces,out);
     if(status==AMDT_OK && cancelled(b)) {
         amdt_bidi_shaped_line_free(*out); *out=NULL; return AMDT_CANCELLED;
     }
@@ -129,13 +130,15 @@ static amdt_status append(builder *b,uint32_t paragraph,uint8_t base,uint32_t st
 {
     amdt_bidi_wrapped *w=b->w;
     amdt_bidi_wrapped_line line={0};
-    uint32_t items=amdt_bidi_shaped_count(shape),glyphs=0,i;
+    uint32_t items=amdt_bidi_shaped_count(shape),glyphs=0,missing=0,i;
     uint64_t y,height;
     amdt_status status;
     if(cancelled(b)) return AMDT_CANCELLED;
     if(w->count==b->opt.max_lines || items>b->opt.max_items-w->stats.items) return AMDT_LIMIT;
     for(i=0;i<items;i++) {
-        uint32_t count=amdt_bidi_shaped_get(shape,i)->run->count;
+        const amdt_bidi_shaped_item *item=amdt_bidi_shaped_get(shape,i);
+        uint32_t count=item->run->count;
+        if(item->substitute==AMDT_SHAPED_MISSING) missing+=count;
         if(count>b->opt.max_glyphs-w->stats.glyphs-glyphs) return AMDT_LIMIT;
         glyphs+=count;
     }
@@ -156,23 +159,24 @@ static amdt_status append(builder *b,uint32_t paragraph,uint8_t base,uint32_t st
     height=y+line.ascent+line.descent;
     if(height>UINT32_MAX || height==y) return AMDT_LIMIT;
     line.y=(uint32_t)y;
-    if(w->count==w->capacity) {
-        uint32_t cap=w->capacity?w->capacity*2u:16u;
-        amdt_bidi_wrapped_line *lines;
-        if(cap>b->opt.max_lines) cap=b->opt.max_lines;
-        lines=realloc(w->lines,(size_t)cap*sizeof(*lines));
-        if(!lines) return AMDT_OUT_OF_MEMORY;
-        w->lines=lines; w->capacity=cap;
-    }
+    status=amdt_grow(&w->lines,&w->capacity,w->count,b->opt.max_lines,sizeof(*w->lines));
+    if(status!=AMDT_OK) return status;
     w->lines[w->count++]=line;
     w->height=(uint32_t)height;
     if(line.width>w->width) w->width=line.width;
-    w->stats.items+=items; w->stats.glyphs+=glyphs;
+    w->stats.items+=items; w->stats.glyphs+=glyphs; w->stats.missing+=missing;
     return AMDT_OK;
 }
-/* Fit one physical span between mandatory separators. No width
- * monotonicity assumption: try consecutive candidates until first
- * measured overflow. Shape ownership transferred only at append. */
+static uint32_t next_break(const builder *b,uint32_t at,uint32_t end)
+{
+    do { ++at; } while(at<end && !(b->policy[at]&ALLOW));
+    return at;
+}
+/* Fit one physical span between mandatory separators. The line is the longest
+ * legal candidate that fits, or the first one when none does. Each probe
+ * shapes the candidate exactly; its measured width only chooses the next one,
+ * between the longest known fit (lo) and the shortest known overflow (hi).
+ * Shape ownership is transferred only at append. */
 static amdt_status fit(builder *b,uint32_t paragraph,uint8_t base,uint32_t start,uint32_t end,
                        uint32_t separator_end,uint32_t final_flags)
 {
@@ -181,35 +185,38 @@ static amdt_status fit(builder *b,uint32_t paragraph,uint8_t base,uint32_t start
         return append(b,paragraph,base,start,separator_end,end,final_flags,NULL);
     }
     while(start<end) {
-        uint32_t cursor=start,best_end=0,best_visible=0;
+        uint32_t lo=start,hi=0,best_visible=start,tries=0;
+        uint64_t target=(uint64_t)start+b->guess;
         amdt_bidi_shaped_line *best=NULL;
         amdt_status status;
         if(cancelled(b)) return AMDT_CANCELLED;
         if(b->w->count==b->opt.max_lines) return AMDT_LIMIT;
-        do {
-            uint32_t visible;
+        while(lo<end) {
+            uint32_t first=next_break(b,lo,end),at,visible,width;
             amdt_bidi_shaped_line *candidate=NULL;
-            do {
-                ++cursor;
-                if(!(cursor&1023u) && cancelled(b)) {
-                    amdt_bidi_shaped_line_free(best); return AMDT_CANCELLED;
-                }
-            } while(cursor<end && !(b->policy[cursor]&ALLOW));
-            visible=cursor;
-            if(cursor<end && cursor>start+1 && (b->policy[cursor]&TRIM)) --visible;
+            if(hi && first>=hi) break;
+            if(target>(hi?hi-1:end)) target=hi?hi-1:end;
+            at=target<first?first:(uint32_t)target;
+            while(at>first && at<end && !(b->policy[at]&ALLOW)) --at;
+            visible=at;
+            if(at<end && at>start+1 && (b->policy[at]&TRIM)) --visible;
             status=probe(b,paragraph,start,visible,&candidate);
             if(status!=AMDT_OK) { amdt_bidi_shaped_line_free(best); return status; }
-            if(amdt_bidi_shaped_width(candidate)>b->opt.width && best) {
-                amdt_bidi_shaped_line_free(candidate); break;
-            }
-            amdt_bidi_shaped_line_free(best);
-            best=candidate; best_end=cursor; best_visible=visible;
-            if(amdt_bidi_shaped_width(best)>b->opt.width) break; /* first indivisible unit */
-        } while(cursor<end);
-        status=append(b,paragraph,base,start,best_end==end?separator_end:best_end,best_visible,
-                      best_end==end?final_flags:AMDT_WRAP_SOFT,best);
+            width=amdt_bidi_shaped_width(candidate);
+            if(width<=b->opt.width || (!best && at==first)) {
+                amdt_bidi_shaped_line_free(best);
+                best=candidate; best_visible=visible; lo=at;
+                if(width>b->opt.width) break; /* first indivisible unit */
+            } else { amdt_bidi_shaped_line_free(candidate); hi=at; }
+            /* By proportion; by halves if that does not converge. */
+            if(++tries>6u && hi) target=lo+(hi-lo)/2u;
+            else target=width?start+(uint64_t)(at-start)*b->opt.width/width:end;
+        }
+        status=append(b,paragraph,base,start,lo==end?separator_end:lo,best_visible,
+                      lo==end?final_flags:AMDT_WRAP_SOFT,best);
         if(status!=AMDT_OK) { amdt_bidi_shaped_line_free(best); return status; }
-        start=best_end;
+        if(lo<end) b->guess=lo-start;
+        start=lo;
     }
     return AMDT_OK;
 }
@@ -255,10 +262,8 @@ amdt_status amdt_bidi_wrap_build(const amdt_bidi_shape_analysis *a,const amdt_bi
     if(b.opt.alignment<AMDT_ALIGN_DEFAULT || b.opt.alignment>AMDT_ALIGN_RIGHT ||
        !b.opt.width || !b.opt.max_lines || !b.opt.max_probes || !b.opt.max_probe_bytes ||
        !b.opt.max_items || !b.opt.max_glyphs) return AMDT_INVALID_ARGUMENT;
-    if(b.opt.max_lines>AMDT_BIDI_WRAP_LINE_LIMIT || b.opt.max_probes>AMDT_BIDI_WRAP_PROBE_LIMIT ||
-       b.opt.max_probe_bytes>AMDT_BIDI_WRAP_BYTE_BUDGET || b.opt.max_items>AMDT_BIDI_WRAP_ITEM_LIMIT ||
-       b.opt.max_glyphs>AMDT_BIDI_WRAP_GLYPH_LIMIT) return AMDT_LIMIT;
     b.a=a; b.fonts=fonts;
+    b.guess=b.opt.width/(7u*64u)+1u; /* pixels of an average letter */
     if(cancelled(&b)) return AMDT_CANCELLED;
     resolved=amdt_bidi_shape_resolved(a); d=amdt_bidi_shape_display(a);
     b.text=amdt_display_text(d); b.flags=amdt_bidi_shape_boundaries(a,&n);
@@ -266,14 +271,15 @@ amdt_status amdt_bidi_wrap_build(const amdt_bidi_shape_analysis *a,const amdt_bi
     b.w=calloc(1,sizeof(*b.w));
     if(!b.w) return AMDT_OUT_OF_MEMORY;
     b.w->fit_width=b.opt.width; b.w->display=d; b.w->alignment=b.opt.alignment;
-    status=policy_build(&b,d);
+    if(n) b.faces=calloc(n,1);
+    status=n && !b.faces?AMDT_OUT_OF_MEMORY:policy_build(&b,d);
     if(status!=AMDT_OK) goto fail;
     for(i=0;i<amdt_bidi_paragraph_count(resolved);i++) {
         status=wrap_paragraph(&b,i,amdt_bidi_get_paragraph(resolved,i));
         if(status!=AMDT_OK) goto fail;
     }
     if(cancelled(&b)) { status=AMDT_CANCELLED; goto fail; }
-    free(b.policy); *out=b.w; return AMDT_OK;
+    free(b.policy); free(b.faces); *out=b.w; return AMDT_OK;
 fail:
-    free(b.policy); amdt_bidi_wrap_free(b.w); return status;
+    free(b.policy); free(b.faces); amdt_bidi_wrap_free(b.w); return status;
 }

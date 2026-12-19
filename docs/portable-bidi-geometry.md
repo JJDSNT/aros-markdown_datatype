@@ -1,5 +1,8 @@
 # Portable bidirectional caret, selection and link geometry
 
+> Checkpoint record. Limits, refusals, spacing and fitting have changed since:
+> see [the page compositor as it is now](bidi-compositor.md).
+
 Checkpoint: 2026-12-18. Optional host proof over a **single logical display
 scope**, extending [bounded Unicode line fitting](portable-bidi-wrap.md)
 and [directed shaping](portable-bidi-shape.md). Neither the existing

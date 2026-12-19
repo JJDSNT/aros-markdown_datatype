@@ -169,7 +169,8 @@ static void contracts(void)
     const amdt_bidi_scalar *sc;
     const amdt_bidi_run *r;
     const char mixed[]="abc \xd7\x90\xd7\x91 12\r\n\xd8\xa7!";
-    char *big=malloc(AMDT_BIDI_MAX_BYTES+1);
+    enum { BYTES=1024*1024, PARAGRAPHS=20000 }; /* above the former ceilings */
+    char *big=malloc(BYTES);
     assert(big);
     assert(amdt_bidi_build(NULL,0,AMDT_BIDI_AUTO_LTR,&a)==AMDT_OK);
     assert(amdt_bidi_paragraph_count(a)==0 && !amdt_bidi_get_scalar(a,0));
@@ -180,18 +181,16 @@ static void contracts(void)
     assert(amdt_bidi_build("\xed\xa0\x80",3,AMDT_BIDI_LTR,&a)==AMDT_INVALID_UTF8 && !a);
     assert(amdt_bidi_build("\xf4\x90\x80\x80",4,AMDT_BIDI_LTR,&a)==AMDT_INVALID_UTF8 && !a);
     assert(amdt_bidi_build("\xf0\x9f",2,AMDT_BIDI_LTR,&a)==AMDT_INVALID_UTF8 && !a);
-    assert(amdt_bidi_build(big,AMDT_BIDI_MAX_BYTES+1,AMDT_BIDI_LTR,&a)==AMDT_LIMIT && !a);
-    memset(big,'\n',AMDT_BIDI_MAX_PARAGRAPHS+1);
-    assert(amdt_bidi_build(big,AMDT_BIDI_MAX_PARAGRAPHS+1,AMDT_BIDI_LTR,&a)==AMDT_LIMIT && !a);
-    memset(big,'a',AMDT_BIDI_MAX_BYTES);
-    assert(amdt_bidi_build(big,AMDT_BIDI_MAX_BYTES,AMDT_BIDI_LTR,&a)==AMDT_OK);
-    assert(amdt_bidi_scalar_count(a)==AMDT_BIDI_MAX_BYTES);
-    assert(amdt_bidi_build_line(a,0,0,AMDT_BIDI_MAX_BYTES,&l)==AMDT_OK);
+    assert(amdt_bidi_build(big,(size_t)AMDT_SPAN_LIMIT+1,AMDT_BIDI_LTR,&a)==AMDT_LIMIT && !a);
+    memset(big,'a',BYTES);
+    assert(amdt_bidi_build(big,BYTES,AMDT_BIDI_LTR,&a)==AMDT_OK);
+    assert(amdt_bidi_scalar_count(a)==BYTES);
+    assert(amdt_bidi_build_line(a,0,0,BYTES,&l)==AMDT_OK);
     assert(amdt_bidi_run_count(l)==1);
     amdt_bidi_line_free(l); amdt_bidi_free(a);
-    memset(big,'\n',AMDT_BIDI_MAX_PARAGRAPHS);
-    assert(amdt_bidi_build(big,AMDT_BIDI_MAX_PARAGRAPHS,AMDT_BIDI_LTR,&a)==AMDT_OK);
-    assert(amdt_bidi_paragraph_count(a)==AMDT_BIDI_MAX_PARAGRAPHS);
+    memset(big,'\n',PARAGRAPHS);
+    assert(amdt_bidi_build(big,PARAGRAPHS,AMDT_BIDI_LTR,&a)==AMDT_OK);
+    assert(amdt_bidi_paragraph_count(a)==PARAGRAPHS);
     amdt_bidi_free(a);
     free(big);
     assert(amdt_bidi_build("\xe2\x80\xaa\xe2\x80\xac",6,AMDT_BIDI_LTR,&a)==AMDT_OK);

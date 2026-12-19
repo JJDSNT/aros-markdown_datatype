@@ -7,11 +7,6 @@ extern "C" {
 
 /* Experimental bounded line fitting of ONE logical display scope. All
  * geometry uses 26.6 pixels. No native ABI or page/table layout. */
-#define AMDT_BIDI_WRAP_LINE_LIMIT 2048u
-#define AMDT_BIDI_WRAP_PROBE_LIMIT 8192u
-#define AMDT_BIDI_WRAP_BYTE_BUDGET (4u*1024u*1024u)
-#define AMDT_BIDI_WRAP_ITEM_LIMIT 16384u
-#define AMDT_BIDI_WRAP_GLYPH_LIMIT 262144u
 typedef enum {
     AMDT_WRAP_SOFT=1u, AMDT_WRAP_HARD=2u, AMDT_WRAP_PARAGRAPH_END=4u,
     AMDT_WRAP_OVERFLOW=8u, AMDT_WRAP_EMPTY=16u
@@ -33,15 +28,17 @@ typedef struct {
 } amdt_bidi_wrapped_line;
 typedef struct {
     uint32_t probes,probe_bytes,items,glyphs;
+    uint32_t missing; /* clusters shown by a substitute mark */
 } amdt_bidi_wrap_stats;
 typedef struct amdt_bidi_wrapped amdt_bidi_wrapped;
 
 void amdt_bidi_wrap_options_init(amdt_bidi_wrap_options *options);
-/* Greedy exact shaping of consecutive legal candidates until first
- * overflow; keep the last fitting candidate. No monotonic-width or
- * longest-fit claim beyond that stopping point. An indivisible first
+/* Each line is the longest legal candidate whose exact shape fits, found by
+ * a few measured probes; widths are taken to grow with the text. An
+ * indivisible first
  * candidate may overflow; never split graphemes/words/inline code.
- * Empty scope = zero lines. Limits (nonzero <= caps) and cancel fail
+ * Empty scope = zero lines. Optional budgets (nonzero, default
+ * AMDT_UNLIMITED) and cancel fail
  * atomically with *out=NULL. Output owns shape plans; fonts still
  * borrowed; display needed only to translate logical positions. */
 amdt_status amdt_bidi_wrap_build(const amdt_bidi_shape_analysis *analysis,

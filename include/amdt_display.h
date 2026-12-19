@@ -10,11 +10,6 @@ extern "C" {
  * direct inline group of a tight list item. One cell is its own scope. Code/HTML blocks, markers, images (except alt text), geometry
  * and generated decorations are not projected. No reordered visual text.
  * Offsets are semantic UTF-8, NOT raw Markdown source offsets. */
-#define AMDT_DISPLAY_BYTE_LIMIT (64u*1024u)
-#define AMDT_DISPLAY_RUN_LIMIT 16384u
-#define AMDT_DISPLAY_INPUT_LIMIT (8u*1024u*1024u)
-#define AMDT_DISPLAY_NODE_LIMIT 100000u
-
 enum {
     AMDT_DISPLAY_SPACE=1u,   /* collapsed whitespace; possibly many leaves */
     AMDT_DISPLAY_HARD=2u,    /* structural Markdown hard break -> LF */
@@ -30,6 +25,7 @@ typedef struct {
 } amdt_display_run;
 
 typedef struct {
+    /* nonzero; max_bytes <= AMDT_SPAN_LIMIT, which is its default */
     uint32_t max_bytes,max_runs,max_input_bytes,max_nodes;
     int (*cancel)(void *context); /* cooperative during projection construction */
     void *cancel_context;

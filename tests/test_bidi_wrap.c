@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #define CHECK(x) do { if(!(x)) { fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while(0)
+#define OK(x) CHECK((x)==AMDT_OK)
 #define RUN(f) do { f(); puts("PASS " #f); ++groups; } while(0)
 
 static amdt_hb_font *regular,*bold,*cjk;
@@ -222,7 +223,7 @@ static void budgets_and_cancel(void)
     amdt_bidi_wrap_options o;
     amdt_bidi_wrapped *w=(amdt_bidi_wrapped *)1;
     unsigned calls=0;
-    amdt_bidi_wrap_options_init(&o); o.max_probes=1;
+    amdt_bidi_wrap_options_init(&o); o.width=64*40; o.max_probes=1;
     CHECK(amdt_bidi_wrap_build(f.analysis,&fonts,&o,&w)==AMDT_LIMIT && !w);
     amdt_bidi_wrap_options_init(&o); o.max_probe_bytes=1;
     CHECK(amdt_bidi_wrap_build(f.analysis,&fonts,&o,&w)==AMDT_LIMIT && !w);
@@ -239,8 +240,61 @@ static void budgets_and_cancel(void)
     release(&f);
     f=build("ABC \xe2\x80\xae אב",AMDT_BIDI_LTR);
     amdt_bidi_wrap_options_init(&o);
-    CHECK(amdt_bidi_wrap_build(f.analysis,&fonts,&o,&w)==AMDT_RENDER_ERROR && !w);
+    CHECK(amdt_bidi_wrap_build(f.analysis,&fonts,&o,&w)==AMDT_OK && amdt_bidi_wrap_count(w)==1);
+    amdt_bidi_wrap_free(w);
     release(&f);
+}
+/* The former search, as the oracle: every legal candidate in turn until the
+ * first one that does not fit. Widths need not grow strictly (ligatures,
+ * joining, kerning, marks), so equality is checked, not assumed. */
+static void same_as_exhaustive_search(void)
+{
+    static const char *const texts[]={
+        "office ffi fl affiliate AV To WA V. y, f) fi-fl offline efficient waffle",
+        "سلام لا إله الكتاب المكتبة في لله محمد صلى الله عليه وسلم والعربية جميلة",
+        "כתיב שָׁלוֹם עולם 123 (abc) בדיקה של שורות",
+        "a\xcc\x81 e\xcc\x82\xcc\x83 i\xe2\x80\x8b\xe2\x80\x8bj \xe2\x80\x8b k\xc2\xad" "l m\xc2\xad" "n o-p-q r/s/t",
+        "漢字かな交じり文、テスト。「引用」と漢字 Latin 混在 abc漢字",
+        "**bold**text *it*al`code x`[link](#a)tail שלום[א](#b)ב mixed-run/of,styles",
+        "एक दो तीन क्षत्रिय हिन्दी में पाठ","x 🎉🎉 \xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x92\xbb y ไทย ภาษา"};
+    uint32_t t,width,lines=0,shapes=0,mine=0;
+    for(t=0;t<sizeof(texts)/sizeof(texts[0]);t++) {
+        fixture f=build(texts[t],AMDT_BIDI_AUTO_LTR);
+        uint32_t n=(uint32_t)amdt_display_text(f.display).length;
+        size_t flag_count; const unsigned char *flags=amdt_bidi_shape_boundaries(f.analysis,&flag_count);
+        for(width=1;width<640;width+=width<200?7:23) {
+            amdt_bidi_wrap_options o; amdt_bidi_wrapped *w=NULL; uint32_t i,start=0;
+            amdt_bidi_wrap_options_init(&o); o.width=width*64u;
+            OK(amdt_bidi_wrap_build(f.analysis,&fonts,&o,&w));
+            mine+=amdt_bidi_wrap_statistics(w).probes;
+            for(i=0;i<amdt_bidi_wrap_count(w);i++,lines++) {
+                const amdt_bidi_wrapped_line *l=amdt_bidi_wrap_get(w,i);
+                uint32_t at=start,best=0,found=0;
+                while(at<n) {
+                    uint32_t k,visible,wide; int literal=0; amdt_bidi_shaped_line *s=NULL;
+                    do { at++;
+                        for(literal=0,k=0;k<amdt_display_run_count(f.display);k++) {
+                            const amdt_display_run *r=amdt_display_get_run(f.display,k);
+                            if((r->flags&AMDT_DISPLAY_LITERAL) && at>r->offset && at<r->offset+r->length) literal=1;
+                        }
+                    } while(at<n && (literal || (flags[at-1]&(AMDT_U_GRAPHEME|AMDT_U_SOFT))!=(AMDT_U_GRAPHEME|AMDT_U_SOFT)));
+                    visible=at<n && at>start+1 && amdt_display_text(f.display).data[at-1]==' '?at-1:at;
+                    OK(amdt_bidi_shape_line(f.analysis,0,start,visible-start,&fonts,&s)); shapes++;
+                    wide=amdt_bidi_shaped_width(s); amdt_bidi_shaped_line_free(s);
+                    if(wide>o.width && found) break;
+                    best=at; found=1;
+                    if(wide>o.width) break;
+                }
+                if(l->offset!=start || l->length!=best-start)
+                    fprintf(stderr,"text %u width %u line %u: %u+%u, oracle %u+%u\n",t,width,i,l->offset,l->length,start,best-start);
+                CHECK(l->offset==start && l->length==best-start);
+                start=best;
+            }
+            CHECK(start==n); amdt_bidi_wrap_free(w);
+        }
+        release(&f);
+    }
+    printf("  %u lines equal to the exhaustive search: %u shapes instead of %u\n",lines,mine,shapes);
 }
 static void moderate_scope(void)
 {
@@ -297,7 +351,7 @@ int main(int argc,char **argv)
     bold=load_hb(path); cjk=load_hb(argv[2]);
     CHECK(host_fonts_load(argv[1],&cairo_fonts)==AMDT_OK);
     RUN(exact_fit_and_trimming); RUN(mixed_reflow_and_logical_copy); RUN(cjk_grapheme_code);
-    RUN(mandatory_and_empty); RUN(budgets_and_cancel); RUN(moderate_scope); RUN(real_pixels);
+    RUN(mandatory_and_empty); RUN(budgets_and_cancel); RUN(same_as_exhaustive_search); RUN(moderate_scope); RUN(real_pixels);
     host_fonts_free(&cairo_fonts);
     amdt_hb_font_free(cjk); amdt_hb_font_free(bold); amdt_hb_font_free(regular);
     printf("%u bidi line-fitting/raster groups passed\n",groups);

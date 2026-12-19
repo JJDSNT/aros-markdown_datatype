@@ -7,8 +7,6 @@ extern "C" {
 
 /* Experimental same-scope advance geometry. Content-relative 26.6 px.
  * Not a glyph-ink hit test, document/viewer or public AROS ABI. */
-#define AMDT_BIDI_GEOMETRY_CLUSTER_LIMIT AMDT_DISPLAY_BYTE_LIMIT
-#define AMDT_BIDI_GEOMETRY_STOP_LIMIT (2u*AMDT_DISPLAY_BYTE_LIMIT+2u*AMDT_BIDI_WRAP_LINE_LIMIT)
 enum { AMDT_VISUAL_BEFORE=1u, AMDT_VISUAL_AFTER=2u };
 typedef struct {
     uint32_t line,x,offset;

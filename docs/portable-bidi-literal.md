@@ -1,5 +1,8 @@
 # Literal blocks in the portable bidirectional page
 
+> Checkpoint record. Limits, refusals, spacing and fitting have changed since:
+> see [the page compositor as it is now](bidi-compositor.md).
+
 Checkpoint: 2026-12-18. Extends the [experimental document
 compositor](portable-bidi-page.md), which originally rejected code and
 HTML blocks. It now composes both using the existing restricted LTR

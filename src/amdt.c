@@ -30,10 +30,10 @@ void amdt_options_init(amdt_options *o)
 {
     if (!o) return;
     memset(o, 0, sizeof(*o));
-    o->max_source_bytes = 4u * 1024u * 1024u;
-    o->max_nodes = 100000u;
+    o->max_source_bytes = AMDT_UNLIMITED;
+    o->max_nodes = AMDT_UNLIMITED;
     o->max_depth = 128u;
-    o->max_text_bytes = 8u * 1024u * 1024u;
+    o->max_text_bytes = AMDT_UNLIMITED;
 }
 
 void amdt_free(amdt_document *doc)

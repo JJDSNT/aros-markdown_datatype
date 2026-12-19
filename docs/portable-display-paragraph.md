@@ -1,5 +1,8 @@
 # Logical paragraph display projection and cross-style Unicode boundaries
 
+> Checkpoint record. Limits, refusals, spacing and fitting have changed since:
+> see [the page compositor as it is now](bidi-compositor.md).
+
 Date: 2026-12-18. Advances R2/R3/R5 after
 [restricted mixed-script LTR shaping](portable-mixed-script.md).
 Portable foundation only; the current Cairo renderer is unchanged.

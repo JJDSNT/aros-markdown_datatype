@@ -179,6 +179,26 @@ Cairo stores colours already multiplied by their alpha;
 - **How we deal with it:** the renderer gives an opaque picture and
   `WritePixelArray()` copies it. Transparency is resolved inside Cairo.
 
+# Workarounds and when they go
+
+By the [engineering guidelines](engineering-guidelines.md) each item is to be
+fixed at its origin, apart from this repository. Details are in the sections of
+this document.
+
+| Deficiency | Origin to fix | Workaround meanwhile | Goes when |
+|---|---|---|---|
+| Cairo without mutexes | contrib Cairo recipe, C1a | one semaphore around the renderer | C1a, C1b and C1c pass |
+| Pixman without per-task data | contrib Pixman recipe, C1b | the same semaphore | the same |
+| FreeType NULL dereference, alignment | AROS `ftsystem.c` | none in place | no workaround wanted; blocks production qualification |
+| FreeType pool not safe for several processes | AROS, pull request 2811 | none for other programs | that fix is in the image used |
+| HarfBuzz hides a lack of memory | HarfBuzz tables loaded lazily | drop the result when an allocation was refused | a build of HarfBuzz reports the failure |
+| Stack use of layout and drawing | not identified yet: measure by library first | own stack for the renderer | the cause is fixed, or shown to be legitimate use |
+| `PrintDTObjectA()` crash | AROS datatypes.library | see its section | the fix is in the image used |
+| Standard output lost | unknown | order of the test steps | the cause is known |
+
+The semaphore protects only this class. Other programs using the same
+libraries need the fix itself, which is why it is not the solution.
+
 # Graphics libraries (Pixman, Cairo, HarfBuzz)
 
 These come from the AROS `contrib` recipes or from the libraries themselves.

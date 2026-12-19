@@ -14,7 +14,7 @@ extern "C" {
 enum {
     AMDT_U_GRAPHEME=1u, AMDT_U_SOFT=2u, AMDT_U_HARD=4u, AMDT_U_END=8u
 };
-#define AMDT_UNICODE_SPAN_LIMIT (64u*1024u)
+#define AMDT_UNICODE_SPAN_LIMIT AMDT_SPAN_LIMIT
 /* Caller supplies a non-overlapping output of at least length bytes.
  * Empty input is valid, no output; invalid UTF-8, excessive length,
  * inadequate capacity or allocation failure are reported. Soft break

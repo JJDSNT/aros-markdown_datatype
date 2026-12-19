@@ -58,10 +58,10 @@ void amdt_layout_options_init(amdt_layout_options *o)
     o->block_gap = 5;
     o->min_ascent = 10;
     o->min_descent = 3;
-    o->max_lines = 200000;
-    o->max_fragments = 500000;
+    o->max_lines = AMDT_UNLIMITED;
+    o->max_fragments = AMDT_UNLIMITED;
     o->max_extent = 0x3fffffffu;
-    o->table_padding = 4; o->max_table_columns = 64; o->max_table_cells = 20000;
+    o->table_padding = 4; o->max_table_columns = AMDT_UNLIMITED; o->max_table_cells = AMDT_UNLIMITED;
     o->tab_columns = AMDT_DEFAULT_TAB_COLUMNS;
 }
 

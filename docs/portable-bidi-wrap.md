@@ -1,5 +1,8 @@
 # Bounded Unicode line fitting and wrapped-scope raster
 
+> Checkpoint record. Limits, refusals, spacing and fitting have changed since:
+> see [the page compositor as it is now](bidi-compositor.md).
+
 Date: 2026-12-18. Optional host checkpoint for **one display scope**;
 not the native DataType, full Markdown page or interactive viewer.
 

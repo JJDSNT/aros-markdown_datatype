@@ -72,14 +72,15 @@ static void validation_and_bounds(void)
     CHECK(amdt_unicode_boundaries("\xf4\x90\x80\x80",4,m,sizeof(m))==AMDT_INVALID_UTF8);
     CHECK(amdt_unicode_boundaries("\xe6\xbc",2,m,sizeof(m))==AMDT_INVALID_UTF8);
     CHECK(amdt_unicode_boundaries(nul,sizeof(nul),m,sizeof(m))==AMDT_OK && (m[2]&AMDT_U_END));
-    /* Real cap-sized deterministic input. */
+    /* Well above the former 64 KB ceiling. */
     {
-        char *text=malloc(AMDT_UNICODE_SPAN_LIMIT);
-        unsigned char *flags=malloc(AMDT_UNICODE_SPAN_LIMIT);
+        const size_t size=1024u*1024u;
+        char *text=malloc(size);
+        unsigned char *flags=malloc(size);
         CHECK(text && flags);
-        memset(text,'a',AMDT_UNICODE_SPAN_LIMIT);
-        CHECK(amdt_unicode_boundaries(text,AMDT_UNICODE_SPAN_LIMIT,flags,AMDT_UNICODE_SPAN_LIMIT)==AMDT_OK);
-        CHECK(flags[AMDT_UNICODE_SPAN_LIMIT-1]&AMDT_U_END);
+        memset(text,'a',size);
+        CHECK(amdt_unicode_boundaries(text,size,flags,size)==AMDT_OK);
+        CHECK(flags[size-1]&AMDT_U_END);
         free(text); free(flags);
     }
 }

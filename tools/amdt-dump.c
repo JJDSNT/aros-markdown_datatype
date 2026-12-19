@@ -24,6 +24,26 @@ static void index_json(uint32_t i)
     else printf("%" PRIu32, i);
 }
 
+/* The buffer follows the input: the parser's limit may be no limit at all. */
+static unsigned char *read_all(FILE *f, size_t *length)
+{
+    unsigned char *data = NULL, *grown;
+    size_t used = 0, size = 0;
+    for (;;) {
+        if (used == size) {
+            size = size ? size * 2 : 65536;
+            grown = size > used ? realloc(data, size) : NULL;
+            if (!grown) break;
+            data = grown;
+        }
+        used += fread(data + used, 1, size - used, f);
+        if (ferror(f)) break;
+        if (feof(f)) { *length = used; return data; }
+    }
+    free(data);
+    return NULL;
+}
+
 int main(int argc, char **argv)
 {
     FILE *f;
@@ -42,13 +62,10 @@ int main(int argc, char **argv)
     }
     f = strcmp(argv[arg], "-") == 0 ? stdin : fopen(argv[arg], "rb");
     if (!f) { perror(argv[arg]); return 2; }
-    data = malloc(o.max_source_bytes + 1);
-    if (!data) { if (f != stdin) fclose(f); return 2; }
-    length = fread(data, 1, o.max_source_bytes + 1, f);
-    if (ferror(f) || length > o.max_source_bytes) {
-        fputs("Read failed or input exceeds configured limit\n", stderr);
+    data = read_all(f, &length);
+    if (!data) {
+        fputs("Read failed\n", stderr);
         if (f != stdin) fclose(f);
-        free(data);
         return 2;
     }
     if (f != stdin) fclose(f);

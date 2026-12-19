@@ -9,8 +9,6 @@ extern "C" {
 
 /* Optional line shaping proof, not yet a document reflow engine.
  * The immutable display projection must outlive the analysis. */
-#define AMDT_BIDI_SHAPE_ITEM_LIMIT 1024u
-#define AMDT_BIDI_SHAPE_GLYPH_LIMIT 262144u
 #define AMDT_BIDI_SHAPE_FACE_LIMIT 5u
 typedef struct amdt_bidi_shape_analysis amdt_bidi_shape_analysis;
 typedef struct amdt_bidi_shaped_line amdt_bidi_shaped_line;
@@ -23,10 +21,12 @@ typedef struct {
     const amdt_hb_font *(*select)(void *context,amdt_style style,uint32_t candidate,
                                  const void **face_cookie);
 } amdt_bidi_shape_fonts;
+/* What an item draws instead of its text. */
+typedef enum { AMDT_SHAPED_TEXT, AMDT_SHAPED_MISSING, AMDT_SHAPED_BLANK } amdt_shaped_substitute;
 typedef struct {
     uint32_t offset,length,x; /* display UTF-8 bytes; x in 26.6 pixels */
     uint32_t script_tag,link,image;
-    uint8_t level;
+    uint8_t level,substitute; /* amdt_shaped_substitute */
     amdt_style style;
     const void *face_cookie;
     const amdt_hb_run *run; /* owned by line, item-relative logical clusters */
@@ -41,16 +41,23 @@ const amdt_display *amdt_bidi_shape_display(const amdt_bidi_shape_analysis *anal
 const unsigned char *amdt_bidi_shape_boundaries(const amdt_bidi_shape_analysis *analysis,size_t *length);
 /* Caller supplies a nonempty physical line range within one resolved
  * paragraph, excluding the paragraph/mandatory line separator. Both
- * endpoints and all bidi-run boundaries must be EGC boundaries.
- * Restricted scripts; format controls anywhere in the paragraph, tabs or
- * line breaks in the requested range, unsupported scripts or missing
- * glyphs fail closed. First scalar wins
+ * endpoints must be EGC boundaries; a directional run may still cut one.
+ * Any script is accepted. Each item uses the first face that has all of it,
+ * or else the first face that has each grapheme; a grapheme no face has, and
+ * a control character, shows one visible mark (AMDT_SHAPED_MISSING), a tab
+ * AMDT_DEFAULT_TAB_COLUMNS blank columns. Line separators inside the range and
+ * a portfolio without even a question mark are RENDER_ERROR. First scalar wins
  * font/style inside a cross-style EGC; link/image ownership is retained
  * only if uniform across that EGC. Never reverse text for shaping.
  * Line owns its glyphs, independent of analysis/display lifetime. */
 amdt_status amdt_bidi_shape_line(const amdt_bidi_shape_analysis *analysis,uint32_t paragraph,
                                  uint32_t offset,uint32_t length,const amdt_bidi_shape_fonts *fonts,
                                  amdt_bidi_shaped_line **out);
+/* The same with a memory of the face found for each grapheme: one zeroed byte
+ * per display byte, valid for one analysis and one portfolio. */
+amdt_status amdt_bidi_shape_line_cached(const amdt_bidi_shape_analysis *analysis,uint32_t paragraph,
+                                        uint32_t offset,uint32_t length,const amdt_bidi_shape_fonts *fonts,
+                                        unsigned char *faces,amdt_bidi_shaped_line **out);
 void amdt_bidi_shaped_line_free(amdt_bidi_shaped_line *line);
 uint32_t amdt_bidi_shaped_count(const amdt_bidi_shaped_line *line);
 const amdt_bidi_shaped_item *amdt_bidi_shaped_get(const amdt_bidi_shaped_line *line,uint32_t index);

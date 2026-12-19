@@ -399,3 +399,8 @@ $(BUILD)/test-bidi-viewer: tests/test_bidi_viewer.c tools/host_fonts.h $(BUILD)/
 
 test-bidi-viewer: $(BUILD)/test-bidi-viewer
 	$(BUILD)/test-bidi-viewer "$(CAIRO_FONT_DIR)" "$(BUILD)/markdown-bidi-viewer.png"
+
+# Every object follows every header of the project: a stale object is worse
+# than compiling a file too many.
+$(patsubst src/%.c,$(BUILD)/%.o,$(wildcard src/*.c)) $(BUILD)/amdt_display_unicode.o \
+$(BUILD)/amdt_cairo_unicode.o $(BUILD)/amdt_cairo_bidi.o $(BUILD)/amdt_viewer_bidi.o: $(wildcard include/*.h src/*.h)
