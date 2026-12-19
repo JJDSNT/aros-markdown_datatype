@@ -52,9 +52,9 @@ library; changes in a library itself follow that project.
 
 | Id | What | State and evidence | Solution | Effort, risk | Priority |
 |---|---|---|---|---|---|
-| D1 | `PrintDTObjectA()` crashes the caller: `printdtobjecta.c:208` passes the library base as first argument of `setattrs()`. Affects 45.4 and `master` | shown: every call crashes. Line 99 of the same file is right | drop the argument | S, very low | P1, first: it is a crash, but no known program calls it |
-| D2 | `NewDTObjectA()` returns no reason when the class refuses: `SetIoErr(error)` with 0 (`newdtobjecta.c:358`) | shown | keep the code the class left | S, low: check callers that test for 0 | P1 |
-| D3 | `ObtainDataTypeA()` uses the head of an empty list (`obtaindatatypea.c:196`) | read. Known: asked for in the review of PR [2770](https://github.com/aros-development-team/AROS/pull/2770) | test for NULL | S, very low | P1; coordinate with the author of 2770 |
+| D1 | `PrintDTObjectA()` crashes the caller: `printdtobjecta.c:208` passes the library base as first argument of `setattrs()`. Affects 45.4 and `master` | shown: every call crashes. Corrected in a local branch, with two faults beside it (read): the object stayed marked as printing if no process could be made; `DTA_PrinterProc` was set after the process could have ended | drop the argument | S, very low | P1, first: it is a crash, but no known program calls it |
+| D2 | `NewDTObjectA()` returns no reason when the class refuses: `SetIoErr(error)` with 0 (`newdtobjecta.c:358`) | shown, also when `ObtainDataTypeA()` finds no type. Corrected in a local branch | keep the code the class left | S, low: check callers that test for 0 | P1 |
+| D3 | `ObtainDataTypeA()` uses the head of an empty list (`obtaindatatypea.c:196`) | **shown**: crash when `AddDataTypes` has not run. Corrected in a local branch. Asked for in the review of PR [2770](https://github.com/aros-development-team/AROS/pull/2770) | test for NULL | S, very low | P1; coordinate with the author of 2770 |
 | D4 | A 0-byte file has no type (`helpfuncs.c:259`) | shown. Perhaps intended | ask first; then match by name | S, medium: other types change | P2 |
 | D5 | `CopyText()`, `PrintText()` read the line list without `si_Lock` (`textclass.c`) | read | a shared lock for readers | M, medium: deadlock with slow printers | P2 |
 | D6 | Search announced but compiled out (`textclass.c:3097`, no `DTM_TRIGGER`) | read. Affects every text type | enable and test, or stop announcing it | M, low | P2; not announcing it is S |
@@ -69,8 +69,9 @@ library; changes in a library itself follow that project.
 
 | Id | What | State and evidence | Solution | Effort, risk | Priority |
 |---|---|---|---|---|---|
-| F1 | `ft_alloc()` writes through the result of `AllocPooled()` unchecked (`freetype-2.15.0-aros.diff:90`): a write to address 0 when memory is short. Check `ft_realloc()` too | read, still in `master`. Not covered by our failure tests, as the pool is AROS's | return NULL, which FreeType handles | S, very low | **P0**: blocks production of every user of outline fonts |
-| F2 | The same function returns memory aligned to 4 bytes on 64-bit systems | read. Harmless on x86-64 so far; undefined on others | header of the size of the greatest alignment | S, low | P1, with F1 |
+| F1 | `ft_alloc()` writes through the result of `AllocPooled()` unchecked (`freetype-2.15.0-aros.diff:90`): a write to address 0 when memory is short. Check `ft_realloc()` too | **shown**: the second allocation refused crashes the program. Corrected in a local branch; `ft_realloc()` was right but for what it calls | return NULL, which FreeType handles | S, very low | **P0**: blocks production of every user of outline fonts |
+| F2 | The same function returns memory aligned to 4 bytes on 64-bit systems | **shown**: every block is 4 bytes off. Corrected with F1 | header of the size of the greatest alignment | S, low | P1, with F1 |
+| F5 | `ft_alloc()` cuts the size to 32 bits: on 64-bit systems a request of 4 GB or more gets a block of a few bytes | **shown**, found by the test of F1. Corrected with F1 | keep the size in `IPTR` | S, very low | P1, with F1 |
 | F3 | The pool is not protected between tasks | read; fixed by PR [2811](https://github.com/aros-development-team/AROS/pull/2811), open, review required, `mergeable` | support that PR; **do not duplicate** | none | P0, not ours |
 | F4 | The library keeps the `posixc` base of the program that loads it: lost output and memory corruption in later commands | shown in issue [2100](https://github.com/aros-development-team/AROS/issues/2100), and seen by us | see R1; a library with one base cannot take `norootrellibs` | L | P0 for AROS; not ours to decide |
 
@@ -154,15 +155,24 @@ check, on a branch of contrib, before proposing it:
 
 | Item | How to reproduce | Test to bring | Issues and pull requests |
 |---|---|---|---|
-| F1 | not yet: a program that loads a font while the pool cannot grow. Writing it is the first task of step 1 | the same program: every allocation refused in turn | none of ours; 2811 touches the same file, open |
-| F2 | print the addresses `ft_alloc()` returns on x86-64 | address modulo 16 | none |
-| D1 | `PrintDTObjectA()` from any program: crash | print an object to a test device (`tests/aros/dtview.c print`) | none |
-| D2 | open a `.md` that the class refuses; `IoErr()` is 0 | open a damaged file, expect a code | none |
-| D3 | not reproduced | `ObtainDataTypeA()` with a type whose list is empty | [2770](https://github.com/aros-development-team/AROS/pull/2770), open |
+| F1, F2, F5 | `allocfail FONT` on the library of the image: crash, 256 of 256 blocks unaligned, a block for an impossible size | `developer/debug/test/freetype/allocfail.c`: each of 79 allocations refused in turn, 46 errors, no crash, no pool lost; the same test finds the pool `FT_New_Memory()` used to lose | [2811](https://github.com/aros-development-team/AROS/pull/2811) applies on top without a conflict |
+| D1 | `dtapi PRINT`: crash | `developer/debug/test/datatypeslib/dtapi.c`: prints twice to a device that keeps the output | none |
+| D2 | `dtapi REFUSE`, `dtapi TYPE`: `IoErr()` is 0 | the same: a class that refuses with a known code | none |
+| D3 | `dtapi LIST` on a system started without `AddDataTypes`: crash | the same: 0 types | [2770](https://github.com/aros-development-team/AROS/pull/2770), open |
 | C1, C2 | load, use and expunge a module six times, `AvailMem()` each time (`dtview flush`) | the same | none |
 | R2 | to write, for the expunge case; issue 1699 has the residency case | the same | [1699](https://github.com/aros-development-team/AROS/issues/1699), [2100](https://github.com/aros-development-team/AROS/issues/2100), open |
 
-No code for any of them exists yet outside this repository.
+Local branches of AROS, from `ac8f8469ba`, not sent anywhere. Built and tested
+on hosted x86-64 only:
+
+| Branch | Contents | Checked |
+|---|---|---|
+| `freetype2-alloc-failure` (`8d3f89e322`) | F1, F2, F5 in one commit with the test; freetype2 7.2 | old library fails, new one passes in three runs; text in an outline font has the same pixels; the changed file and the test compile for i386 |
+| `datatypes-errors` (`8442d5443a`) | D1, D2, D3, a commit each, and the test; datatypes 45.5 | the same: old fails, new passes; MultiView draws the same; the test compiles for i386 |
+
+Not done yet for either: a full build for i386 and m68k, and a run there. The
+rich view has FreeType linked in from the SDK, so this project gains F1 only
+when the SDK has it; our own test with refused memory has to include that pool then.
 
 ### Who else gains
 

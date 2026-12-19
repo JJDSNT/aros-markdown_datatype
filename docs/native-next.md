@@ -44,7 +44,7 @@ track B is qualified: see
 | Big-endian: pixels, clipboard, file sizes | not run; comes with m68k |
 | i386: run | our code compiles for the three profiles; never run |
 | Several processors | not run; blocked by the life cycle of the copy process |
-| FreeType without memory (F1) | open; blocks production |
+| FreeType without memory (F1) | corrected in a local branch; blocks production until it is in the SDK used |
 | Choice between the profiles for each system | after the figures of m68k |
 
 ### Known weak points, not planned yet
@@ -67,7 +67,7 @@ track B is qualified: see
 
 | Item | Consequence |
 |---|---|
-| FreeType when memory runs out | blocks production |
+| FreeType when memory runs out | blocks production. Corrected and tested in a [local branch of AROS](upstream-contributions.md#evidence-and-state-of-the-first-items), not sent |
 | Life cycle of the copy process with several processors | blocks SMP qualification |
 | Opening external links | function: U3 of the [functional work](#functional-work) |
 | Run on native i386 | qualification |

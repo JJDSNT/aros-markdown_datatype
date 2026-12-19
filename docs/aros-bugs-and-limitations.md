@@ -46,7 +46,7 @@ sees a failure with `IoErr()` 0, without a reason.
   (`DTERROR_INVALID_DATA`, `ERROR_NO_FREE_STORE`, `ERROR_OBJECT_TOO_LARGE`)
   for when this is fixed. Tests check that no object is returned, not the code.
 
-### ObtainDataTypeA() and an empty type list (read)
+### ObtainDataTypeA() and an empty type list (seen)
 
 Listing types with `DTST_RAM` and a NULL handle uses `GetHead()` of the list
 without checking for NULL (`obtaindatatypea.c:196`), so an empty list leads to
@@ -73,14 +73,17 @@ AROS pull request
   so one object does not race with itself. Other objects and programs still
   can; only the fix in AROS solves that. The default font is a bitmap font.
 
-### FreeType crashes when memory runs out (read)
+### FreeType crashes when memory runs out (seen)
 
 `ft_alloc()` in the AROS `ftsystem.c`
 (`workbench/libs/freetype2/freetype-2.15.0-aros.diff:90`) writes the block
 size through the result of `AllocPooled()` without checking it for NULL. It
 also returns an address 4 bytes after that result, so FreeType's structures
-are only 4-byte aligned on 64-bit systems. Both are still in `master`, and
-pull request 2811 changes only the pool flags.
+are only 4-byte aligned on 64-bit systems, and it cuts the size to 32 bits.
+All three were shown with a test and are still in `master`; pull request 2811
+changes only the pool flags. A correction waits in a
+[local branch](upstream-contributions.md#evidence-and-state-of-the-first-items), with those of the three
+problems of datatypes.library above.
 
 - **How we deal with it:** not yet. Our allocation failure test does not cover
   memory taken by FreeType on AROS, because it comes from this pool. The
