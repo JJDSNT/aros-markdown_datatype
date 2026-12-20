@@ -29,7 +29,7 @@ def make(inputs):
     (inputs / "large.md").write_bytes(text * 250)
     (inputs / "view.mdfault").write_bytes(text)
     (inputs / "wide.md").write_bytes((FIXTURES / "native-wide.md").read_bytes())
-    (inputs / "short.md").write_bytes(b"# Topo\n\nfim aqui\n")
+    (inputs / "short.md").write_bytes("# Topo\n\nfim α漢 aqui\n\n```make\nall:\n\tcc x\n```\n".encode())
     (inputs / "norows.md").write_bytes(b"\n\n")
     (inputs / "world.md").write_bytes(WORLD.encode())
 
@@ -41,6 +41,19 @@ MOUSE = {
     "drag-up": "Markdown no AROS\\n\\nUm documento ",
     "double-click": "projeto",
     "after-resize": "Markdown ",
+    "unicode": "Topo\\n\\nfim ?? ",
+    "makefile": "all:\\n\\t",
+}
+# The same with a text.datatype that asks for the marked text (50.3), which
+# then comes from the document: as Unicode, with its tabs.
+MOUSE_UNICODE = {
+    "drag-runs": "documento nativo",
+    "drag-rows": "Markdown no AROS\\nUm documento ",
+    "drag-up": "Markdown no AROS\\nUm documento ",
+    "double-click": "projeto",
+    "after-resize": "Markdown ",
+    "unicode": "Topo\\nfim α漢 ",
+    "makefile": "all:\\n\\t",
 }
 MOUSE_SURVIVE = ("held", "held-resize", "held-release", "below-text", "no-rows")
 
@@ -128,7 +141,10 @@ def check(inputs, out, tool, ftxt):
         fields = line.split("\t", 2)
         if len(fields) == 3:
             mouse[fields[0]] = fields[1:]
-    for step, want in MOUSE.items():
+    asks = (inputs / "Classes" / "DataTypes" / "text.datatype").exists()
+    for step, want in (MOUSE_UNICODE if asks else MOUSE).items():
+        if asks:
+            want = "".join(c if ord(c) < 256 else "?" for c in want) + "\tUTF8:" + want.encode().decode("latin-1")
         got = mouse.get(step, ["missing", ""])
         report(got == ["ok", want], f"mouse {step}", repr(got[1]) if got[0] == "ok" else got[0])
     for step in MOUSE_SURVIVE:
@@ -244,7 +260,10 @@ def check_rich(run, tool, ftxt):
         if top == "+":
             report(got[0] == "ok" and int(where) > 0 and len(got[1]) > 100, f"mouse {step}: scrolls and selects", f"top {where}, {len(got[1])} characters")
         else:
-            report(got == ["ok", text] and where == top, f"mouse {step}", f"{got}, top {where}" + ("" if got == ["ok", text] and where == top else f"; want {text!r}, top {top}"))
+            # both chunks; the log is read as ISO-8859-1. Nothing copied: the clip that was put there
+            want = text if text == "none" else text + "\tUTF8:" + text.encode().decode("latin-1")
+            good = got == ["ok", want] and where == top
+            report(good, f"mouse {step}", f"{got}, top {where}" + ("" if good else f"; want {want!r}, top {top}"))
 
     selection = out / "rich.sel"
     want = plan["drag"][2].replace("\\n", "\n").encode()

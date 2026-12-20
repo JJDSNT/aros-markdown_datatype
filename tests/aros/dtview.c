@@ -253,13 +253,16 @@ static int view(const char *file, const char *name)
     return ok ? 0 : 10;
 }
 
+/* Twice `count` rounds. What AROS takes once and keeps shows in the first half
+ * only; what is lost in every round shows in both, so the second one counts. */
 static int stress(const char *file, int count)
 {
-    LONG before = 0, after;
+    LONG before = 0, middle = 0, after;
     int i;
-    for (i = 0; i < count + 2; ++i) {
+    for (i = 0; i < 2 * count + 2; ++i) {
         struct Window *w;
         Object *o;
+        if (i == 2 + count) middle = AvailMem(MEMF_ANY);
         if (i == 2) before = AvailMem(MEMF_ANY); /* after two warm-up rounds */
         if (!(w = window())) return 20;
         if (!(o = show(w, file))) { CloseWindow(w); return 20; }
@@ -269,7 +272,7 @@ static int stress(const char *file, int count)
         CloseWindow(w);
     }
     after = AvailMem(MEMF_ANY);
-    printf("%s rounds=%d lost=%ld\n", file, count, (long)(before - after));
+    printf("%s rounds=%d lost=%ld first=%ld\n", file, count, (long)(middle - after), (long)(before - middle));
     return 0;
 }
 
@@ -295,7 +298,7 @@ static int clip_put(const char *text, LONG length)
 }
 
 /* Text of the first CHRS chunk. */
-static LONG clip_get(char *text, LONG size)
+static LONG clip_get_chunk(LONG id, char *text, LONG size)
 {
     struct IFFHandle *iff = AllocIFF();
     LONG length = -1;
@@ -303,7 +306,7 @@ static LONG clip_get(char *text, LONG size)
     if ((iff->iff_Stream = (IPTR)OpenClipboard(0))) {
         InitIFFasClip(iff);
         if (!OpenIFF(iff, IFFF_READ)) {
-            if (!StopChunk(iff, MAKE_ID('F','T','X','T'), MAKE_ID('C','H','R','S')) && !ParseIFF(iff, IFFPARSE_SCAN))
+            if (!StopChunk(iff, MAKE_ID('F','T','X','T'), id) && !ParseIFF(iff, IFFPARSE_SCAN))
                 length = ReadChunkBytes(iff, text, size);
             CloseIFF(iff);
         }
@@ -312,6 +315,8 @@ static LONG clip_get(char *text, LONG size)
     FreeIFF(iff);
     return length;
 }
+
+static LONG clip_get(char *text, LONG size) { return clip_get_chunk(MAKE_ID('C','H','R','S'), text, size); }
 
 static int clip(const char *file)
 {
@@ -389,6 +394,9 @@ static void mouse_result(FILE *log, struct Window *w, Object *o, const char *nam
     n = clip_get(text, sizeof(text));
     fprintf(log, "%s\t%s\t", name, ok && quiet ? "ok" : "timeout");
     for (i = 0; i < n; ++i) fputs(text[i] == '\n' ? "\\n" : text[i] == '\t' ? "\\t" : (char[]){ text[i], 0 }, log);
+    n = clip_get_chunk(MAKE_ID('U','T','F','8'), text, sizeof(text));
+    if (n >= 0) fputs("\tUTF8:", log);
+    for (i = 0; i < n; ++i) fputs(text[i] == '\n' ? "\\n" : text[i] == '\t' ? "\\t" : (char[]){ text[i], 0 }, log);
     fputc('\n', log);
     fflush(log);
 }
@@ -443,6 +451,14 @@ static int mouse(const char *file, const char *small, const char *norows)
     Delay(60);
     if (!(o = show(w, small)) || !settle(w, o) || !place(w, o, "fim", &x1, &y1)) return 20;
     drag(log, w, o, "below-text", x1, y1 + 120, x1, y1);
+    Delay(60);
+    if (!place(w, o, "Topo", &x1, &y1) || !place(w, o, "aqui", &x2, &y2)) return 20;
+    drag(log, w, o, "unicode", x1, y1, x2, y2);
+    Delay(60);
+    if (!place(w, o, "all:", &x1, &y1) || !place(w, o, "cc", &x2, &y2)) return 20;
+    drag(log, w, o, "makefile", x1, y1, x2, y2);
+    Delay(60);
+    if (!place(w, o, "fim", &x1, &y1)) return 20;
     RemoveDTObject(w, o); DisposeDTObject(o);
     Delay(60);
     if (!(o = show(w, norows)) || !settle(w, o)) return 20;

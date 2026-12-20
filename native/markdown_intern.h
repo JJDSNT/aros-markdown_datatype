@@ -6,11 +6,32 @@
 #include "amdt_textrows.h"
 #include "view.h"
 
+/* For headers from before text.datatype 50.3. An older text.datatype does not
+ * send it, and then copies the text of its lines, in ISO-8859-1. */
+#ifndef TDTM_GETMARKED
+#define TDTM_GETMARKED (DTM_Dummy + 0x90)
+struct tdtGetMarked
+{
+    STACKED ULONG              MethodID;
+    STACKED struct GadgetInfo *tgm_GInfo;
+    STACKED struct Line       *tgm_FirstLine;
+    STACKED ULONG              tgm_FirstPos;
+    STACKED struct Line       *tgm_LastLine;
+    STACKED ULONG              tgm_LastPos;
+    STACKED STRPTR             tgm_Text;
+    STACKED ULONG              tgm_TextLen;
+    STACKED STRPTR             tgm_UTF8;
+    STACKED ULONG              tgm_UTF8Len;
+};
+#endif
+
 /* The nodes of one superclass line list, and the text they point to. */
 struct MarkdownLines
 {
     struct MarkdownLines *next;
     amdt_textrows         rows;
+    amdt_textrows_options options;      /* that the rows were made with */
+    UWORD                 advance[256];
     struct Line           line[];
 };
 

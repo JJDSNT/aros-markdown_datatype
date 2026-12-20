@@ -128,7 +128,11 @@ static amdt_status RebuildLines(Class *cl, Object *o, struct List *linelist,
         amdt_textrows_free(&rows);
         return AMDT_OUT_OF_MEMORY;
     }
-    lines->rows = rows;
+    lines->rows           = rows;
+    lines->options        = options;
+    lines->options.cancel = NULL;
+    memcpy(lines->advance, advance, sizeof(advance));
+    lines->options.advance = lines->advance;
 
     {
         /* The superclass keeps pointers to the marked lines. Without a
@@ -766,6 +770,42 @@ IPTR Markdown__DTM_WRITE(Class *cl, Object *o, struct dtWrite *msg)
         retval = WriteText(msg->dtw_FileHandle, text, length);
     free(text);
     return retval;
+}
+
+/* The superclass copies text marked in its lines: give it what the document
+ * has there, as Unicode too. This can be its copy process, while a process
+ * that holds si_Lock waits for it: no lock here. That same process keeps the
+ * lines from being replaced. */
+IPTR Markdown__TDTM_GETMARKED(Class *cl, Object *o, struct tdtGetMarked *msg)
+{
+    struct MarkdownData  *data  = INST_DATA(cl, o);
+    struct MarkdownLines *lines = data->lines;
+    amdt_selection        marked;
+    size_t                size = 0;
+    char                 *text, *latin;
+
+    if (!lines || msg->tgm_FirstLine < lines->line || msg->tgm_LastLine < msg->tgm_FirstLine ||
+        msg->tgm_LastLine >= lines->line + lines->rows.run_count)
+        return FALSE;
+    if (amdt_textrows_locate(data->doc, &lines->options, &lines->rows,
+                             msg->tgm_FirstLine - lines->line, msg->tgm_FirstPos,
+                             msg->tgm_LastLine - lines->line, msg->tgm_LastPos, &marked) != AMDT_OK ||
+        !marked.document || amdt_selection_copy(data->doc, &marked, NULL, 0, &size) != AMDT_OK ||
+        !size || size > MAX_TEXT)
+        return FALSE;
+    text  = AllocVec(size + 1, MEMF_ANY);
+    latin = AllocVec(2 * size, MEMF_ANY);
+    if (!text || !latin || amdt_selection_copy(data->doc, &marked, text, size + 1, &size) != AMDT_OK)
+    {
+        FreeVec(text);
+        FreeVec(latin);
+        return FALSE;
+    }
+    msg->tgm_Text    = latin;
+    msg->tgm_TextLen = amdt_text_latin1(text, size, latin);
+    msg->tgm_UTF8    = text;
+    msg->tgm_UTF8Len = size;
+    return TRUE;
 }
 
 IPTR Markdown__DTM_PRINT(Class *cl, Object *o, Msg msg)
