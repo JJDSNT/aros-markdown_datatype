@@ -193,6 +193,35 @@ Text is an IFF `FTXT` and opens as plain text.
   pixels are dropped (`src/amdt_textrows.c`). The planned renderer of our own
   removes these limits.
 
+### text.datatype copies and saves only ISO-8859-1 (seen)
+
+The superclass copies what it displays: `CopyTextNowIFF()` and
+`CopyTextNowDOS()` (`textclass.c`) write the bytes of `struct Line`, in one
+`CHRS` chunk. Two things are lost:
+
+- **Characters.** `struct Line` is drawn with `Text()`, one byte for each
+  character, so a subclass must convert before it makes the lines. Nothing in
+  the class or in the chunk tells which character set the bytes have.
+- **The text itself.** The lines are those of the display: a paragraph is
+  broken where the window broke it, with the marks and indents of the display.
+
+The selection is private to the superclass (`struct Text_Data`, no attribute
+or method reads it). It is copied by a process of the superclass when the
+button goes up, and then forgotten. So a subclass cannot copy those marked
+characters from a better source; it has to keep a selection of its own.
+
+Every class built on `text.datatype` is affected. It is a design of 8-bit
+systems, not a programming error, but today it loses data.
+
+- **How we deal with it:** copying and IFF saving of the whole document no
+  longer reach the superclass: the text is extracted from the document and
+  written with both `CHRS` and `UTF8`
+  ([format](native-class.md#clipboard-and-iff)). In the rich view the
+  selection is ours too. **Still affected:** the mouse selection when the
+  document is shown as text (`PROFILE=native`, or the rich profiles without a
+  view), until the class has a selection of its own there (U12). Printing too.
+- **At the origin:** [D13](upstream-contributions.md#d-datatypes-and-intuition-aros-core).
+
 ### The static C library has no malloc() (seen)
 
 `libstdc.static.a` has no allocation functions, and those of the shared
@@ -242,6 +271,7 @@ this document.
 | `PrintDTObjectA()` crash | AROS datatypes.library | see its section | the fix is in the image used |
 | `posixc.library` in a shared module | genmodule, or the C libraries | `native/libc.c`, link check | a module can use a C library safely |
 | Static tables kept after expunge | contrib recipes, libstdc++ | build options, `native/libc.c` | the recipes free them |
+| `text.datatype` copies only ISO-8859-1 | `text.datatype`, D13 | own extraction and own FTXT (`native/clip.c`) | not to be removed: it is also what gives the text without the line breaks of the window |
 | End of a process in a module, SMP | exec, or a protocol for modules | `Forbid()`, one processor only | AROS offers a safe way |
 | Standard output lost | freetype2.library and posixc.library, issue 2100 | order of the test steps | that issue is fixed in the image used |
 
