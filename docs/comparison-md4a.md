@@ -39,7 +39,7 @@ meet.
 | Links inside the document | yes, to headings in ASCII | yes, any script | no |
 | Footnotes | **yes, with links** | no | no |
 | Pictures | **yes**: BMP of 24 bits, up to 8 | not yet (U6) | no |
-| Keyboard | no | not yet (U2, U12) | no |
+| Keyboard | no | Tab to links and code, Return, back; Shift to select, Ctrl-A | no |
 | Printing | plain text | plain text | plain text |
 | Found by | contents, through a checker | name: `.md`, `.markdown` | the same |
 

@@ -24,6 +24,7 @@ struct amdt_viewer {
     int has_bidi_caret,has_bidi_anchor;
     uint32_t preferred_x;
     int has_preferred_x;
+    uint32_t focus; /* 0 = none */
 #endif
     uint32_t width,height,max_x,max_y;
     location history[AMDT_VIEWER_HISTORY_LIMIT];
@@ -258,6 +259,9 @@ amdt_status amdt_viewer_down(amdt_viewer *v,int32_t x,int32_t y)
     amdt_status status;
     if(!v) return AMDT_INVALID_ARGUMENT;
     amdt_viewer_cancel(v);
+#ifdef AMDT_WITH_BIDI_SHAPING
+    v->focus=0;
+#endif
     if(!inside(v,x,y)) return AMDT_OK;
     status=hit(v,x,y,&a);
     if(status!=AMDT_OK) return status;
@@ -459,7 +463,7 @@ amdt_status amdt_viewer_render(const amdt_viewer *v,int syntax_highlight,amdt_ca
 #ifdef AMDT_WITH_BIDI_SHAPING
     if(v->bidi) {
         amdt_bidi_page_render_options bidi={options.selection,
-            v->has_bidi_caret?&v->bidi_caret:NULL,syntax_highlight};
+            v->has_bidi_caret?&v->bidi_caret:NULL,syntax_highlight,v->focus};
         return amdt_cairo_bidi_page_render_ex(v->bidi,v->width,v->height,p->x,p->y,&bidi,out);
     }
 #endif
@@ -470,18 +474,52 @@ amdt_status amdt_viewer_render(const amdt_viewer *v,int syntax_highlight,amdt_ca
 /* Keyboard navigation uses current visual positions, never stale stop IDs
  * from a previous geometry. Reveal caret with a clamped scroll, preserving
  * the shared history contract (no new entry, manual Y clears anchor). */
-static void reveal(amdt_viewer *v)
+static void reveal_rect(amdt_viewer *v,amdt_bidi_page_caret_rect r)
 {
-    amdt_bidi_page_caret_rect r;
     const location *p=current_const(v);
     uint32_t x=p->x,y=p->y;
-    if(!v->has_bidi_caret || amdt_cairo_bidi_page_caret_rect(v->bidi,v->bidi_caret,&r)!=AMDT_OK) return;
     if(r.x<x) x=r.x;
     else if(r.x+r.width>x+v->width) x=r.width>v->width?r.x:r.x+r.width-v->width;
     if(r.y<y) y=r.y;
     else if(r.y+r.height>y+v->height)
         y=r.height>v->height?r.y:r.y+r.height-v->height;
     (void)amdt_viewer_scroll(v,x,y);
+}
+static void reveal(amdt_viewer *v)
+{
+    amdt_bidi_page_caret_rect r;
+    if(v->has_bidi_caret && amdt_cairo_bidi_page_caret_rect(v->bidi,v->bidi_caret,&r)==AMDT_OK) reveal_rect(v,r);
+}
+uint32_t amdt_viewer_bidi_focus(const amdt_viewer *v) { return v?v->focus:0; }
+amdt_status amdt_viewer_bidi_focus_step(amdt_viewer *v,int direction)
+{
+    amdt_bidi_page_caret_rect r[16],all;
+    const location *p;
+    uint32_t i,n=0,from=0,next;
+    amdt_status s;
+    if(!v || !v->bidi || (direction!=1 && direction!=-1)) return AMDT_INVALID_ARGUMENT;
+    p=current_const(v);
+    if(v->focus) {
+        s=amdt_cairo_bidi_page_target(v->bidi,v->focus,r,16,&n); if(s!=AMDT_OK) return s;
+        for(i=0;i<n && i<16;i++) if(r[i].y<p->y+v->height && r[i].y+r[i].height>p->y) from=v->focus;
+    }
+    s=amdt_cairo_bidi_page_next_target(v->bidi,from,direction,p->y,p->y+v->height,&next);
+    if(s==AMDT_INVALID_ARGUMENT) { v->focus=0; return AMDT_OK; } /* no target */
+    if(s==AMDT_OK) s=amdt_cairo_bidi_page_target(v->bidi,next,r,16,&n);
+    if(s!=AMDT_OK) return s;
+    all=r[0];
+    for(i=1;i<n && i<16;i++) {
+        uint32_t right=all.x+all.width,bottom=all.y+all.height;
+        if(r[i].x+r[i].width>right) right=r[i].x+r[i].width;
+        if(r[i].y+r[i].height>bottom) bottom=r[i].y+r[i].height;
+        all.x=min_u(all.x,r[i].x); all.y=min_u(all.y,r[i].y);
+        all.width=right-all.x; all.height=bottom-all.y;
+    }
+    /* with room for the outline */
+    i=min_u(all.x,4); all.x-=i; all.width+=i+4;
+    i=min_u(all.y,4); all.y-=i; all.height+=i+4;
+    amdt_viewer_cancel(v);
+    v->focus=next; reveal_rect(v,all); return AMDT_OK;
 }
 amdt_status amdt_viewer_bidi_caret_get(const amdt_viewer *v,amdt_bidi_page_position *out)
 {
@@ -507,6 +545,12 @@ static amdt_status keyboard_move(amdt_viewer *v,int direction,int extend,int ver
     amdt_status s;
     uint32_t goal=0,y;
     if(!v || !v->bidi || (direction!=1 && direction!=-1)) return AMDT_INVALID_ARGUMENT;
+    if(!v->has_bidi_caret && v->has_selection &&
+       amdt_cairo_bidi_page_find_semantic(v->bidi,v->selection.start,AMDT_DISPLAY_AFTER,&anchor)==AMDT_OK &&
+       amdt_cairo_bidi_page_find_semantic(v->bidi,v->selection.end,AMDT_DISPLAY_BEFORE,&next)==AMDT_OK) {
+        v->bidi_anchor=anchor; v->bidi_caret=next;
+        v->has_bidi_anchor=v->has_bidi_caret=1;
+    }
     if(!v->has_bidi_caret) {
         s=amdt_cairo_bidi_page_edge(v->bidi,direction<0,&next);
         if(s!=AMDT_OK) return s; /* no selectable text */

@@ -194,7 +194,7 @@ static void mixed_raster_and_syntax(void)
     amdt_document *d=parse("# AROS Markdown\n\nABC אבג — مرحبا\n\n~~~c\nint answer = 42;\n\tprintf(\"hello\");\n~~~\n\n> **Code example** — שלום\n>\n> ~~~js\n> const value = 7;\n> ~~~\n\n| Type | Value |\n| --- | ---: |\n| Text | [שלום](#destino) |\n\n<div>Inert HTML</div>\n\n## Destino\n\nEnd.\n");
     amdt_cairo_bidi_page *p=page(d,390);
     amdt_cairo_bitmap *on=NULL,*off=NULL,*repeat=NULL,*crop=NULL;
-    amdt_bidi_page_render_options opts={NULL,NULL,0};
+    amdt_bidi_page_render_options opts={NULL,NULL,0,0};
     uint32_t w=amdt_cairo_bidi_page_width(p),h=amdt_cairo_bidi_page_height(p),i,x,y,changed=0,codes=0;
     amdt_bidi_page_stats stats=amdt_cairo_bidi_page_statistics(p);
     CHECK(stats.literal_blocks==3 && stats.literal_bytes>0 && stats.literal_fragments>0);
@@ -337,7 +337,7 @@ static void visible_controls_and_missing(void)
     const amdt_bidi_page_box *box;
     uint32_t leaf,x,y,warning=0,changed=0;
     amdt_view text; amdt_cairo_bitmap *on=NULL,*off=NULL;
-    amdt_bidi_page_render_options opts={NULL,NULL,0}; amdt_bidi_page_stats stats;
+    amdt_bidi_page_render_options opts={NULL,NULL,0,0}; amdt_bidi_page_stats stats;
     for(i=0;i<sizeof(ctrl)/sizeof(ctrl[0]);i++) {
         CHECK(snprintf(md+used,sizeof(md)-used,"int x = 1; // A%sB\n",ctrl[i])>0); used=strlen(md);
     }

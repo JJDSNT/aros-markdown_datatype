@@ -78,6 +78,7 @@ typedef struct {
     const amdt_selection *selection;
     const amdt_bidi_page_position *caret;
     int syntax_highlight;
+    uint32_t focus; /* a link or code block to outline, 0 = none */
 } amdt_bidi_page_render_options;
 amdt_status amdt_cairo_bidi_page_render_ex(const amdt_cairo_bidi_page *,uint32_t width,uint32_t height,
                                            uint32_t scroll_x,uint32_t scroll_y,
@@ -121,6 +122,16 @@ typedef struct { uint32_t x,y,width,height; } amdt_bidi_page_caret_rect;
 /* Document pixel box enclosing the painted caret, independent of scroll. */
 amdt_status amdt_cairo_bidi_page_caret_rect(const amdt_cairo_bidi_page *,amdt_bidi_page_position,
                                            amdt_bidi_page_caret_rect *);
+/* Where a link is, one box for each piece in visual order, or the copy button
+ * of a code block; document pixels. Writes up to `capacity` boxes and returns
+ * how many there are: 0 if the node is no target or nothing of it is shown. */
+amdt_status amdt_cairo_bidi_page_target(const amdt_cairo_bidi_page *,uint32_t node,
+                                        amdt_bidi_page_caret_rect *,uint32_t capacity,uint32_t *count);
+/* The next target in document order (direction 1 or -1) after node `from`, going
+ * on at the other end. With from = 0 the first that reaches into top..bottom or
+ * beyond it in that direction. INVALID_ARGUMENT if the page has no target. */
+amdt_status amdt_cairo_bidi_page_next_target(const amdt_cairo_bidi_page *,uint32_t from,int direction,
+                                             uint32_t top,uint32_t bottom,uint32_t *node);
 /* Select all logical displayed content, not visual first/last stops;
  * decorations, code controls and Markdown markup are not selected. */
 amdt_status amdt_cairo_bidi_page_select_all(const amdt_cairo_bidi_page *,amdt_selection *);

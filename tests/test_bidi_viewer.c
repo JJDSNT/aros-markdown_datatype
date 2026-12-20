@@ -154,7 +154,7 @@ static void drag_reflow_and_render(void)
     CHECK(before.node==after.node && before.offset==after.offset && a.position.affinity==got.position.affinity);
     OK(amdt_viewer_copy_selection(v,copy,sizeof(copy),&m)); CHECK(n==m && !memcmp(copy,saved,n));
     {
-        amdt_bidi_page_render_options o={amdt_viewer_selection(v),&a,1};
+        amdt_bidi_page_render_options o={amdt_viewer_selection(v),&a,1,0};
         amdt_viewer_state s=state(v);
         OK(amdt_viewer_render(v,1,&im)); OK(amdt_cairo_bidi_page_render_ex(p,s.width,s.height,s.scroll_x,s.scroll_y,&o,&ref));
         for(y=0;y<s.height;y++) for(x=0;x<s.width;x++) {
@@ -450,11 +450,79 @@ static void unicode_literal_keyboard(void)
     puts("  visual keyboard selects Hebrew and one control-label unit, exact logical bytes retained after reflow");
     amdt_viewer_free(v); amdt_free(d);
 }
+static int box_visible(amdt_viewer *v,uint32_t id)
+{
+    amdt_bidi_page_caret_rect r[16]; uint32_t n; amdt_viewer_state s=state(v);
+    OK(amdt_cairo_bidi_page_target(amdt_viewer_bidi_page(v),id,r,16,&n)); CHECK(n && n<=16);
+    return r[0].y>=s.scroll_y && r[n-1].y+r[n-1].height<=s.scroll_y+s.height;
+}
+static void focus_and_activation(void)
+{
+    static const char md[]="[one](#end) and [two [שלום] words that wrap](https://x.org) text\n\n"
+        "- item [three](#end)\n\n| a | [four](#end) |\n|---|---|\n| [](#end) | [six **bold**](x.md) |\n\n"
+        "para\n\npara\n\npara\n\npara\n\n```c\nint x;\n```\n\npara\n\npara\n\n## End\n\n[![alt](p.png)](#one)\n\n```\n```\n";
+    amdt_document *d=parse(md),*plain=parse("no target\n");
+    amdt_viewer *v=viewer(d,180,90,NULL),*w=viewer(plain,180,90,NULL);
+    const amdt_cairo_bidi_page *p=amdt_viewer_bidi_page(v);
+    uint32_t order[32],n=0,i,k,count,first; amdt_bidi_page_caret_rect r[16];
+    amdt_viewer_event e; amdt_viewer_state s; amdt_cairo_bitmap *plain_view,*focused; size_t stride; int32_t x,y;
+    /* the targets that show something, in document order */
+    for(i=1;i<amdt_node_count(d);i++) {
+        OK(amdt_cairo_bidi_page_target(p,i,r,16,&count)); if(!count) continue;
+        order[n++]=i;
+        for(k=0;k<count;k++) { /* a box is where the pointer finds the same target */
+            amdt_action a=amdt_cairo_bidi_page_action_at(p,180,90,(int32_t)(r[k].x-0)+(int32_t)(r[k].width/2),5,0,r[k].y+r[k].height/2-5);
+            CHECK(a.node==i);
+        }
+    }
+    CHECK(n==7); /* one two three four six code image; not the empty link nor the empty code */
+    CHECK(!amdt_viewer_bidi_focus(v));
+    for(k=0;k<2*n;k++) { OK(amdt_viewer_bidi_focus_step(v,1)); CHECK(amdt_viewer_bidi_focus(v)==order[k%n] && box_visible(v,order[k%n])); }
+    for(k=2*n-1;k--;) { OK(amdt_viewer_bidi_focus_step(v,-1)); CHECK(amdt_viewer_bidi_focus(v)==order[k%n] && box_visible(v,order[k%n])); }
+    CHECK(!state(v).can_back);
+    /* a link inside the document, and back to the exact place with the focus */
+    OK(amdt_viewer_bidi_focus_step(v,1)); OK(amdt_viewer_bidi_focus_step(v,1)); CHECK(amdt_viewer_bidi_focus(v)==order[2]);
+    s=state(v); OK(amdt_viewer_activate(v,order[2],&e)); CHECK(e.navigation.kind==AMDT_NAV_ANCHOR && state(v).scroll_y>s.scroll_y);
+    CHECK(amdt_viewer_bidi_focus(v)==order[2]);
+    OK(amdt_viewer_render(v,1,&focused)); amdt_cairo_bitmap_free(focused); /* out of view */
+    CHECK(amdt_viewer_back(v) && state(v).scroll_y==s.scroll_y && amdt_viewer_bidi_focus(v)==order[2]);
+    /* with the focus out of view the next one is looked for from the view */
+    OK(amdt_viewer_scroll(v,0,UINT32_MAX)); OK(amdt_viewer_bidi_focus_step(v,1)); first=amdt_viewer_bidi_focus(v);
+    CHECK(first==order[n-1] || first==order[n-2]);
+    OK(amdt_viewer_scroll(v,0,0)); OK(amdt_viewer_bidi_focus_step(v,1)); CHECK(amdt_viewer_bidi_focus(v)==order[0]);
+    /* it is seen, survives another width, and the pointer takes it away */
+    OK(amdt_viewer_resize(v,150,90)); CHECK(amdt_viewer_bidi_focus(v)==order[0]);
+    OK(amdt_viewer_render(v,1,&focused)); hit_point(v,order[0],&x,&y); OK(amdt_viewer_down(v,x,y)); amdt_viewer_cancel(v);
+    CHECK(!amdt_viewer_bidi_focus(v)); OK(amdt_viewer_render(v,1,&plain_view));
+    { const unsigned char *a=amdt_cairo_bitmap_data(plain_view,&stride),*b=amdt_cairo_bitmap_data(focused,&stride); CHECK(memcmp(a,b,stride*90)); }
+    amdt_cairo_bitmap_free(plain_view); amdt_cairo_bitmap_free(focused);
+    OK(amdt_viewer_bidi_focus_step(w,1)); CHECK(!amdt_viewer_bidi_focus(w)); OK(amdt_viewer_bidi_focus_step(w,-1)); CHECK(!amdt_viewer_bidi_focus(w));
+    CHECK(amdt_viewer_bidi_focus_step(v,0)==AMDT_INVALID_ARGUMENT && amdt_viewer_bidi_focus_step(NULL,1)==AMDT_INVALID_ARGUMENT);
+    printf("  %u targets, both ways and around\n",n);
+    amdt_viewer_free(v); amdt_viewer_free(w); amdt_free(d); amdt_free(plain);
+}
+static void extend_other_selections(void)
+{
+    amdt_document *d=parse("alpha beta gamma\n\nlast\n"); amdt_viewer *v=viewer(d,300,90,NULL);
+    const amdt_cairo_bidi_page *p=amdt_viewer_bidi_page(v); const amdt_bidi_page_box *b=amdt_cairo_bidi_page_box(p,0);
+    char copy[64]; size_t n; uint32_t x=b->x,y=b->y+5; int found=0;
+    for(;x<b->x+b->width && !found;x+=3) {
+        OK(amdt_viewer_bidi_select_word(v,(int32_t)x,(int32_t)y));
+        if(amdt_viewer_selection(v)) { OK(amdt_viewer_copy_selection(v,copy,sizeof(copy),&n)); found=!strcmp(copy,"beta"); }
+    }
+    CHECK(found);
+    OK(amdt_viewer_bidi_step(v,1,1)); OK(amdt_viewer_bidi_step(v,1,1));
+    OK(amdt_viewer_copy_selection(v,copy,sizeof(copy),&n)); CHECK(!strcmp(copy,"beta g"));
+    OK(amdt_viewer_bidi_select_all(v)); OK(amdt_viewer_bidi_step(v,-1,1));
+    OK(amdt_viewer_copy_selection(v,copy,sizeof(copy),&n)); CHECK(!strcmp(copy,"alpha beta gamma\nlas"));
+    amdt_viewer_free(v); amdt_free(d);
+}
 int main(int argc,char **argv)
 {
     unsigned groups=0; CHECK(argc==3); png_path=argv[2]; OK(host_fonts_load(argv[1],&fonts));
     RUN(gestures_and_actions); RUN(word_selection); RUN(drag_reflow_and_render); RUN(history_and_atomic_resize);
     RUN(visual_keyboard_select_all); RUN(coexistence);
     RUN(vertical_geometry_oracle); RUN(vertical_preferred_x); RUN(drag_scroll_ticks); RUN(unicode_literal_keyboard);
+    RUN(focus_and_activation); RUN(extend_other_selections);
     host_fonts_free(&fonts); printf("%u bidi viewer groups passed\n",groups); return 0;
 }

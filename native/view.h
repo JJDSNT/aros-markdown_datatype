@@ -28,7 +28,12 @@ struct ViewRange
     LONG left, hvisible, htotal;
 };
 
-enum ViewInput { VIEW_DOWN, VIEW_WORD, VIEW_MOVE, VIEW_TICK, VIEW_UP, VIEW_CANCEL, VIEW_CLEAR };
+enum ViewInput { VIEW_DOWN, VIEW_WORD, VIEW_MOVE, VIEW_TICK, VIEW_UP, VIEW_CANCEL, VIEW_CLEAR,
+                 VIEW_NEXT, VIEW_PREVIOUS,  /* link or code block */
+                 VIEW_OPEN,                 /* it: follow the link, copy the code */
+                 VIEW_BACK,                 /* where the last link was followed, or a page up */
+                 VIEW_STEP, VIEW_LINE,      /* extend the selection, x = -1 or 1 */
+                 VIEW_ALL };
 
 /* What an input event asks of the caller. text is UTF-8, freed with free(). */
 struct ViewResult

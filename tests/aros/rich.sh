@@ -47,6 +47,7 @@ cp $obj/$profile/markdown/Markdown $obj/$profile/mdfault/Mdfault "$run/inputs/ne
 python3 tests/aros/viewing.py rich "$run/inputs"
 $host/host-view plan "$run/fonts" "$run/inputs/rich.md" 560 380 > "$run/plan"
 cut -f1 "$run/plan" > "$run/inputs/steps"
+tabs=$($host/host-view tabs "$run/fonts" "$run/inputs/rich.md" 560 380)
 {
 	echo 'FailAt 21'
 	echo 'Stack 262144'
@@ -78,6 +79,8 @@ cut -f1 "$run/plan" > "$run/inputs/steps"
 	echo 'Run >NIL: SYS:Utilities/MultiView SYS:rich.md'
 	echo 'C:dtview window rich.md'
 	echo 'C:dtview shot multiview'
+	echo "C:dtview keys rich.md $tabs"
+	echo 'Copy CLIPS: SYS:out/clips-keys ALL QUIET'
 	echo 'Echo done >SYS:out/done.log'
 	echo 'Shutdown'
 } > "$run/inputs/S/amdt-run"

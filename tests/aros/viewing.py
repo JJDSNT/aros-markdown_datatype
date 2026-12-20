@@ -303,6 +303,27 @@ def check_rich(run, tool, ftxt):
     report(left == ["expunge markdown.datatype before=1 after=0 good=100"] * 3,
            "loaded by one program, expunged by another", "; ".join(left) or "missing")
     report((run / "multiview.png").exists(), "MultiView shows the document")
+
+    log = read("keys.log")
+    k = {f[0][5:]: f[1:] for f in (line.split("\t") for line in log.splitlines()) if len(f) == 6}
+    see = {name: f[1] for name, f in k.items()}
+    report("\ncomplete" in log and all(f[0] == "ok" for f in k.values()), "MultiView: every key step finished",
+           " ".join(n for n, f in k.items() if f[0] != "ok"))
+    if "\ncomplete" in log:
+        report(see["tab"] != see["start"] != see["return"], "MultiView: Tab shows a link, Return follows it")
+        report(see["return"] != see["tab"] == see["back"], "MultiView: Backspace returns to the exact place")
+        report(see["previous"] != see["back"] == see["next"], "MultiView: Shift-Tab and Tab go back and forth")
+        report(see["extend"] != see["click"], "MultiView: Shift and a cursor key select", k["extend-copy"][4])
+        text = (out / "clips-keys" / "0").exists() and k["extend-copy"][4].encode("latin-1").decode("utf-8", "replace").replace("\\n", "\n")
+        report(text and len(text) == 5 and text in "".join(source.read_text(encoding="utf-8").split("**")), "MultiView: five steps copy five characters", repr(text))
+        report(see["plain-down"] != see["home"] == see["plain-home"], "MultiView: the window scrolls the view by key")
+        report(see["active-down"] != see["extend"] == see["active-home"], "MultiView: and while the object is active")
+        report(see["scroll"] != see["extend-copy"] == see["home2"], "MultiView: and after a copy")
+        report(see["down"] != see["click2"] and see["all"] != see["down"], "MultiView: Shift-Down and Select All are seen")
+        want = subprocess.run([ftxt, source], check=True, capture_output=True).stdout
+        unit = out / "clips-keys" / "0"
+        report(unit.exists() and unit.read_bytes() == want, "MultiView: Select All and Copy give the whole document", f"{len(want)} bytes")
+        report(len({see["all-copy"], see["more0"], see["more1"], see["more2"]}) == 4, "MultiView: Tab goes on after a selection")
     print(f"{sum(results)}/{len(results)} view checks passed")
     return 0 if all(results) else 1
 
