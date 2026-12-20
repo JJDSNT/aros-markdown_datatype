@@ -206,6 +206,8 @@ static void code_indent(void)
         {"> ```\n> \tb\n>\tc\n>\t\td\n> ```\n","\tb\n  c\n  \td\n"},
         {"    \tindented\n\t\ttwo\n","\tindented\n\ttwo\n"},
         {"\xef\xbb\xbf```\r\n\ta\r\n\r\n\tb\r\n```\r\n","\ta\n\n\tb\n"},
+        {"```\n\t\n a\n \t \n```\n","\t\n a\n \t \n"},
+        {"\t\n\ta\n\t\t\n\tb\n\t\t\n","a\n\t\nb\n"},
     };
     unsigned i;
     for(i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {

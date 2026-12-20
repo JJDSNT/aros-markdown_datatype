@@ -89,7 +89,8 @@ cancellation and no extra allocation. Original UTF-8 source, ordinary
 non-table inline code, fenced code and other backslashes remain intact.
 The C regression exercises nested emphasis, accented text, both parser
 profiles and unchanged source; GFM official #200 and extension #9/#11
-now match. MD4C upstream files remain unmodified.
+now match. MD4C is unmodified but for its own correction of tabs, which changes none
+of these results.
 
 ### Remaining GFM work, by priority
 
