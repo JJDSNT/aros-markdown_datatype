@@ -111,7 +111,7 @@ The last column points to the [work list](#functional-work).
 | Inline code; blocks with backticks, tildes, indented (R2) | Q | Q | Q | Q | pictures; seen | `native`: no frame; lines cut at 65535 pixels | |
 | Language name; colours for C, C++, Java, JavaScript, TypeScript, Python, JSON (R2) | Q | x | Q | Q | pictures; seen | other names are shown without colours, shell and ARexx among them | U13 |
 | HTML, inline and blocks (R4) | Q | Q | Q | Q | seen: shown as text, on purpose | never interpreted | |
-| Footnotes, admonitions | - | - | - | - | seen: `[^1]` stays as written | neither CommonMark nor the GFM specification has them | U14 |
+| Footnotes, admonitions | - | - | - | - | seen: `[^1]` stays as written | neither CommonMark nor the GFM specification has them; MD4C 0.6.0 reads footnotes (`MD_FLAG_FOOTNOTES`), not admonitions | U14 (footnotes) |
 
 ### Selection and clipboard
 
@@ -132,9 +132,9 @@ The last column points to the [work list](#functional-work).
 
 | Feature (gate) | Engine | native | cairo | bidi | Evidence and tests | Limits | Work |
 |---|---|---|---|---|---|---|---|
-| Inside the document, with the mouse (R4) | Q | - | Q | Q | `rich.sh`; seen | `native`: looks like a link, does nothing | U2 |
-| Back and forward, to the earlier position (R4) | Q | - | P | P | `rich.sh`: Backspace returns to the same picture, outline included; with nothing to return to, a page up | MultiView has no key for "forward"; the engine has none either | |
-| Next link, open link, with the keyboard (R4) | Q | - | Q | Q | `test_bidi_viewer`: every link and copy button in both directions and around, in tables and lists, a link that wraps, an empty link skipped; `rich.sh`: Tab to a link that scrolls, Return follows it, Shift-Tab and Tab, Tab after a selection | `native`: nothing, as it has no links | |
+| Inside the document, with the mouse (R4) | Q | - | Q | Q | `rich.sh`; seen | `native`: looks like a link, does nothing | U18 |
+| Back and forward, to the earlier position (R4) | Q | - | P | P | `rich.sh`: Backspace returns to the same picture, outline included; with nothing to return to, a page up | MultiView has no key for "forward"; the engine has none either. `native`: nothing | U18 |
+| Next link, open link, with the keyboard (R4) | Q | - | Q | Q | `test_bidi_viewer`: every link and copy button in both directions and around, in tables and lists, a link that wraps, an empty link skipped; `rich.sh`: Tab to a link that scrolls, Return follows it, Shift-Tab and Tab, Tab after a selection | `native`: nothing, as it has no links | U18 |
 | External addresses (R4) | P | - | - | - | seen: nothing happens. The engine tells `http`, `https`, `mailto` | `openurl.library` is optional and must be looked for at run time | U3 |
 | Another document, `other.md`, `other.md#part` (R4) | P | - | - | - | seen: nothing happens. The engine says "relative" | needs the place of the document and a way to change it | U5 |
 | Unknown schemes, bad targets (R4, R5) | Q | - | P | P | seen: `javascript:` and a missing heading do nothing | safe, but the user is not told why | U4 |
@@ -187,11 +187,13 @@ research 0001 asked of it for a reader of documents.
 | U1 | Whole document copied and saved as IFF with the `UTF8` chunk, in the three profiles; indentation of code kept | S | | **done 2026-12-19** |
 | U2, U12 | Keyboard: focus, links, back; selection and Select All in the rich view | M | | **done 2026-12-20** for `cairo` and `bidi`, [how](native-class.md#keyboard). Open: forward, which no client asks for; Select All from MultiView's menu (D12) |
 | U8 | Fonts already installed used as substitutes for one another. No font is delivered: that is the system's matter (owner, 2026-12-19) | S | approved | Greek, Cyrillic and Hebrew readable in `bidi` with the fonts of the AROS image |
+| U18 | Links and navigation in `native`: a link inside the document followed with the mouse, Tab, Shift-Tab, Return and Backspace, with the engine `native` already has and the drawing of `text.datatype` | M | | In MultiView with `PROFILE=native`, the same steps as U2 pass: Tab shows a link, also when it must scroll; Return follows it; Backspace returns to the exact place; a click on a link follows it |
 | U3 | External links through `openurl.library` | M | | Only after a click or Return; `http`, `https`, `mailto`; no shell; address checked; without the library the user is told and nothing else changes |
 | U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | Each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
 | U5 | Relative links to documents and parts of them, with the way back between documents | L | | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
 | U6 | Local pictures through the picture DataTypes, with a limit of size and alternative text in a frame | L | | `square.png` is drawn in its place, also after a new layout; missing, damaged and huge files show the alternative text; nothing is fetched from the network |
 | U7 | Search in the view, over the three commands MultiView already has | M | | Finds across styles and lines, scrolls to it and selects it; next and previous; until then the class does not announce it |
+| U14 | Footnotes, through `MD_FLAG_FOOTNOTES` of MD4C 0.6.0: the mark links to the note and the note back to the mark, in the three profiles | M | U18 for `native` | `[^1]` is drawn as a mark and the notes at the end; both ways followed with mouse and keys; copies and saves keep the text; the conformance of the other examples does not change |
 
 **Later**
 
@@ -202,7 +204,6 @@ research 0001 asked of it for a reader of documents.
 | U11 | Printing of the rich view; a real printer | L | text printing is there. A test with a real driver belongs to A5 |
 | U17 | Selection by line and paragraph, with the mouse | S | characters and words are there |
 | U13 | Colours for shell, ARexx, assembler and others | S each | shown without colours |
-| U14 | Footnotes | M | outside both specifications |
 | U15 | The gaps of MD4C in GFM | M | upstream, first in MD4C. The loss of table content is the first of them |
 | U16 | Source in memory, text added to an open document | L | no client has asked; `datatypes.library` would have to change |
 
@@ -219,7 +220,7 @@ itself, editing.
 - `native` is not left without clipboard, search, links or navigation merely
   because its engine is simpler.
 
-Order: U1, then U2 with U12, U8, U3, U4, U7, U5, U6.
+Order: U1, then U2 with U12, U8, U18, U3, U4, U7, U5, U6, U14 (U18 and U14 added on 2026-12-20).
 
 **Decided by the owner on 2026-12-20**
 
@@ -238,6 +239,9 @@ Order: U1, then U2 with U12, U8, U3, U4, U7, U5, U6.
    ([comparison](comparison-md4a.md)).
 5. Nothing is proposed, commented or changed in AROS, contrib or MD4C without the
    owner's word for that one thing. One comment was published, on 2847.
+6. Two items join the first release, after comparing with `md4a.datatype`: U18,
+   links and navigation in `native`, right after U8; and footnotes (U14), already
+   planned, moved from "later" to its end.
 
 **Decisions open**
 

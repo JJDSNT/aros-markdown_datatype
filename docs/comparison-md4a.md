@@ -36,8 +36,8 @@ meet.
 | Selection | a rectangle, with the Mark command of the viewer | text, with the mouse | the superclass's |
 | Copying | `CHRS`; tabs become four spaces | `CHRS` and `UTF8`, tabs kept | the same; a mouse selection only ISO-8859-1 until [X1](upstream-contributions.md#marked-text-from-the-subclass-x1) is in AROS |
 | Saving | not implemented | raw and IFF | raw and IFF |
-| Links inside the document | yes, to headings in ASCII | yes, any script | no |
-| Footnotes | **yes, with links** | no | no |
+| Links inside the document | yes, to headings in ASCII | yes, any script | not yet (U18) |
+| Footnotes | **yes, with links** | not yet (U14) | not yet (U14) |
 | Pictures | **yes**: BMP of 24 bits, up to 8 | not yet (U6) | no |
 | Keyboard | no | Tab to links and code, Return, back; Shift to select, Ctrl-A | no |
 | Printing | plain text | plain text | plain text |
