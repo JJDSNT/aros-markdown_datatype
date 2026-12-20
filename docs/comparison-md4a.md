@@ -134,5 +134,5 @@ These results were offered in
 on 2026-12-20, with the owner's approval. Decided by the owner: the two are treated
 as complementary; no joining, replacing or sharing of code without an evaluation
 and permission first; nothing more is written there, changed or removed without it.
-This repository has no licence yet, so nothing of it can be taken over until one is
-chosen.
+The code of this repository is under the MIT licence since 2026-12-20; the
+libraries it links keep their own ([notices](../THIRD-PARTY-NOTICES.md)).

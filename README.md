@@ -101,4 +101,11 @@ See the [port hardening roadmap and acceptance gates](docs/research/0002-cairo-c
 - Reuse native AROS Unicode facilities (`charset.library` for character tables/codepages and `utf8proc.library` for UTF-8/grapheme operations where appropriate); preserve source UTF-8.
 - Evaluate Cairo for rich rendering, HarfBuzz for glyph shaping and a bounded native fallback; retain a portable semantic/layout model. Do not introduce a core-to-contrib dependency or new shared library without qualification and upstream agreement.
 
-Architecture and license choices remain provisional until the first native qualification gates. No other AROS project is a prerequisite.
+Architecture choices remain provisional until the first native qualification gates. No other AROS project is a prerequisite.
+
+## Licence
+
+The code of this project is under the [MIT licence](LICENSE). The module links
+third-party libraries statically, each under its own licence: see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for them and for what a
+distribution of the module must carry.

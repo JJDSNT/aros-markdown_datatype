@@ -193,7 +193,7 @@ research 0001 asked of it for a reader of documents.
 | U5 | Relative links to documents and parts of them, with the way back between documents | L | | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
 | U6 | Local pictures through the picture DataTypes, with a limit of size and alternative text in a frame | L | | `square.png` is drawn in its place, also after a new layout; missing, damaged and huge files show the alternative text; nothing is fetched from the network |
 | U7 | Search in the view, over the three commands MultiView already has | M | | Finds across styles and lines, scrolls to it and selects it; next and previous; until then the class does not announce it |
-| U14 | Footnotes, through `MD_FLAG_FOOTNOTES` of MD4C 0.6.0: the mark links to the note and the note back to the mark, in the three profiles | M | U18 for `native` | `[^1]` is drawn as a mark and the notes at the end; both ways followed with mouse and keys; copies and saves keep the text; the conformance of the other examples does not change |
+| U14 | Footnotes, through `MD_FLAG_FOOTNOTES` of MD4C 0.6.0: the mark links to the note and the note back to the mark, also through the way back of U2 (Backspace), in the three profiles | M | U18 for `native` | `[^1]` is drawn as a mark and the notes at the end; both ways followed with mouse and keys; copies and saves keep the text; the conformance of the other examples does not change |
 
 **Later**
 
@@ -241,12 +241,16 @@ Order: U1, then U2 with U12, U8, U18, U3, U4, U7, U5, U6, U14 (U18 and U14 added
    owner's word for that one thing. One comment was published, on 2847.
 6. Two items join the first release, after comparing with `md4a.datatype`: U18,
    links and navigation in `native`, right after U8; and footnotes (U14), already
-   planned, moved from "later" to its end.
+   planned, moved from "later" to its end. Its note also leads back to where it
+   was referred to.
+7. Licence: MIT for the code of the project; MPL 1.1 chosen for Cairo and FTL for
+   FreeType ([notices](../THIRD-PARTY-NOTICES.md)). Publishing to this
+   repository is allowed; anything for AROS or other projects still needs the
+   owner's word each time.
 
 **Decisions open**
 
 1. When to propose X1 and the MD4C port, and after which other branches.
-2. A licence for this repository. Without one nobody may reuse its code or tests.
 
 ### What "done" means
 
