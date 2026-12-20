@@ -122,7 +122,7 @@ The last column points to the [work list](#functional-work).
 | Line, paragraph | - | - | - | - | | no triple click | U17 |
 | With the keyboard | E | - | - | - | engine: `test_bidi_viewer` | MultiView keeps the cursor keys for scrolling | U12 |
 | Select all | E | - | - | - | seen: MultiView answers "not supported yet" whatever the class does | B: [D12](upstream-contributions.md#d-datatypes-and-intuition-aros-core). Copy with nothing selected takes the whole document | U12 |
-| Copy the selection (R2) | Q | P | Q | Q | seen: `CHRS` in ISO-8859-1 and `UTF8` with the original bytes | `native`: ISO-8859-1 only, copied by the superclass ([why](aros-bugs-and-limitations.md#textdatatype-copies-and-saves-only-iso-8859-1-seen)) | U12 |
+| Copy the selection (R2) | Q | P | Q | Q | seen: `CHRS` in ISO-8859-1 and `UTF8` with the original bytes | `native`: ISO-8859-1 with the `text.datatype` of today; Unicode and tabs with [X1](upstream-contributions.md#marked-text-from-the-subclass-x1), run here, in no image yet ([why](aros-bugs-and-limitations.md#textdatatype-copies-and-saves-only-iso-8859-1-seen)) | U12 |
 | Copy the whole document (R2, R5) | Q | Q | Q | Q | `run.sh`, `rich.sh`: the clipboard equals, byte by byte, the FTXT made on the host, with Greek, Hebrew, Arabic, Han and an emoji | [what is copied](native-class.md#clipboard-and-iff) | |
 | Copy a code block with its icon (R2) | Q | - | Q | Q | `rich.sh`; seen | no sign that it was copied | U4 |
 | Order of right-to-left text in copies (R5) | Q | P | Q | Q | seen: a Hebrew line selected from right to left is copied in the order of the file | `native`: `?` in a mouse selection | U12 |
@@ -186,8 +186,8 @@ research 0001 asked of it for a reader of documents.
 |---|---|---|---|---|
 | U1 | Whole document copied and saved as IFF with the `UTF8` chunk, in the three profiles; indentation of code kept | S | | **done 2026-12-19** |
 | U2 | Own lists of methods and triggers, and `DTM_TRIGGER`: back, next and previous link, open link; visible focus; forward if a client has a way to ask | M | | In MultiView, Tab shows the next link, also when it must scroll; Return opens it; Backspace returns to the exact earlier position, and still scrolls up when there is nowhere to return to |
-| U12 | Selection with the keyboard, Select All, in the rich view. `native`: the mouse selection in Unicode by [X1](upstream-contributions.md#x-text-in-unicode-and-the-markdown-parser), not by a selection of its own, if the owner agrees | M | D12 for the menu of MultiView; X1 | Text selected with keys equals the same text selected with the mouse; moving and scrolling with the keys still works |
-| U8 | Fonts already installed used as substitutes for one another. No font is delivered: that is the system's matter (owner, 2026-12-19) | S | decision 1 | Greek, Cyrillic and Hebrew readable in `bidi` with the fonts of the AROS image |
+| U12 | Selection with the keyboard, Select All, in the rich view. `native`: the mouse selection in Unicode by [X1](upstream-contributions.md#marked-text-from-the-subclass-x1), done on our side; no selection of its own | M | D12 for the menu of MultiView; X1 | Text selected with keys equals the same text selected with the mouse; moving and scrolling with the keys still works |
+| U8 | Fonts already installed used as substitutes for one another. No font is delivered: that is the system's matter (owner, 2026-12-19) | S | approved | Greek, Cyrillic and Hebrew readable in `bidi` with the fonts of the AROS image |
 | U3 | External links through `openurl.library` | M | U2 for the keyboard | Only after a click or Return; `http`, `https`, `mailto`; no shell; address checked; without the library the user is told and nothing else changes |
 | U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | Each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
 | U5 | Relative links to documents and parts of them, with the way back between documents | L | U2 | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
@@ -222,18 +222,28 @@ itself, editing.
 
 Order: U1, then U2 with U12, U8, U3, U4, U7, U5, U6.
 
+**Decided by the owner on 2026-12-20**
+
+1. U8: the class chooses by itself among the fonts *already installed*, by the
+   characters they have, their regular, bold and italic faces, and whether they
+   can shape the script; loaded fonts are shared and the cost is measured. No
+   font in the product, no extra package, nothing that installs fonts. To keep in
+   mind: since 2026-12-13 AROS has DejaVu Sans, but the regular face alone, so a
+   whole family comes first and the others are substitutes.
+2. `native` gets no selection of its own while X1 is considered
+   ([state](upstream-contributions.md#marked-text-from-the-subclass-x1)).
+3. MD4C becomes a common dependency in contrib, static, by `%fetch`
+   ([state](upstream-contributions.md#md4c-as-a-port-x6)).
+4. `md4a.datatype` and this class are complementary: no joining, replacing or
+   sharing of code without an evaluation and permission
+   ([comparison](comparison-md4a.md)).
+5. Nothing is proposed, commented or changed in AROS, contrib or MD4C without the
+   owner's word for that one thing. One comment was published, on 2847.
+
 **Decisions open**
 
-1. U8: whether the class may choose among the fonts *already installed* (Open
-   Sans and Bellefair are in the AROS image), or whether that choice too is the
-   system's. Nothing else waits for it. New on 2026-12-13: AROS has DejaVu Sans,
-   but the regular face alone, DejaVu Sans Mono and Noto. With an image that has
-   them the class as it is takes DejaVu Sans, so Greek, Hebrew and Arabic become
-   readable, but bold and italic lose their faces. Whole family first and
-   the others as substitutes would give both.
-2. `native` without a selection of its own, with X1 proposed to AROS instead
-   ([why](upstream-contributions.md#x-text-in-unicode-and-the-markdown-parser)).
-3. What to do about pull request 2847 of AROS, another Markdown class.
+1. When to propose X1 and the MD4C port, and after which other branches.
+2. A licence for this repository. Without one nobody may reuse its code or tests.
 
 ### What "done" means
 

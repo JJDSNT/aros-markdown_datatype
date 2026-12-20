@@ -30,11 +30,11 @@ meet.
 | | `md4a.datatype` | here, rich | here, `native` |
 |---|---|---|---|
 | CommonMark, GFM | what MD4C gives. Raw HTML is shown as text. Same parser, so the same limits; the examples were not run through the class | 691 of 703 examples, the rest listed | the same |
-| Characters shown | ISO-8859-1, else `?` | every script the fonts have; right to left in `bidi` | ISO-8859-1, else an equivalent or `?` |
+| Characters shown | ISO-8859-1, else `?` | every script for which **a font it was given** has glyphs, else `?`; right to left in `bidi`. With the fonts of our image as installed, that is ISO-8859-1 too (U8) | ISO-8859-1, else an equivalent or `?` |
 | Headings, tables | real sizes; columns by contents, cells wrap | the same | bold and underline; columns as text |
 | Colours in code | no | yes | no |
 | Selection | a rectangle, with the Mark command of the viewer | text, with the mouse | the superclass's |
-| Copying | `CHRS`; tabs become four spaces | `CHRS` and `UTF8`, tabs kept | the same; a selection only ISO-8859-1 |
+| Copying | `CHRS`; tabs become four spaces | `CHRS` and `UTF8`, tabs kept | the same; a mouse selection only ISO-8859-1 until [X1](upstream-contributions.md#marked-text-from-the-subclass-x1) is in AROS |
 | Saving | not implemented | raw and IFF | raw and IFF |
 | Links inside the document | yes, to headings in ASCII | yes, any script | no |
 | Footnotes | **yes, with links** | no | no |
@@ -42,6 +42,27 @@ meet.
 | Keyboard | no | not yet (U2, U12) | no |
 | Printing | plain text | plain text | plain text |
 | Found by | contents, through a checker | name: `.md`, `.markdown` | the same |
+
+## One cause at a time
+
+The same documents, window and guest, and the same descriptor for both classes,
+once as `DTF_ASCII` and once as `DTF_BINARY`
+([run.sh](../research/class-comparison/run.sh)). `latin` is Portuguese with a
+Makefile recipe, `mixed` adds a line in five other scripts, `world` has almost no
+Latin letters.
+
+| Cause | `md4a.datatype` | here, `bidi` |
+|---|---|---|
+| **Descriptor**, `DTF_ASCII`: `world` | `binary.datatype` opens it | **the same**: `binary.datatype` |
+| **Descriptor**, `DTF_BINARY`: all three | refused: its loader asks for `DTF_ASCII` as well | opens all three |
+| **Recognition**, by contents | 437 of 18,996 other files taken | none: by name, so a Markdown file without the suffix is not found |
+| **Unicode, kept**: `mixed`, `world` | `?` in `CHRS` (`world` with a test build without that check) | `?` in `CHRS`, every character in `UTF8` |
+| **Tabs**, the recipe in `latin` | four spaces | the tab |
+| **Drawing**, fonts as installed | `?` for the five scripts | **also `?`**, in grey; the right-to-left paragraph is on the right |
+
+So the hexadecimal dump is the descriptor's doing and happens to any class; the
+lost letters are the class's. In drawing, our class can do more but does not yet
+show it with a plain installation: that is U8, the choice among installed fonts.
 
 ## Measured
 
@@ -73,6 +94,9 @@ loses nothing.
    three quarters of its first bytes are, so such a file never reaches the
    descriptor (seen: a document with Greek, Hebrew, Arabic and Han opened in
    `binary.datatype`). Ours says `DTF_BINARY`, which AROS also asks for text.
+   Seen later: for `md4a` the descriptor alone is not enough, as
+   `LoadDocument()` refuses any other type. Our comment on the pull request does
+   not say that.
 2. **Recognition.** Its function, given the first 4096 bytes of the text files
    of our AROS image, takes 437 of 18,996 that are not Markdown. 381 are C++
    headers of the SDK; others are configuration files of AROSTCP and help
@@ -93,7 +117,7 @@ Without joining the two projects:
 
 | What | Who gains |
 |---|---|
-| One recipe that fetches MD4C ([X6](upstream-contributions.md#md4c-as-a-port-x6)); its review asks for that | both, and any later user |
+| One recipe that fetches MD4C, [prepared](upstream-contributions.md#md4c-as-a-port-x6); its review asks for that | both, and any later user |
 | Examples for detection: files that are Markdown and files that are not | both |
 | The conformance examples and their runner, which need only the parser | both |
 | `CHRS` with `UTF8` on the clipboard, as pull requests 1909, 2156 and 2158 do | every program |
@@ -102,3 +126,13 @@ Without joining the two projects:
 If both were installed, the priority of the descriptors decides: ours is 3, its
 is 0, so `.md` files would open with ours and unnamed Markdown with `md4a`.
 That is a reasonable division and needs no change.
+
+## What was said, and the rules
+
+These results were offered in
+[a comment](https://github.com/aros-development-team/AROS/pull/2847#issuecomment-7892645888)
+on 2026-12-20, with the owner's approval. Decided by the owner: the two are treated
+as complementary; no joining, replacing or sharing of code without an evaluation
+and permission first; nothing more is written there, changed or removed without it.
+This repository has no licence yet, so nothing of it can be taken over until one is
+chosen.
