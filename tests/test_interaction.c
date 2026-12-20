@@ -195,10 +195,31 @@ static void anchors_and_clicks(void)
     CHECK(amdt_action_copy_code(d,a,out,sizeof(out),&len)==AMDT_INVALID_ARGUMENT);
     amdt_free(other); amdt_free(d);
 }
+/* Tabs and spaces before code are the author's, except where a list or quote
+ * takes part of a tab. */
+static void code_indent(void)
+{
+    static const struct { const char *md,*text; } cases[]={
+        {"```make\nall:\n\tcc -o x\n\t\tdeep\n  \tmixed\n\t  after\n```\n","all:\n\tcc -o x\n\t\tdeep\n  \tmixed\n\t  after\n"},
+        {"~~~\n\t\t\t\t\t\tsix\n                        24\n~~~","\t\t\t\t\t\tsix\n                        24\n"},
+        {"- a\n\n  ```\n  \tb\n      c\n  ```\n","\tb\n    c\n"},
+        {"> ```\n> \tb\n>\tc\n>\t\td\n> ```\n","\tb\n  c\n      d\n"},
+        {"    \tindented\n\t\ttwo\n","\tindented\n\ttwo\n"},
+        {"\xef\xbb\xbf```\r\n\ta\r\n\r\n\tb\r\n```\r\n","\ta\n\n\tb\n"},
+    };
+    unsigned i;
+    for(i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
+        amdt_document *d=parse(cases[i].md); char out[256]; size_t n;
+        CHECK(amdt_code_copy(d,find(d,AMDT_CODE_BLOCK,NULL,0),out,sizeof(out),&n)==AMDT_OK);
+        if(strcmp(out,cases[i].text)) fprintf(stderr,"case %u: [%s]\n",i,out);
+        CHECK(n==strlen(cases[i].text) && !strcmp(out,cases[i].text));
+        amdt_free(d);
+    }
+}
 int main(void)
 {
     unsigned groups=0;
-    RUN(semantic_selection); RUN(code_copy); RUN(table_copy); RUN(lexical_profiles);
+    RUN(semantic_selection); RUN(code_copy); RUN(table_copy); RUN(code_indent); RUN(lexical_profiles);
     RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(anchors_and_clicks);
     printf("%u selection/copy/syntax/action groups passed\n",groups); return 0;
 }

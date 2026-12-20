@@ -19,6 +19,7 @@ typedef struct {
     uint32_t *stack;
     size_t depth, stack_cap;
     size_t bom;
+    size_t indent; /* columns of a literal line whose bytes are still to be stored */
     amdt_status error;
 } builder;
 
@@ -465,6 +466,43 @@ static int leave_span(MD_SPANTYPE t, void *detail, void *userdata)
     return close_node(b, k);
 }
 
+/* MD4C reports the indent of a literal line as spaces. The bytes of the source
+ * that end at `text` and cover exactly those columns; NULL if there are none,
+ * as when a list or quote took part of a tab. */
+static const char *source_indent(const builder *b, const char *text, size_t *length)
+{
+    const char *first = (const char *)b->doc->source + b->bom, *line = text, *p;
+    size_t column = 0, total = 0;
+    /* As integers: the spaces of MD4C are another object. */
+    if ((uintptr_t)text < (uintptr_t)first ||
+        (uintptr_t)text > (uintptr_t)b->doc->source + b->doc->source_size) return NULL;
+    while (line > first && line[-1] != '\n' && line[-1] != '\r') --line;
+    for (p = line; p < text; ++p) total = *p == '\t' ? (total|3u)+1 : total+1;
+    for (p = line; p < text && column + b->indent < total; ++p)
+        column = *p == '\t' ? (column|3u)+1 : column+1;
+    if (column + b->indent != total) return NULL;
+    *length = (size_t)(text - p);
+    for (line = p; line < text; ++line) if (*line != ' ' && *line != '\t') return NULL;
+    return p;
+}
+
+static int append_indent(builder *b, const char *text)
+{
+    static const char spaces[] = "                ";
+    size_t n;
+    const char *indent = source_indent(b, text, &n);
+    if (indent) {
+        b->indent = 0;
+        return append_typed(b, MD_TEXT_CODE, indent, (MD_SIZE)n);
+    }
+    while (b->indent) {
+        n = b->indent < sizeof(spaces)-1 ? b->indent : sizeof(spaces)-1;
+        if (append_typed(b, MD_TEXT_CODE, spaces, (MD_SIZE)n)) return 1;
+        b->indent -= n;
+    }
+    return 0;
+}
+
 static int on_text(MD_TEXTTYPE t, const MD_CHAR *text, MD_SIZE size, void *userdata)
 {
     builder *b = userdata;
@@ -488,7 +526,14 @@ static int on_text(MD_TEXTTYPE t, const MD_CHAR *text, MD_SIZE size, void *userd
         if (pk == AMDT_CODE_BLOCK || pk == AMDT_INLINE_CODE) k = AMDT_CODE_TEXT;
         else if (pk == AMDT_HTML_BLOCK) k = AMDT_HTML_TEXT;
     }
+    if ((b->doc->nodes[parent].kind == AMDT_CODE_BLOCK || b->doc->nodes[parent].kind == AMDT_HTML_BLOCK) &&
+        size && text[0] == ' ' && ((uintptr_t)text < (uintptr_t)b->doc->source ||
+                                   (uintptr_t)text >= (uintptr_t)b->doc->source + b->doc->source_size)) {
+        b->indent += size;
+        return 0; /* text of the same line, at least its end, always follows */
+    }
     start = b->doc->text_used;
+    if (b->indent && append_indent(b, text)) return 1;
     if (append_typed(b, t, text, size)) return 1;
     if (b->doc->text_used == start) return 0;
     prev = b->doc->nodes[parent].last_child;
