@@ -52,6 +52,17 @@ void MemoryStackUsed(ULONG bytes)
     Permit();
 }
 
+void MemoryCatalogue(void)
+{
+    struct MemoryFaults *faults;
+
+    Forbid();
+    faults = (struct MemoryFaults *)FindPort(MEMORY_FAULTS_PORT);
+    if (faults)
+        faults->catalogues++;
+    Permit();
+}
+
 /* What the module has not given back, also seen after it is gone. */
 static void Balance(LONG blocks, LONG bytes)
 {

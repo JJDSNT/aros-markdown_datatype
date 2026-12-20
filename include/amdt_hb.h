@@ -32,6 +32,11 @@ typedef struct {
  * Input limited to 64 MiB; size 1..512 pixels. No file I/O or discovery. */
 amdt_status amdt_hb_font_create(const void *bytes, size_t length, uint32_t face_index,
                                 uint32_t pixel_size, amdt_hb_font **out);
+/* The same face at another size: nothing is copied, the face is shared and
+ * stays while any font made from it does. */
+amdt_status amdt_hb_font_derive(const amdt_hb_font *base, uint32_t pixel_size, amdt_hb_font **out);
+/* Whether the face has a glyph for the character, and layout tables. */
+int amdt_hb_font_has(const amdt_hb_font *font, uint32_t codepoint);
 void amdt_hb_font_free(amdt_hb_font *font);
 /* Horizontal font metrics, in 26.6 units. Both outputs required. */
 amdt_status amdt_hb_font_metrics(const amdt_hb_font *font,uint32_t *ascent,uint32_t *descent);

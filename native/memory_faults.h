@@ -9,6 +9,7 @@ extern volatile ULONG memory_refused;
 
 /* Test module only, from here on. */
 void MemoryStackUsed(ULONG bytes);
+void MemoryCatalogue(void); /* a try to read the font catalogue */
 
 #define MEMORY_FAULTS_PORT "amdt.faults"
 
@@ -19,6 +20,7 @@ struct MemoryFaults
     LONG           hits;
     LONG           blocks, bytes; /* allocated minus freed */
     ULONG          stack; /* most stack a view operation used */
+    ULONG          catalogues; /* tries to read the font catalogue */
 };
 
 #endif

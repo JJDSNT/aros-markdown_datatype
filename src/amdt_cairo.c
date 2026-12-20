@@ -43,7 +43,18 @@ struct amdt_cairo_font {
     cairo_font_face_t *face;
     uint32_t size;
     uint32_t reach; /* pixels any glyph can draw away from its origin */
+    long far,upem; /* the face's furthest extent and its units, for reach */
 };
+
+/* The face's own bounds, but not below twice the size: some fonts state none,
+ * or too little. Only used to skip what is out of view. */
+static uint32_t reach_of(long far,long upem,uint32_t pixel_size)
+{
+    uint32_t reach=2u*pixel_size;
+    if(upem>0 && far>0 && far/upem<64 && (uint32_t)(far*pixel_size/upem)+1u>reach)
+        reach=(uint32_t)(far*pixel_size/upem)+1u;
+    return reach;
+}
 
 struct amdt_cairo_page {
     const amdt_document *doc;
@@ -120,22 +131,41 @@ amdt_status amdt_cairo_font_create(const void *bytes, size_t length, uint32_t fa
     owner=NULL; /* transferred even if Cairo later retains the face */
     f->size=pixel_size;
     {
-        /* The face's own bounds, but not below twice the size: some fonts
-         * state none, or too little. Only used to skip what is out of view. */
         const FT_BBox *b=&owner_face->bbox;
-        FT_Pos far=b->yMax,upem=owner_face->units_per_EM;
+        FT_Pos far=b->yMax;
         if(-b->yMin>far) far=-b->yMin;
         if(b->xMax>far) far=b->xMax;
         if(-b->xMin>far) far=-b->xMin;
-        f->reach=2u*pixel_size;
-        if(upem>0 && far>0 && far/upem<64 && (uint32_t)(far*(FT_Pos)pixel_size/upem)+1u>f->reach)
-            f->reach=(uint32_t)(far*(FT_Pos)pixel_size/upem)+1u;
+        f->far=(long)far; f->upem=(long)owner_face->units_per_EM;
+        f->reach=reach_of(f->far,f->upem,pixel_size);
     }
     *out=f; f=NULL;
 done:
     amdt_cairo_font_free(f);
     ft_owner_free(owner);
     return status;
+}
+
+amdt_status amdt_cairo_font_derive(const amdt_cairo_font *base, uint32_t pixel_size,
+                                   amdt_cairo_font **out)
+{
+    amdt_cairo_font *f;
+    amdt_status status;
+    if (!out) return AMDT_INVALID_ARGUMENT;
+    *out=NULL;
+    if (!base || !pixel_size || pixel_size>512) return AMDT_INVALID_ARGUMENT;
+    if (!(f=calloc(1,sizeof(*f)))) return AMDT_OUT_OF_MEMORY;
+    status=amdt_hb_font_derive(base->hb,pixel_size,&f->hb);
+    if (status!=AMDT_OK) { free(f); return status; }
+    f->face=cairo_font_face_reference(base->face); /* Cairo sizes the face per use */
+    f->size=pixel_size; f->far=base->far; f->upem=base->upem;
+    f->reach=reach_of(f->far,f->upem,pixel_size);
+    *out=f; return AMDT_OK;
+}
+
+int amdt_cairo_font_has(const amdt_cairo_font *f, uint32_t codepoint)
+{
+    return f && amdt_hb_font_has(f->hb,codepoint);
 }
 
 void amdt_cairo_font_free(amdt_cairo_font *f)
@@ -161,6 +191,15 @@ static const amdt_cairo_font *select_font(const amdt_cairo_fonts *fonts, amdt_st
     return fonts->regular;
 }
 
+/* Fallback i for a style: a face of a family, else the single face. */
+static const amdt_cairo_font *fallback_font(const amdt_cairo_fonts *fonts,amdt_style s,uint32_t i)
+{
+    if(i>=AMDT_CAIRO_FALLBACK_LIMIT) return NULL;
+    if(fonts->fallback_families[i] && fonts->fallback_families[i]->regular)
+        return select_font(fonts->fallback_families[i],s);
+    return fonts->fallbacks[i];
+}
+
 /* The same deterministic whole-span selection serves layout, drawing and
  * carets. Retry only a missing glyph, never unsupported direction/script,
  * OOM or invalid input. A fallback has its own exact face and metrics. */
@@ -173,7 +212,7 @@ static amdt_status shape_single(const amdt_cairo_fonts *fonts,amdt_style style,
     *selected=NULL; *run=NULL;
     if(!primary) return AMDT_INVALID_ARGUMENT;
     for(i=0;i<=AMDT_CAIRO_FALLBACK_LIMIT;++i) {
-        const amdt_cairo_font *font=i?fonts->fallbacks[i-1]:primary;
+        const amdt_cairo_font *font=i?fallback_font(fonts,style,i-1):primary;
         amdt_status status;
         if(!font || (i && font==primary)) continue;
         status=amdt_hb_shape_ltr_span(font->hb,s,n,run);
@@ -386,7 +425,7 @@ static amdt_status literal_direct(const amdt_cairo_fonts *fonts,amdt_style style
     const amdt_cairo_font *primary=select_font(fonts,style);
     uint32_t i;
     for(i=0;i<AMDT_CAIRO_FALLBACK_LIMIT+2u;i++) {
-        const amdt_cairo_font *f=i==0?primary:i==1?fonts->regular:fonts->fallbacks[i-2];
+        const amdt_cairo_font *f=i==0?primary:i==1?fonts->regular:fallback_font(fonts,style,i-2);
         amdt_hb_run *r=NULL;
         amdt_status status;
         uint32_t j=0;
@@ -1456,7 +1495,7 @@ static const amdt_hb_font *bidi_face(void *context,amdt_style style,uint32_t can
     const amdt_cairo_fonts *fonts=context;
     const amdt_cairo_font *primary=select_font(fonts,style);
     const amdt_cairo_font *f=candidate>AMDT_CAIRO_FALLBACK_LIMIT?NULL:
-                             candidate?fonts->fallbacks[candidate-1]:primary;
+                             candidate?fallback_font(fonts,style,candidate-1):primary;
     *cookie=f;
     return f?f->hb:NULL;
 }
@@ -1539,8 +1578,13 @@ static uint32_t portfolio_reach(const amdt_cairo_fonts *fonts)
     uint32_t i,reach=0;
     for(i=0;i<sizeof(all)/sizeof(all[0]);i++) if(all[i] && all[i]->reach>reach) reach=all[i]->reach;
     for(i=0;i<6;i++) if(fonts->headings[i] && fonts->headings[i]->reach>reach) reach=fonts->headings[i]->reach;
-    for(i=0;i<AMDT_CAIRO_FALLBACK_LIMIT;i++)
+    for(i=0;i<AMDT_CAIRO_FALLBACK_LIMIT;i++) {
         if(fonts->fallbacks[i] && fonts->fallbacks[i]->reach>reach) reach=fonts->fallbacks[i]->reach;
+        if(fonts->fallback_families[i]) {
+            uint32_t r=portfolio_reach(fonts->fallback_families[i]);
+            if(r>reach) reach=r;
+        }
+    }
     return reach+2u;
 }
 uint32_t amdt_bidi_fonts_reach(const amdt_cairo_fonts *fonts) { return portfolio_reach(fonts); }

@@ -7,7 +7,12 @@
  *   dtview faults FILE       fail each allocation of the class in turn
  *   dtview rich FILE STEPS   the view: pictures, mouse steps of host_view, reflow
  *   dtview several FILE...   objects in windows of their own, resized together
+ *   dtview catfaults X       refuse memory while the font catalogue is read
  *   dtview richfaults FILE   refuse memory to the view: right picture or text
+ *   dtview fonts FILE        time and memory of a first object with the fonts of
+ *                            the image (substitutes) and with Vera alone
+ *   dtview perf X            first and later objects, class, layout, drawing:
+ *                            SYS:latin.md, SYS:rich.md, SYS:big.md, SYS:vera
  *   dtview cost FILE         time of layout and scrolling, memory of an object
  *   dtview expunge NAME      a class loaded by an earlier program leaves; is the C
  *                            library of this program still whole?
@@ -24,6 +29,7 @@
 #include <string.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
+#include <dos/var.h>
 #include <proto/graphics.h>
 #include <proto/intuition.h>
 #include <proto/utility.h>
@@ -942,6 +948,140 @@ static double seconds(void)
     return t.tv_sec + t.tv_usec / 1e6;
 }
 
+static Object *with_fonts(struct Window *w, const char *file, const char *directory, const char *name)
+{
+    ULONG before;
+    double t;
+    Object *o;
+    SetVar("MarkdownFonts", (STRPTR)directory, -1, GVF_GLOBAL_ONLY);
+    before = AvailMem(MEMF_ANY);
+    t = seconds();
+    if (!(o = show(w, file)) || !settle(w, o)) return NULL;
+    printf("fonts %s rich=%d first_ms=%.1f memory=%ld\n", name, is_rich(o), (seconds() - t) * 1e3,
+           (long)before - (long)AvailMem(MEMF_ANY));
+    return o;
+}
+
+/* The first object of a font directory loads its fonts; every object stays
+ * until the end, so that no set of fonts is freed in between. */
+static int fonts(const char *file)
+{
+    struct Window *w = window();
+    Object *o[3];
+    int i, rc = 0;
+    if (!w) return 20;
+    o[0] = with_fonts(w, file, "SYS:vera", "warm");
+    o[1] = with_fonts(w, file, "FONTS:TrueType", "image");
+    o[2] = with_fonts(w, file, "SYS:vera/", "vera");
+    DeleteVar("MarkdownFonts", GVF_GLOBAL_ONLY);
+    for (i = 0; i < 3; i++)
+        if (o[i]) { RemoveDTObject(w, o[i]); DisposeDTObject(o[i]); } else rc = 20;
+    CloseWindow(w);
+    return rc;
+}
+
+/* ---- the costs of a version, one boot each: what a first object pays and
+ * what later ones do ---- */
+
+static double opened(struct Window *w, const char *file, Object **out)
+{
+    double t = seconds();
+    Object *o = show(w, file);
+    if (!o || !settle(w, o)) { *out = NULL; return -1; }
+    *out = o;
+    return (seconds() - t) * 1e3 - 10 * 20; /* settle waits ten quiet ticks */
+}
+
+static void drop(struct Window *w, Object *o) { if (o) { RemoveDTObject(w, o); DisposeDTObject(o); } }
+
+static int by_time(const void *a, const void *b)
+{
+    double x = *(const double *)a, y = *(const double *)b;
+    return x < y ? -1 : x > y;
+}
+
+/* first: the first object of this directory; then the median of five more */
+static void phase(struct Window *w, const char *directory, const char *name, const char *file)
+{
+    double first, next[5];
+    long memory;
+    ULONG before;
+    Object *o;
+    int i;
+    SetVar("MarkdownFonts", (STRPTR)directory, -1, GVF_GLOBAL_ONLY);
+    before = AvailMem(MEMF_ANY);
+    first = opened(w, file, &o);
+    memory = (long)before - (long)AvailMem(MEMF_ANY);
+    printf("perf %s first_ms=%.1f first_memory=%ld rich=%d\n", name, first, memory, o ? is_rich(o) : -1);
+    if (o) { /* the first scroll steps of that first object, against later ones: batches, as the clock moves in ticks */
+        int range = get(o, DTA_TotalVert) - 25, k;
+        double u, first, later;
+        if (range > 0) {
+            u = seconds();
+            for (k = 0; k < 30; k++) SetDTAttrs(o, w, NULL, DTA_TopVert, (long)(k + 1) * (range / 3 + 1) % range, TAG_DONE);
+            first = (seconds() - u) * 1e3 / 30;
+            u = seconds();
+            for (k = 30; k < 130; k++) SetDTAttrs(o, w, NULL, DTA_TopVert, (long)(k + 1) * (range / 3 + 1) % range, TAG_DONE);
+            later = (seconds() - u) * 1e3 / 100;
+            printf("perf %s first_step_ms=%.2f later_step_ms=%.2f\n", name, first, later);
+        }
+    }
+    drop(w, o);
+    for (i = 0; i < 5; i++) { next[i] = opened(w, file, &o); drop(w, o); }
+    qsort(next, 5, sizeof(*next), by_time);
+    printf("perf %s next_ms=%.1f\n", name, next[2]);
+}
+
+/* resize and scroll of one object, as cost does, with the fonts in place */
+static void steady(struct Window *w, const char *file, const char *name)
+{
+    Object *o;
+    ULONG before = AvailMem(MEMF_ANY);
+    double t, layout, draw;
+    int i, range;
+    if (opened(w, file, &o) < 0) return;
+    printf("perf %s object_memory=%ld\n", name, (long)before - (long)AvailMem(MEMF_ANY));
+    range = get(o, DTA_TotalVert) - 25;
+    t = seconds();
+    for (i = 0; i < 10; ++i) {
+        int width = w->Width + (i & 1 ? 100 : -100);
+        resize(w, width);
+        while (w->Width != width) { WaitPort(w->UserPort); messages(w, o); }
+        while (info(o)->si_Flags & (DTSIF_LAYOUT | DTSIF_LAYOUTPROC)) { Delay(1); messages(w, o); }
+    }
+    layout = (seconds() - t) / 10;
+    settle(w, o);
+    t = seconds();
+    for (i = 0; i < 100; ++i) SetDTAttrs(o, w, NULL, DTA_TopVert, (long)(i + 1) * (range / 3 + 1) % range, TAG_DONE);
+    draw = (seconds() - t) / 100;
+    printf("perf %s layout_ms=%.1f draw_ms=%.2f\n", name, layout * 1e3, draw * 1e3);
+    drop(w, o);
+}
+
+static int perf(void)
+{
+    struct Window *w = window();
+    struct Library *class;
+    double t;
+    if (!w) return 20;
+    t = seconds();
+    class = OpenLibrary("datatypes/markdown.datatype", 0);
+    printf("perf class open_ms=%.1f\n", (seconds() - t) * 1e3);
+    if (!class) return 20;
+    phase(w, "SYS:vera", "vera-latin", "SYS:latin.md");
+    phase(w, "SYS:vera", "vera-scripts", "SYS:rich.md");
+    phase(w, "FONTS:TrueType", "image-latin", "SYS:latin.md");
+    phase(w, "FONTS:TrueType", "image-scripts", "SYS:rich.md");
+    phase(w, "FONTS:TrueType", "image-world", "SYS:world.md"); /* Arabic and Han: never all found */
+    phase(w, "FONTS:TrueType", "image-world-again", "SYS:world.md");
+    steady(w, "SYS:rich.md", "rich");
+    steady(w, "SYS:big.md", "big");
+    DeleteVar("MarkdownFonts", GVF_GLOBAL_ONLY);
+    CloseLibrary(class);
+    CloseWindow(w);
+    return 0;
+}
+
 static int cost(const char *file)
 {
     struct Window *w = window();
@@ -1103,6 +1243,73 @@ static int richfaults(const char *file)
     return 0;
 }
 
+/* A catalogue of fonts that fails for want of memory is not kept: the next
+ * object reads it again and has every substitute. Each round loads the fonts
+ * afresh (SYS:fonts under a new assign), opens a Latin document, which needs
+ * no catalogue, then the document with other scripts with allocation n
+ * refused, then again without. The module is loaded and flushed under the
+ * count, so what it holds at the end is what the rounds lost. */
+static int catfaults(void)
+{
+    static struct MemoryFaults f;
+    struct Window *w;
+    Object *o;
+    ULONG good;
+    int n, round = 0, hits = 0, recovered = 0, wrong = 0, repeated = 0, retried = 0, texts = 0, gone;
+    char name[16], directory[20];
+    FILE *log = fopen("SYS:out/catfaults.log", "w");
+    flush();
+    f.port.mp_Node.ln_Name = MEMORY_FAULTS_PORT; f.port.mp_Flags = PA_IGNORE;
+    NewList(&f.port.mp_MsgList); AddPort(&f.port);
+    if (!log || !(w = window())) { RemPort(&f.port); return 20; }
+    SetVar("MarkdownFonts", "SYS:fonts", -1, GVF_GLOBAL_ONLY);
+    if (!(o = show(w, "SYS:rich.mdfault")) || !settle(w, o) || !is_rich(o)) { RemPort(&f.port); return 20; }
+    good = window_pixels(w, o);
+    drop(w, o);
+    for (n = 1; n < 100000; n += 1 + n / 14) {
+        int tries, before;
+        BPTR lock = Lock("SYS:fonts", SHARED_LOCK);
+        snprintf(name, sizeof(name), "CAT%d", ++round);
+        snprintf(directory, sizeof(directory), "%s:", name);
+        if (!lock || !AssignLock(name, lock)) { if (lock) UnLock(lock); break; }
+        SetVar("MarkdownFonts", directory, -1, GVF_GLOBAL_ONLY);
+        if ((o = show(w, "SYS:latin.mdfault"))) { settle(w, o); drop(w, o); }
+        before = f.catalogues; f.hits = 0; f.countdown = n;
+        if ((o = show(w, "SYS:rich.mdfault"))) settle(w, o);
+        f.countdown = 0;
+        tries = f.catalogues - before;
+        if (o && !is_rich(o)) ++texts;
+        drop(w, o);
+        if (f.hits) {
+            ++hits;
+            if (tries > 1) ++repeated;
+            before = f.catalogues;
+            if ((o = show(w, "SYS:rich.mdfault")) && settle(w, o) && is_rich(o) && window_pixels(w, o) == good) ++recovered;
+            else {
+                char shotname[32];
+                if (++wrong <= 2) { snprintf(shotname, sizeof(shotname), "catfault-%d", n); shot(shotname); }
+                fprintf(log, "not recovered n=%d object=%d rich=%d tries=%ld\n", n, o != NULL, o ? is_rich(o) : -1,
+                        (long)(f.catalogues - before));
+            }
+            retried += f.catalogues - before;
+            drop(w, o);
+        }
+        SetVar("MarkdownFonts", "SYS:fonts", -1, GVF_GLOBAL_ONLY); /* the round's set is let go */
+        if ((o = show(w, "SYS:latin.mdfault"))) { settle(w, o); drop(w, o); }
+        AssignLock(name, 0);
+        if (!f.hits) break;
+    }
+    DeleteVar("MarkdownFonts", GVF_GLOBAL_ONLY);
+    CloseWindow(w);
+    flush();
+    gone = !loaded("mdfault.datatype");
+    fprintf(log, "catfaults rounds=%d hits=%d text=%d recovered=%d wrong=%d repeated=%d retried=%d gone=%d blocks=%ld bytes=%ld last=%d\n",
+            round, hits, texts, recovered, wrong, repeated, retried, gone, (long)f.blocks, (long)f.bytes, n);
+    fclose(log);
+    RemPort(&f.port);
+    return 0;
+}
+
 static int wait_window(const char *text)
 {
     int i, found = 0;
@@ -1140,10 +1347,13 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "keys") && argc == 4) rc = keys(argv[2], argv[3]);
     else if (!strcmp(argv[1], "rich") && argc == 4) rc = rich(argv[2], argv[3]);
     else if (!strcmp(argv[1], "cost")) rc = cost(argv[2]);
+    else if (!strcmp(argv[1], "fonts")) rc = fonts(argv[2]);
+    else if (!strcmp(argv[1], "perf")) rc = perf();
     else if (!strcmp(argv[1], "expunge")) rc = expunge(argv[2]);
     else if (!strcmp(argv[1], "flush") && argc == 4) rc = flushed(argv[2], argv[3]);
     else if (!strcmp(argv[1], "several")) rc = several(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "richfaults")) rc = richfaults(argv[2]);
+    else if (!strcmp(argv[1], "catfaults")) rc = catfaults();
     CloseLibrary(CyberGfxBase);
     CloseLibrary(DataTypesBase);
     return rc;

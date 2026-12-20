@@ -30,7 +30,7 @@ meet.
 | | `md4a.datatype` | here, rich | here, `native` |
 |---|---|---|---|
 | CommonMark, GFM | what MD4C gives. Raw HTML is shown as text. Same parser, so the same limits; the examples were not run through the class | 691 of 703 examples, the rest listed | the same |
-| Characters shown | ISO-8859-1, else `?` | every script for which **a font it was given** has glyphs, else `?`; right to left in `bidi`. With the fonts of our image as installed, that is ISO-8859-1 too (U8) | ISO-8859-1, else an equivalent or `?` |
+| Characters shown | ISO-8859-1, else `?` | every script for which **an installed font** has glyphs, else `?`; right to left in `bidi`. With the fonts of our image: Latin, Greek, Cyrillic, Hebrew | ISO-8859-1, else an equivalent or `?` |
 | Headings, tables | real sizes; columns by contents, cells wrap | the same | bold and underline; columns as text |
 | Colours in code | no | yes | no |
 | Selection | a rectangle, with the Mark command of the viewer | text, with the mouse | the superclass's |
@@ -58,11 +58,12 @@ Latin letters.
 | **Recognition**, by contents | 437 of 18,996 other files taken | none: by name, so a Markdown file without the suffix is not found |
 | **Unicode, kept**: `mixed`, `world` | `?` in `CHRS` (`world` with a test build without that check) | `?` in `CHRS`, every character in `UTF8` |
 | **Tabs**, the recipe in `latin` | four spaces | the tab |
-| **Drawing**, fonts as installed | `?` for the five scripts | **also `?`**, in grey; the right-to-left paragraph is on the right |
+| **Drawing**, fonts as installed | `?` for the five scripts | at the time also `?`. Since U8: Greek, Cyrillic and Hebrew drawn; Arabic and Han, which no font of the image has, marks in grey |
 
 So the hexadecimal dump is the descriptor's doing and happens to any class; the
-lost letters are the class's. In drawing, our class can do more but does not yet
-show it with a plain installation: that is U8, the choice among installed fonts.
+lost letters are the class's. In drawing, our class could do more but did not
+show it with a plain installation; U8, the choice among installed fonts, has done
+that since.
 
 ## Measured
 
