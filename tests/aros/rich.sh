@@ -30,6 +30,7 @@ make -j4 BUILD=$host BIDI=$bidi HB_CFLAGS="$($ports --cflags harfbuzz)" HB_LIBS=
 	CAIRO_CFLAGS="$($ports --cflags cairo freetype2)" CAIRO_LIBS= $host/libamdt-view.a $host/libamdt.a
 gcc -O2 -Wall -Wextra -Iinclude $($ports --cflags cairo) tests/aros/host_view.c $host/libamdt-view.a $host/libamdt.a \
 	$($ports --static --libs harfbuzz cairo freetype2) -o $host/host-view
+gcc -O2 -Wall -Wextra -Werror -Iinclude tests/aros/host_ftxt.c $host/libamdt.a -o $host/host-ftxt
 
 [ "${BUILD_ONLY:-0}" = 0 ] || exit 0
 rm -rf "$run"
@@ -69,6 +70,9 @@ cut -f1 "$run/plan" > "$run/inputs/steps"
 	echo 'C:dtview flush >>SYS:out/flush.txt SYS:rich.md markdown.datatype'
 	echo 'UnSetEnv MarkdownFonts'
 	echo 'C:dtview rich SYS:rich.md SYS:steps'
+	echo 'Copy CLIPS: SYS:out/clips ALL QUIET'
+	echo 'C:dtview copy SYS:world.md SYS:out/world.iff'
+	echo 'Copy CLIPS: SYS:out/clips-world ALL QUIET'
 	echo 'C:dtview several SYS:rich.md SYS:big.md SYS:world.md'
 	echo 'C:dtview richfaults SYS:rich.mdfault'
 	echo 'Run >NIL: SYS:Utilities/MultiView SYS:rich.md'
@@ -86,6 +90,6 @@ tests/aros/guest.sh "$run" "$pair" "${AROS_RUN_TIMEOUT:-400}"
 
 rc=0
 [ -f "$run/upper/out/done.log" ] || { echo "guest did not finish; see $run/serial.log" >&2; rc=1; }
-python3 tests/aros/viewing.py checkrich "$run" $host/host-view || rc=1
+python3 tests/aros/viewing.py checkrich "$run" $host/host-view $host/host-ftxt || rc=1
 echo "screenshots: $run/*.png"
 exit $rc

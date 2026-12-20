@@ -216,10 +216,31 @@ static void code_indent(void)
         amdt_free(d);
     }
 }
+static void whole_document(void)
+{
+    static const struct { const char *md,*text; } cases[]={
+        {"# \xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d **\xce\xb1**\n\na\nb  \nc\n\n- \xe6\xbc\xa2 e\xcc\x81\n\n| x | y |\n|---|---|\n| 1 | |\n\n```c\n\ta  = 1;\n\n\tb;\n```\n\n![alt](p.png)\n",
+         "\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d \xce\xb1\na b\nc\n\xe6\xbc\xa2 e\xcc\x81\nx\ty\n1\t\n\ta  = 1;\n\n\tb;\n\nalt"},
+        {"---\n\n***\n",NULL},
+        {"",NULL},
+    };
+    unsigned i;
+    for(i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
+        amdt_document *d=parse(cases[i].md); amdt_selection all; char out[256]; size_t n;
+        CHECK(amdt_selection_all(d,&all)==AMDT_OK && (all.document!=NULL)==(cases[i].text!=NULL));
+        if(cases[i].text) {
+            CHECK(amdt_selection_valid(d,&all) && amdt_selection_copy(d,&all,out,sizeof(out),&n)==AMDT_OK);
+            if(strcmp(out,cases[i].text)) fprintf(stderr,"[%s]\n",out);
+            CHECK(n==strlen(cases[i].text) && !strcmp(out,cases[i].text));
+        }
+        amdt_free(d);
+    }
+    CHECK(amdt_selection_all(NULL,NULL)==AMDT_INVALID_ARGUMENT);
+}
 int main(void)
 {
     unsigned groups=0;
-    RUN(semantic_selection); RUN(code_copy); RUN(table_copy); RUN(code_indent); RUN(lexical_profiles);
+    RUN(semantic_selection); RUN(code_copy); RUN(table_copy); RUN(code_indent); RUN(whole_document); RUN(lexical_profiles);
     RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(anchors_and_clicks);
     printf("%u selection/copy/syntax/action groups passed\n",groups); return 0;
 }

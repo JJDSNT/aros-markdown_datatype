@@ -34,6 +34,20 @@ amdt_status amdt_selection_init(const amdt_document *d, amdt_caret a,
     else { out->start=a; out->end=b; }
     return AMDT_OK;
 }
+amdt_status amdt_selection_all(const amdt_document *d, amdt_selection *out)
+{
+    amdt_caret first={AMDT_NONE,0},last={AMDT_NONE,0};
+    const amdt_node *n;
+    uint32_t i,len;
+    if (!d || !out) return AMDT_INVALID_ARGUMENT;
+    memset(out,0,sizeof(*out));
+    for (i=0;(n=amdt_get_node(d,i))!=NULL;++i) {
+        if (!(len=leaf_length(n))) continue;
+        if (first.node==AMDT_NONE) first.node=i;
+        last.node=i; last.offset=len;
+    }
+    return first.node==AMDT_NONE ? AMDT_OK : amdt_selection_init(d,first,last,out);
+}
 int amdt_selection_valid(const amdt_document *d, const amdt_selection *r)
 {
     return d && r && r->document==d && valid_caret(d,r->start) &&

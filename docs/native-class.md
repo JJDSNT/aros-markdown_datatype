@@ -18,12 +18,40 @@ view, and everything is text.
 A layout makes the view. If it cannot, the superclass shows the document as
 text: no font found, memory refused, a screen of fewer than 15 bits, or a side
 over 4096 pixels. The next layout tries the view again. The text lines are also
-made, when needed, for printing and for copying the whole document. Nothing
-lets the user choose a second renderer.
+made, when needed, for printing. Nothing lets the user choose a second
+renderer.
 
 Fonts come from `FONTS:TrueType` (DejaVu, else Vera). The variable
 `MarkdownFonts` names another directory; `none` turns the view off and exists
 for the tests.
+
+The class brings no fonts: which ones are there is the system's matter.
+
+## Clipboard and IFF
+
+Copying, with something selected or not, and saving as IFF write one `FTXT`:
+
+| Chunk | Contents |
+|---|---|
+| `CHRS`, first | ISO-8859-1, for programs that know nothing else. What it lacks becomes a short equivalent (`"`, `...`, `EUR`) or `?` |
+| `UTF8` | the same text with every character |
+
+- The text is the one of the document, not of the display: in the order of the
+  file also for right-to-left scripts, no line breaks from the window, a tab
+  between table cells, one line break between blocks. List marks, rules and
+  quote bars are display and are not copied. Addresses of links are not either.
+- Code keeps its bytes. Tabs at the start of a line are those of the file; only
+  a tab of which a list or a quote takes a part becomes spaces. Line ends
+  become a single line feed.
+- A document without text leaves the clipboard as it is.
+- A raw save without a selection gives the file, byte by byte.
+
+`UTF8` is the name MorphOS uses. No program of AROS is known to read it: Zune's
+`BetterString` and `TextEditor` read `CHRS`, and look for `CSET`, which tells
+the character set of `CHRS`, but on AROS do nothing with it. So pasting into
+the programs of AROS today gives the ISO-8859-1 form (tried: copied in
+MultiView, pasted into `SYS:Tools/Editor`, which had every byte of `CHRS`). To put UTF-8 into `CHRS`
+would show those programs two wrong characters for each accent.
 
 ## Rules
 

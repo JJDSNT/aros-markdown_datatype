@@ -29,6 +29,7 @@ make -f native/Makefile PROFILE=$profile PAIR="$pair" BUILD=$obj MODULE=mdfault 
 for t in dtprobe dtview; do
 	"$pair/bin/x86_64-aros-gcc" -O2 -Wall -Wextra -Wno-pointer-sign -Werror -Inative tests/aros/$t.c -o $obj/$profile/$t
 done
+gcc -O2 -Wall -Wextra -Werror -Iinclude tests/aros/host_ftxt.c build/host/libamdt.a -o $obj/$profile/host-ftxt
 
 [ "${BUILD_ONLY:-0}" = 0 ] || exit 0
 rm -rf "$run"
@@ -61,6 +62,10 @@ cp $obj/$profile/markdown/markdown.datatype $obj/$profile/mdfault/mdfault.dataty
 	echo 'C:dtview view SYS:large.md large'
 	echo 'C:dtview view SYS:view.md view'
 	echo 'Copy CLIPS: SYS:out/clips ALL QUIET'
+	echo 'C:dtview copy SYS:world.md SYS:out/world.iff'
+	echo 'Copy CLIPS: SYS:out/clips-world ALL QUIET'
+	echo 'C:dtview copy SYS:norows.md SYS:out/norows.iff'
+	echo 'Copy CLIPS: SYS:out/clips-none ALL QUIET'
 	echo 'C:dtview >SYS:out/stress.txt stress SYS:view.md 20'
 	echo 'C:dtview >>SYS:out/stress.txt stress SYS:large.md 10'
 	echo 'C:dtview print SYS:view.md print'
@@ -100,6 +105,6 @@ build/host/amdt-dump tests/fixtures/render.md > "$run/host.json"
 if cmp -s "$run/host.json" "$out/render.json"; then echo "PASS semantic JSON identical on host and AROS"
 else echo "FAIL semantic JSON differs: $run/host.json $out/render.json"; rc=1; fi
 python3 tests/aros/detection.py check "$out/before.txt" "$out/after.txt" || rc=1
-python3 tests/aros/viewing.py check "$run/inputs" "$out" build/host/test-textrows || rc=1
+python3 tests/aros/viewing.py check "$run/inputs" "$out" build/host/test-textrows $obj/$profile/host-ftxt || rc=1
 echo "screenshots: $run/*.png"
 exit $rc
