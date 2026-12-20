@@ -15,7 +15,9 @@ This advances the portable R2/R5 portions; it is not native acceptance.
   indented code are exercised. ASCII apostrophes and typographic quotes
   are not code fences. Code contents are literal, not recursively parsed
   as Markdown or executed. The original source buffer remains unchanged;
-  MD4C may expand indentation tabs when deriving semantic code text.
+  MD4C 0.6.0 reports indentation as spaces, and the core puts back the
+  original tabs, except one of which a list or quote took a part. Lines made
+  only of blanks keep the spaces until MD4C's own correction is used.
 - The language identifier is retained. The subsequent
   [interaction checkpoint](portable-interaction.md) adds lexical highlighting
   for recognized languages and plain-text code copying. These tests do not

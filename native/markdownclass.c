@@ -2,9 +2,10 @@
  *
  * A subclass of text.datatype. The superclass loads the file; this class
  * parses the source once and shows it through view.c. The superclass's line
- * list is made when it is needed: to print, to save or copy the whole
- * document, and to show the document when there is no view (no usable font,
- * not enough memory, a screen with few colours). */
+ * list is made when it is needed: to print, and to show the document when
+ * there is no view (no usable font, not enough memory, a screen with few
+ * colours). Its text is ISO-8859-1; what is copied or saved comes from the
+ * document itself. */
 #include <stdlib.h>
 #include <string.h>
 
@@ -31,10 +32,15 @@
 
 #include "markdown_intern.h"
 #include "clip.h"
+#include "amdt_selection.h"
 
 ADD2LIBS("datatypes/text.datatype", 0, struct Library *, TextBase)
 
 #define G(o) ((struct Gadget *)(o))
+
+/* iffparse.library counts in LONG, and the ISO-8859-1 form of a text can be
+ * longer than the text. */
+#define MAX_TEXT 0x3fffffffUL
 
 static void Notify(Object *o, struct GadgetInfo *ginfo, struct TagItem *tags)
 {
@@ -706,17 +712,41 @@ IPTR Markdown__DTM_CLEARSELECTED(Class *cl, Object *o, struct dtGeneral *msg)
     return 1;
 }
 
-/* The selection, or the whole document as text. */
+/* The whole document, extracted like a selection. No lock: the document does
+ * not change. NULL if memory is short. */
+static char *WholeText(Class *cl, Object *o, ULONG *length)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+    amdt_selection       all;
+    size_t               size = 0;
+    char                *text;
+
+    if (amdt_selection_all(data->doc, &all) != AMDT_OK ||
+        (all.document && amdt_selection_copy(data->doc, &all, NULL, 0, &size) != AMDT_OK) ||
+        size > MAX_TEXT || !(text = malloc(size + 1)))
+        return NULL;
+    if (all.document && amdt_selection_copy(data->doc, &all, text, size + 1, &size) != AMDT_OK)
+    {
+        free(text);
+        return NULL;
+    }
+    *length = size;
+    return text;
+}
+
+/* The selection, or the whole document as text. The superclass has no
+ * selection to offer: it copies and forgets it when the button goes up. */
 IPTR Markdown__DTM_COPY(Class *cl, Object *o, struct dtGeneral *msg)
 {
     ULONG length;
     char *text = Selected(cl, o, msg->dtg_GInfo, &length);
+    BOOL  done;
 
-    if (!text)
-        return ReadLines(cl, o, (Msg)msg);
-    ClipText(text, length);
+    if (!text && !(text = WholeText(cl, o, &length)))
+        return 0;
+    done = length && ClipText(text, length); /* no text: the clipboard keeps its own */
     free(text);
-    return 1;
+    return done;
 }
 
 /* Raw is the selected text, or the source; IFF is FTXT. */
@@ -726,8 +756,10 @@ IPTR Markdown__DTM_WRITE(Class *cl, Object *o, struct dtWrite *msg)
     char *text = msg->dtw_FileHandle ? Selected(cl, o, msg->dtw_GInfo, &length) : NULL;
     IPTR  retval;
 
-    if (!text)
-        return ReadLines(cl, o, (Msg)msg);
+    if (!text && (msg->dtw_Mode == DTWM_RAW || !msg->dtw_FileHandle))
+        return DoSuperMethodA(cl, o, (Msg)msg); /* the source */
+    if (!text && !(text = WholeText(cl, o, &length)))
+        return FALSE;
     if (msg->dtw_Mode == DTWM_RAW)
         retval = Write(msg->dtw_FileHandle, text, length) == (LONG)length;
     else

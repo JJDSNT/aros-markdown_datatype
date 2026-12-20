@@ -31,6 +31,7 @@ def make(inputs):
     (inputs / "wide.md").write_bytes((FIXTURES / "native-wide.md").read_bytes())
     (inputs / "short.md").write_bytes(b"# Topo\n\nfim aqui\n")
     (inputs / "norows.md").write_bytes(b"\n\n")
+    (inputs / "world.md").write_bytes(WORLD.encode())
 
 
 # Text on the clipboard after each selection
@@ -57,7 +58,19 @@ def printout(runs, digit):
     return out + b"\n"
 
 
-def check(inputs, out, tool):
+def check_copies(report, tool, out, *copies):
+    """The clipboard and the IFF file hold exactly the FTXT the host makes."""
+    for source, clips, saved in copies:
+        want = subprocess.run([tool, source], check=True, capture_output=True).stdout
+        unit = out / clips / "0"
+        got = unit.read_bytes() if unit.exists() else b""
+        report(got == want, f"{source.name}: whole copy, ISO-8859-1 and UTF-8", f"{len(got)} of {len(want)} bytes")
+        if saved:
+            got = (out / saved).read_bytes() if (out / saved).exists() else b""
+            report(got == want, f"{source.name}: IFF save of the whole document", f"{len(got)} of {len(want)} bytes")
+
+
+def check(inputs, out, tool, ftxt):
     results = []
 
     def report(ok, what, detail=""):
@@ -136,6 +149,9 @@ def check(inputs, out, tool):
     report(v.get("resize") == {"settled": "1", "hits": "1", "kept": "1"}, "no memory: resize keeps the old lines", fault.get("resize", "missing"))
     report(v.get("recovery") == {"settled": "1", "changed": "1"}, "next layout recovers", fault.get("recovery", "missing"))
 
+    check_copies(report, ftxt, out, (inputs / "view.md", "clips", None), (inputs / "world.md", "clips-world", "world.iff"))
+    none = out / "clips-none" / "0"
+    report(none.exists() and none.read_bytes() == (out / "clips-world" / "0").read_bytes(), "a document without text leaves the clipboard alone")
     clips = b"".join(p.read_bytes() for p in (out / "clips").rglob("*") if p.is_file())
     report(b"FTXT" in clips and "Fim do documento \"com aspas\"... EUR".encode("latin-1") in clips, "copy reaches the clipboard", f"{len(clips)} bytes")
     stress = (out / "stress.txt").read_text().splitlines()
@@ -154,6 +170,15 @@ Grego e cirílico: Ελληνικά, Русский. שלום עולם, مرحب
 
 - א ב ג
 - 1 2 3
+
+| α | 漢 |
+|---|---|
+| é 🎉 | é |
+
+```make
+тест:
+	cc  -o x
+```
 """
 
 
@@ -170,7 +195,7 @@ def pixels(path, *operations):
     return subprocess.run(["convert", path, *operations, "-depth", "8", "rgb:-"], check=True, capture_output=True).stdout
 
 
-def check_rich(run, tool):
+def check_rich(run, tool, ftxt):
     out, source, results = run / "upper" / "out", run / "inputs" / "rich.md", []
 
     def report(ok, what, detail=""):
@@ -228,6 +253,7 @@ def check_rich(run, tool):
     report(raw.exists() and raw.read_bytes() == source.read_bytes(), "raw save equals the source")
     m = re.search(r"document copied=(\d+) rich=1", log)
     report(m and int(m[1]) > 1000, "whole document copied as text", m[0] if m else "missing")
+    check_copies(report, ftxt, out, (source, "clips", None), (run / "inputs" / "world.md", "clips-world", "world.iff"))
     report("\ncomplete" in log, "every step finished")
 
     m = re.search(r"pictures=(\d+) equal=(\d+)", read("several.log"))
@@ -265,11 +291,11 @@ def check_rich(run, tool):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "rich":
         sys.exit(make_rich(pathlib.Path(sys.argv[2])))
-    if len(sys.argv) == 4 and sys.argv[1] == "checkrich":
-        sys.exit(check_rich(pathlib.Path(sys.argv[2]), sys.argv[3]))
+    if len(sys.argv) == 5 and sys.argv[1] == "checkrich":
+        sys.exit(check_rich(pathlib.Path(sys.argv[2]), *sys.argv[3:]))
     if len(sys.argv) == 3 and sys.argv[1] == "make":
         make(pathlib.Path(sys.argv[2]))
-    elif len(sys.argv) == 5 and sys.argv[1] == "check":
-        sys.exit(check(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), sys.argv[4]))
+    elif len(sys.argv) == 6 and sys.argv[1] == "check":
+        sys.exit(check(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), *sys.argv[4:]))
     else:
         sys.exit(__doc__)

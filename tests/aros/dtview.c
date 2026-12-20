@@ -3,6 +3,7 @@
  *   dtview mouse FILE SHORT NOROWS     select with the mouse
  *   dtview print FILE NAME   print, also while the object is resized
  *   dtview clip FILE         open FILE's text from the clipboard
+ *   dtview copy FILE IFF     copy and save the whole document, without a window
  *   dtview faults FILE       fail each allocation of the class in turn
  *   dtview rich FILE STEPS   the view: pictures, mouse steps of host_view, reflow
  *   dtview several FILE...   objects in windows of their own, resized together
@@ -329,6 +330,24 @@ static int clip(const char *file)
         DisposeDTObject(o);
     } else printf("error %ld\n", (long)IoErr());
     return 0;
+}
+
+/* The whole document, from an object that no window shows. */
+static int copy(const char *file, const char *iff)
+{
+    Object *o = NewDTObject((APTR)file, TAG_DONE);
+    struct dtGeneral copy;
+    struct dtWrite save;
+    IPTR done;
+    if (!o) return 20;
+    copy.MethodID = DTM_COPY; copy.dtg_GInfo = NULL;
+    DoMethodA(o, (Msg)&copy);
+    save.MethodID = DTM_WRITE; save.dtw_GInfo = NULL; save.dtw_Mode = DTWM_IFF; save.dtw_AttrList = NULL;
+    if (!(save.dtw_FileHandle = Open(iff, MODE_NEWFILE))) return 20;
+    done = DoMethodA(o, (Msg)&save);
+    Close(save.dtw_FileHandle);
+    DisposeDTObject(o);
+    return done ? 0 : 10;
 }
 
 /* ---- mouse ---- */
@@ -993,6 +1012,7 @@ int main(int argc, char **argv)
         rc = view(argv[2], argv[3]);
     } else if (!strcmp(argv[1], "mouse") && argc == 5) rc = mouse(argv[2], argv[3], argv[4]);
     else if (!strcmp(argv[1], "print") && argc == 4) rc = print(argv[2], argv[3]);
+    else if (!strcmp(argv[1], "copy") && argc == 4) rc = copy(argv[2], argv[3]);
     else if (!strcmp(argv[1], "clip")) rc = clip(argv[2]);
     else if (!strcmp(argv[1], "faults")) rc = faults(argv[2]);
     else if (!strcmp(argv[1], "stress") && argc == 4) rc = stress(argv[2], atoi(argv[3]));
