@@ -219,8 +219,10 @@ systems, not a programming error, but today it loses data.
   ([format](native-class.md#clipboard-and-iff)). In the rich view the
   selection is ours too. **Still affected:** the mouse selection when the
   document is shown as text (`PROFILE=native`, or the rich profiles without a
-  view), until the class has a selection of its own there (U12). Printing too.
-- **At the origin:** [D13](upstream-contributions.md#d-datatypes-and-intuition-aros-core).
+  view). Printing too.
+- **At the origin:** [X1](upstream-contributions.md#x-text-in-unicode-and-the-markdown-parser):
+  the superclass asks the subclass for the text. A selection of our own for
+  `native` waits for the answer.
 
 ### The static C library has no malloc() (seen)
 
@@ -271,7 +273,8 @@ this document.
 | `PrintDTObjectA()` crash | AROS datatypes.library | see its section | the fix is in the image used |
 | `posixc.library` in a shared module | genmodule, or the C libraries | `native/libc.c`, link check | a module can use a C library safely |
 | Static tables kept after expunge | contrib recipes, libstdc++ | build options, `native/libc.c` | the recipes free them |
-| `text.datatype` copies only ISO-8859-1 | `text.datatype`, D13 | own extraction and own FTXT (`native/clip.c`) | not to be removed: it is also what gives the text without the line breaks of the window |
+| MD4C 0.6.0 turns the tabs before code into spaces | MD4C, its pull request 448, merged after 0.6.0 | `source_indent()` in `src/amdt.c` | the pinned MD4C has that correction |
+| `text.datatype` copies only ISO-8859-1 | `text.datatype`, X1 | own extraction and own FTXT (`native/clip.c`) | not to be removed: it is also what gives the text without the line breaks of the window |
 | End of a process in a module, SMP | exec, or a protocol for modules | `Forbid()`, one processor only | AROS offers a safe way |
 | Standard output lost | freetype2.library and posixc.library, issue 2100 | order of the test steps | that issue is fixed in the image used |
 

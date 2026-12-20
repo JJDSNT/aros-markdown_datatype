@@ -46,7 +46,9 @@ Copying, with something selected or not, and saving as IFF write one `FTXT`:
 - A document without text leaves the clipboard as it is.
 - A raw save without a selection gives the file, byte by byte.
 
-`UTF8` is the name MorphOS uses. No program of AROS is known to read it: Zune's
+`UTF8` is the name MorphOS uses, and the form that three open pull requests of
+AROS write too ([list](upstream-contributions.md#x-text-in-unicode-and-the-markdown-parser)).
+No program of the AROS we use reads it yet: Zune's
 `BetterString` and `TextEditor` read `CHRS`, and look for `CSET`, which tells
 the character set of `CHRS`, but on AROS do nothing with it. So pasting into
 the programs of AROS today gives the ISO-8859-1 form (tried: copied in

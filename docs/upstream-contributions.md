@@ -1,6 +1,6 @@
 # Upstream contributions: inventory and roadmap
 
-Date: 2026-12-19. Every opportunity found while developing this DataType, with
+Date: 2026-12-20. Every opportunity found while developing this DataType, with
 where it belongs, and an order to work on them. **Nothing here was sent, and
 nothing is sent without the owner's authorization.** How this project lives with
 each problem meanwhile is in
@@ -64,7 +64,151 @@ library; changes in a library itself follow that project.
 | D10 | A window resized by a program waits up to 100 ms: `DoASyncAction()` (`rom/intuition/inputhandler_actions.c`) queues the action and does not wake input.device, which looks at the queue with its next event, at worst its timer | delay shown (a layout of 1 ms, a cycle of 100 ms); cause read | wake input.device when the queue was empty. First ask whether the delay is meant to merge requests | S, medium: order of events | P2 |
 | D11 | `Text()` takes 155 to 550 us a call with an outline font on the hosted system, also for 5 characters, against 5 us of `RectFill()`. Every scroll of a text DataType pays it for each run | shown with `drawing.c`; cause open, and may be of the hosted display only | trace first, on a native system too | M | P2 |
 | D12 | MultiView answers "Sorry, not supported yet" to Edit/Select All (`main.c`, `MSG_MEN_EDIT_SELECTALL`), though it looks for `DTM_SELECT` in the class | shown. No class can offer it through MultiView | send `DTM_SELECT` to a class that has it, else disable the item | S, low: the meaning of the method's rectangle for "all" has to be agreed, and `text.datatype` announces it without doing it | P2 |
-| D13 | `text.datatype` copies and saves the lines of the display, in 8 bits, without saying in which character set; its selection cannot be read by a subclass | shown: what ISO-8859-1 lacks becomes `?` in every subclass. [Details](aros-bugs-and-limitations.md#textdatatype-copies-and-saves-only-iso-8859-1-seen) | first agree on how FTXT names its character set: Zune's text classes look for `CSET`, MorphOS also has `UTF8`, and nothing in AROS writes either. Then a way for a subclass to give the text of a selection, or to read what is marked | M, medium: old programs read the first `CHRS` and must go on working | P2: our class does not wait for it |
+| D13 | `text.datatype` copies and saves the lines of the display, in 8 bits; its selection cannot be read by a subclass | shown. [Details](aros-bugs-and-limitations.md#textdatatype-copies-and-saves-only-iso-8859-1-seen) | now [X1](#x-text-in-unicode-and-the-markdown-parser) | | |
+
+### X. Text in Unicode, and the Markdown parser
+
+Investigated on 2026-12-20 in the source of AROS `37ec9a91d0`, in its open pull
+requests and in MD4C. **Investigation only: nothing of this is started.**
+
+**Where the limits are.** "Contract" is a limit that programs see and that
+cannot be lifted in place; "implementation" can be corrected behind it.
+
+| Part | What it does | Kind of limit |
+|---|---|---|
+| `graphics.library`: `Text()`, `TextLength()`, `TextExtent()` | one byte is one glyph; `tf_LoChar` and `tf_HiChar` are bytes | **contract**. Unicode needs other functions, not these |
+| `diskfont.library`, `OpenDiskFont()` | makes the 256 glyphs of such a font | contract of `struct TextFont` |
+| outline engine, `OT_GlyphCode` | takes a Unicode code and gives its glyph | no limit: already usable for any character |
+| `struct Line` (`datatypes/textclass.h`) | `ln_Text` with a length in bytes, no character set; positions and widths of 16 bits | the bytes could be UTF-8 if something said so; the 16 bits are contract |
+| `text.datatype`: drawing, hit test | through `Text()` and `TextLength()`, one font and one height | implementation, but it inherits the limit of `graphics.library` |
+| `text.datatype`: selection | marks in private data, copied when the button goes up, then forgotten. No attribute, no method | **implementation**: a subclass could be asked for the text |
+| `text.datatype`: search | compiled out on AROS | implementation (D6) |
+| `datatypes.library` | no attribute or method names a character set | contract with a gap: something may be added |
+| MultiView | gives class and user the menu and keys; one font for the object; Select All not done (D12) | implementation. Nothing in it prevents a class from being Unicode |
+| `FTXT` | `CHRS`, no character set in the original form | contract with two extensions: `CSET` (106 is UTF-8) and `UTF8` |
+| Zune `BetterString`, `TextEditor` | stop at `CSET` but do nothing with it on AROS; read `CHRS` | implementation; corrected by the pull requests below |
+| ConClip, Clip, Edit, muimaster, NList, `text.datatype` | `CHRS` only, read and written without a character set | implementation |
+| X11 clipboard of the hosted system | passes bytes as they are, and calls them `UTF8_STRING`. Its only user in the source is the test `hostcb`, which puts them into `CHRS` | implementation (read): an accent becomes two wrong characters |
+
+**Five different questions, five answers.**
+
+| Question | Today |
+|---|---|
+| Is the data preserved? | Yes, by our class: `UTF8` has every character. No, by `text.datatype` |
+| Do other programs read it? | Only ISO-8859-1, until [2156](https://github.com/aros-development-team/AROS/pull/2156) and [2158](https://github.com/aros-development-team/AROS/pull/2158) are in |
+| Is it drawn? | Not by `graphics.library`. By the rich view, yes |
+| Can it be selected? | In the rich view, by whole characters and in both directions. In `text.datatype`, by bytes |
+| Are there glyphs? | A matter of the installed fonts, apart from all of the above |
+
+**What exists already.** `utf8proc.library` (properties, normalization, grapheme
+breaks), `codesets.library` and `charset.library` (conversion), the character
+set of each language in the locale, and these pull requests:
+
+| Pull request | What | State on 2026-12-20 |
+|---|---|---|
+| [2156](https://github.com/aros-development-team/AROS/pull/2156) | `unitext.library`: UTF-8 measured, hit and drawn with HarfBuzz and substitute fonts; a UTF-8 mode for `BetterString`; `UTF8` beside `CHRS` | open, conflicts. Left to right only, says its source |
+| [2158](https://github.com/aros-development-team/AROS/pull/2158) | the same for `TextEditor`, reads `UTF8` before or after `CHRS` | open, conflicts |
+| [1909](https://github.com/aros-development-team/AROS/pull/1909) | whole clips for ConClip; after review, `CHRS` in ISO-8859-1 and `UTF8` with everything, "the way MorphOS does" | open |
+| [1918](https://github.com/aros-development-team/AROS/pull/1918), [2157](https://github.com/aros-development-team/AROS/pull/2157) | DejaVu Sans Mono, Noto Sans CJK, Noto Color Emoji; DejaVu Sans, Noto Emoji | merged 2026-12-13, later than our image |
+| [2847](https://github.com/aros-development-team/AROS/pull/2847) | another Markdown class, `md4a.datatype`, with MD4C | open since 2026-12-20, changes required |
+
+Three independent pull requests write the same form we do, `CHRS` first reading
+and `UTF8` with everything. It is the convention to keep.
+
+| Id | What | State and evidence | Solution | Effort, risk | Priority |
+|---|---|---|---|---|---|
+| X1 (was D13) | A subclass of `text.datatype` cannot give the text of a selection | shown: `?` in every subclass. 50.2, the same in `master` | when there is something to copy, save or print, ask the object first for the text of the marked range (line and byte at each end); who does not answer gets today's behaviour. Write `UTF8` as well when the subclass gives it | M, low: nothing changes for a class that does not know the method | P2. **The one that saves us code** |
+| X2 | `text.datatype` could show UTF-8 lines | read | an attribute for the character set of the lines, drawing and hit test through `unitext.library` | L, medium; waits for 2156, and has no right-to-left text nor several fonts | P3: little gain for us |
+| X3 | Readers of the clipboard ignore `UTF8` and `CSET` | shown with Editor | support 1909, 2156 and 2158; **do not duplicate**. Then ConClip, Clip, Edit, NList | S each, low | P2, not ours first |
+| X4 | The X11 clipboard does not say or convert the character set | read | convert where `CHRS` is made or read, or carry `UTF8` | S, low | P3: no program of the system uses it yet |
+| X5 | MD4C 0.6.0 gives tabs before code as spaces | shown; its issue [247](https://github.com/mity/md4c/issues/247), corrected by [448](https://github.com/mity/md4c/pull/448) on 2026-10-13, in no release yet | **nothing to propose**: take the next release | S, low | with the next release |
+| X6 | MD4C has no recipe in AROS or contrib | searched, none. The review of 2847 asks for one | [below](#md4c-as-a-port-x6) | S, low | P2, when a Markdown class enters AROS |
+| X7 | The recipes of AROS do not check what they fetch: no checksum in `scripts/fetch.sh` nor in `%fetch` | read | an optional SHA-256 for each archive, refused if it differs | S, low: without it nothing changes | P2, gains every port |
+
+| Id | Component, version now, newest | Depends on | Benefit | Accepted when | To qualify |
+|---|---|---|---|---|---|
+| X1 | text.datatype 50.2, 50.2 | none | `native` copies, saves and prints a mouse selection in Unicode without a selection of its own | a subclass that answers gets its text into the clipboard; `ascii`, `html`, `amigaguide` and `binary` copy the same bytes as before | x86-64, i386, m68k |
+| X2 | text.datatype 50.2; unitext.library 1.0, not merged | 2156 | plain text files in UTF-8 readable in MultiView | the same text in both forms gives the same picture for ISO-8859-1; old classes unchanged | the same, and big-endian |
+| X3 | each program | 1909, 2156, 2158 | text goes between programs unharmed | Greek, Han and an emoji copied here come out of the other program; a clip with `CHRS` alone as before | the same |
+| X4 | x11gfx | none | the same with the host | an accent goes both ways | hosted only |
+| X5 | MD4C 0.6.0; `master` `f9e5eb2` | a release | 45 lines less here; tabs of lines with only blanks as well | `code_indent` passes without `source_indent()` | all of ours |
+| X6 | none; MD4C 0.6.0 | X5 is easier first | one source for any Markdown class of AROS | [below](#md4c-as-a-port-x6) | x86-64, i386, m68k, big-endian |
+| X7 | `scripts/fetch.sh` | none | a changed archive is noticed | a wrong sum stops the build; recipes without one build as before | build host |
+
+**What it would save here**
+
+Of some 10,300 lines of source, little repeats what AROS could offer:
+
+| Our code | Lines | Goes with |
+|---|---|---|
+| A selection for `native` | not written; 300 to 400, our estimate | **X1**, for the mouse. Not the keyboard |
+| Search for `native` | not written | D6 |
+| Tabs before code, `src/amdt.c` | 45 | X5 |
+| ISO-8859-1 equivalents, `amdt_unicode.c`, `amdt_display_unicode.c` | 175 | not entirely with X2: `CHRS` still needs them |
+| `native/clip.c` | 127 | nothing yet: AROS has no common function that writes both chunks |
+| The rich view | most of the rest | **nothing here**. It does not draw through `text.datatype`, and `unitext.library` has neither right-to-left text nor layout |
+
+**Conclusion.** A general renewal of text in AROS is worth it for AROS, is
+already being done by others, and would save this project little. X1 is small,
+compatible and avoids the largest piece we were about to write. So: no selection
+of our own in `native`; propose X1; until it is in the image, a mouse selection
+there stays in ISO-8859-1, and copying without a selection gives everything.
+
+#### MD4C: tabs, measured (X5)
+
+CommonMark asks for tabs to be kept in code, and its reference program keeps
+them. MD4C 0.6.0 does not: a defect of the parser, not a rule of the language
+nor our reading of it. How columns are *shown* is our layout's matter; what is
+*copied* is the file's.
+
+200,000 documents made at random of fences, lists, quotes, HTML and tabs
+(scratch copies; nothing here uses them):
+
+| Compared with MD4C 0.6.0 and only the correction 448 | Different |
+|---|---|
+| MD4C 0.6.0 with our recovery | 14,874, every one only in lines made of blanks |
+| MD4C `master` | 20; other corrections made since |
+
+With `master` our recovery finds nothing to do: the result with and without it
+is the same in all of them. So it can stay until the next release and does no
+harm after. The correction does not apply to 0.6.0 as it is: one of its three
+places has to be moved by hand. Conformance: 691 of 703 with 0.6.0, with or
+without the correction; 695 with `master`, where four differences go and two new
+ones (automatic links, the HTML filter) are not examined yet.
+
+#### MD4C as a port (X6)
+
+| Subject | Proposal |
+|---|---|
+| Form | `%fetch` beside the class that uses it, like `jpegxl` and `webp` in `workbench/classes/datatypes`. A library in contrib only if a second user appears |
+| Linking | static, as now. No `md4c.library` |
+| Version | a release by its tag, in one variable; the MIT licence installed with the class |
+| Integrity | a SHA-256, which needs X7. Until then the release archive and its sum written beside it |
+| Our changes | none needed. If one is, `md4c-0.6.0-aros.diff` in `patches_specs`, the original untouched, and the same change offered to MD4C |
+| Updating | change the variable, run the conformance examples and `code_indent`, explain each difference |
+| Benefit here | none while the class lives outside AROS: `tools/fetch_md4c.py` (46 lines) already pins and checks it |
+| Accepted when | builds for x86-64, i386 and m68k from an empty directory; the examples give the same on a big-endian machine |
+
+So the recipe belongs to the moment when a Markdown class enters AROS, and has
+to be agreed with whoever brings 2847.
+
+#### Pull request 2847
+
+It does in AROS what this project does beside it. Its class draws by itself,
+without `text.datatype`. From its description and source:
+
+| | `md4a.datatype` (2847) | here |
+|---|---|---|
+| Text shown | ISO-8859-1; the rest is a mark | Unicode; `native` as 2847 |
+| Copying | a rectangle or everything, ISO-8859-1 | text, with `UTF8` |
+| Pictures | small local BMP | not yet (U6) |
+| Links | inside the document and footnotes | inside the document |
+| Tested on | i386 | x86-64 |
+| MD4C | copied into the tree, `master` `f9e5eb2` | fetched, 0.6.0 |
+
+The review asks for what would be asked of us too: recognition that does not
+take other text files, m68k, documents taller than 4096 pixels, pictures left to
+the picture classes, MD4C fetched and not copied, and the design discussed first.
 
 ### F. FreeType in AROS
 
@@ -134,6 +278,8 @@ next: it changes no behaviour and would have saved two projects the diagnosis.
 | 7 | C3, C6, then C7 and C1c | recipes | step 4 | 8 processes without our semaphore for a long run, on SMP as well |
 | 8 | D7, D6, D5, D10, D11, T1, T2 | text.datatype 50.3 and others | a decision of the maintainers on D6 | as stated for each |
 | 9 | C8 in HarfBuzz, C12 in libunibreak | theirs | an answer from each project | no wrong picture without an error under refused allocations |
+| 10 | X1, and X7 apart from it | text.datatype 50.3 | the method agreed with the maintainers; D5 touches the same function | as stated for each |
+| 11 | X5, then X6 | MD4C's next release | that release; an understanding on 2847 | as stated for each |
 
 Steps 1 to 3 and 5 do not depend on each other. D5 and D6 share a version of
 text.datatype, but not a pull request: one is about locking, one about a function.

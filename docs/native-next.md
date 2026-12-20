@@ -186,7 +186,7 @@ research 0001 asked of it for a reader of documents.
 |---|---|---|---|---|
 | U1 | Whole document copied and saved as IFF with the `UTF8` chunk, in the three profiles; indentation of code kept | S | | **done 2026-12-19** |
 | U2 | Own lists of methods and triggers, and `DTM_TRIGGER`: back, next and previous link, open link; visible focus; forward if a client has a way to ask | M | | In MultiView, Tab shows the next link, also when it must scroll; Return opens it; Backspace returns to the exact earlier position, and still scrolls up when there is nowhere to return to |
-| U12 | Selection with the keyboard, Select All, and a selection of the class's own where the document is shown as text, so that `native` copies Unicode | M, L | D12 for the menu of MultiView | Text selected with keys equals the same text selected with the mouse, in the three profiles; moving and scrolling with the keys still works |
+| U12 | Selection with the keyboard, Select All, in the rich view. `native`: the mouse selection in Unicode by [X1](upstream-contributions.md#x-text-in-unicode-and-the-markdown-parser), not by a selection of its own, if the owner agrees | M | D12 for the menu of MultiView; X1 | Text selected with keys equals the same text selected with the mouse; moving and scrolling with the keys still works |
 | U8 | Fonts already installed used as substitutes for one another. No font is delivered: that is the system's matter (owner, 2026-12-19) | S | decision 1 | Greek, Cyrillic and Hebrew readable in `bidi` with the fonts of the AROS image |
 | U3 | External links through `openurl.library` | M | U2 for the keyboard | Only after a click or Return; `http`, `https`, `mailto`; no shell; address checked; without the library the user is told and nothing else changes |
 | U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | Each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
@@ -222,11 +222,18 @@ itself, editing.
 
 Order: U1, then U2 with U12, U8, U3, U4, U7, U5, U6.
 
-**Decision open**
+**Decisions open**
 
 1. U8: whether the class may choose among the fonts *already installed* (Open
    Sans and Bellefair are in the AROS image), or whether that choice too is the
-   system's. Nothing else waits for it.
+   system's. Nothing else waits for it. New on 2026-12-13: AROS has DejaVu Sans,
+   but the regular face alone, DejaVu Sans Mono and Noto. With an image that has
+   them the class as it is takes DejaVu Sans, so Greek, Hebrew and Arabic become
+   readable, but bold and italic lose their faces. Whole family first and
+   the others as substitutes would give both.
+2. `native` without a selection of its own, with X1 proposed to AROS instead
+   ([why](upstream-contributions.md#x-text-in-unicode-and-the-markdown-parser)).
+3. What to do about pull request 2847 of AROS, another Markdown class.
 
 ### What "done" means
 
