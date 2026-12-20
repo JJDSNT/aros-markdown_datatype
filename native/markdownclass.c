@@ -18,6 +18,7 @@
 #include <datatypes/datatypesclass.h>
 #include <datatypes/textclass.h>
 #include <devices/inputevent.h>
+#include <devices/rawkeycodes.h>
 
 #include <clib/alib_protos.h>
 #include <proto/exec.h>
@@ -26,6 +27,9 @@
 #include <proto/graphics.h>
 #include <proto/utility.h>
 #include <proto/datatypes.h>
+#ifndef AMDT_NO_VIEW
+#include <proto/keymap.h>
+#endif
 
 #include <aros/atomic.h>
 #include <aros/symbolsets.h>
@@ -35,6 +39,9 @@
 #include "amdt_selection.h"
 
 ADD2LIBS("datatypes/text.datatype", 0, struct Library *, TextBase)
+#ifndef AMDT_NO_VIEW
+ADD2LIBS("keymap.library", 0, struct Library *, KeymapBase)
+#endif
 
 #define G(o) ((struct Gadget *)(o))
 
@@ -128,7 +135,11 @@ static amdt_status RebuildLines(Class *cl, Object *o, struct List *linelist,
         amdt_textrows_free(&rows);
         return AMDT_OUT_OF_MEMORY;
     }
-    lines->rows = rows;
+    lines->rows           = rows;
+    lines->options        = options;
+    lines->options.cancel = NULL;
+    memcpy(lines->advance, advance, sizeof(advance));
+    lines->options.advance = lines->advance;
 
     {
         /* The superclass keeps pointers to the marked lines. Without a
@@ -475,6 +486,52 @@ static void Handle(Class *cl, Object *o, struct GadgetInfo *ginfo, enum ViewInpu
         ClipTextLater(result.text, result.length);
 }
 
+/* A key while the object is active, which it is after a click on it. Only what
+ * changes the selection is taken: any other key ends the activity and goes to
+ * the window, which scrolls and follows links. */
+static IPTR Key(Class *cl, Object *o, struct gpInput *msg)
+{
+    struct InputEvent *event = msg->gpi_IEvent;
+    ULONG              qualifier = event->ie_Qualifier & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT | IEQUALIFIER_CONTROL |
+                                   IEQUALIFIER_LALT | IEQUALIFIER_RALT | IEQUALIFIER_LCOMMAND | IEQUALIFIER_RCOMMAND);
+    BOOL               shift = qualifier && !(qualifier & ~(IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT));
+
+    if ((event->ie_Code & IECODE_UP_PREFIX) ||
+        (event->ie_Code >= RAWKEY_LSHIFT && event->ie_Code <= RAWKEY_RAMIGA))
+        return GMR_MEACTIVE;
+    switch (shift ? event->ie_Code : 0xffff)
+    {
+    case CURSORLEFT:
+        Handle(cl, o, msg->gpi_GInfo, VIEW_STEP, -1, 0);
+        return GMR_MEACTIVE;
+    case CURSORRIGHT:
+        Handle(cl, o, msg->gpi_GInfo, VIEW_STEP, 1, 0);
+        return GMR_MEACTIVE;
+    case CURSORUP:
+        Handle(cl, o, msg->gpi_GInfo, VIEW_LINE, -1, 0);
+        return GMR_MEACTIVE;
+    case CURSORDOWN:
+        Handle(cl, o, msg->gpi_GInfo, VIEW_LINE, 1, 0);
+        return GMR_MEACTIVE;
+    }
+#ifndef AMDT_NO_VIEW
+    if (qualifier == IEQUALIFIER_CONTROL || qualifier == IEQUALIFIER_RCOMMAND)
+    {
+        struct InputEvent plain = *event;
+        UBYTE             key;
+
+        plain.ie_NextEvent = NULL;
+        plain.ie_Qualifier = 0;
+        if (MapRawKey(&plain, &key, 1, NULL) == 1 && key == 'a')
+        {
+            Handle(cl, o, msg->gpi_GInfo, VIEW_ALL, 0, 0);
+            return GMR_MEACTIVE;
+        }
+    }
+#endif
+    return GMR_REUSE;
+}
+
 /* Also GM_HANDLEINPUT. */
 IPTR Markdown__GM_GOACTIVE(Class *cl, Object *o, struct gpInput *msg)
 {
@@ -503,6 +560,14 @@ IPTR Markdown__GM_GOACTIVE(Class *cl, Object *o, struct gpInput *msg)
         if (data->pressed)
             Handle(cl, o, msg->gpi_GInfo, VIEW_TICK, x, y);
     }
+    else if (event->ie_Class == IECLASS_RAWKEY)
+    {
+        if (!data->pressed)
+            retval = Key(cl, o, msg);
+    }
+    else if (event->ie_Class == IECLASS_RAWMOUSE && event->ie_Code != IECODE_NOBUTTON && !data->pressed &&
+             (event->ie_Code != SELECTDOWN || x < 0 || y < 0 || x >= msg->gpi_GInfo->gi_Domain.Width || y >= msg->gpi_GInfo->gi_Domain.Height))
+        retval = event->ie_Code & IECODE_UP_PREFIX ? GMR_MEACTIVE : GMR_REUSE; /* another gadget, or the menu */
     else if (event->ie_Class == IECLASS_RAWMOUSE && event->ie_Code == SELECTDOWN)
     {
         ULONG secs = event->ie_TimeStamp.tv_secs, micros = event->ie_TimeStamp.tv_micro;
@@ -515,7 +580,7 @@ IPTR Markdown__GM_GOACTIVE(Class *cl, Object *o, struct gpInput *msg)
     }
     else if (event->ie_Class == IECLASS_RAWMOUSE && event->ie_Code == SELECTUP)
     {
-        retval = GMR_NOREUSE;
+        /* Active from here on for the keys, unless the view has to go. */
         if (data->pressed)
         {
             char *text;
@@ -529,6 +594,8 @@ IPTR Markdown__GM_GOACTIVE(Class *cl, Object *o, struct gpInput *msg)
                 ViewSelection(data->view, &text, &length) == AMDT_OK && text)
                 ClipTextLater(text, length);
         }
+        if (data->failed || (si->si_Flags & DTSIF_DRAGSELECT))
+            retval = GMR_NOREUSE;
     }
     else if (event->ie_Class == IECLASS_RAWMOUSE && data->pressed)
         Handle(cl, o, msg->gpi_GInfo, VIEW_MOVE, x, y);
@@ -626,6 +693,76 @@ IPTR Markdown__OM_SET(Class *cl, Object *o, struct opSet *msg)
     }
 
     return retval;
+}
+
+#ifndef AMDT_NO_VIEW
+/* Clients read both lists when they open the object. What only the superclass
+ * knows is left out, as it does nothing here: searching, and selecting by a
+ * rectangle. */
+static const ULONG methods[] = { DTM_COPY, DTM_CLEARSELECTED, DTM_WRITE, DTM_PRINT, DTM_TRIGGER, ~0 };
+
+static const struct DTMethod triggers[] =
+{
+    { (STRPTR)"Next link",     (STRPTR)"NEXT_FIELD",     STM_NEXT_FIELD     },
+    { (STRPTR)"Previous link", (STRPTR)"PREV_FIELD",     STM_PREV_FIELD     },
+    { (STRPTR)"Open link",     (STRPTR)"ACTIVATE_FIELD", STM_ACTIVATE_FIELD },
+    { (STRPTR)"Back",          (STRPTR)"RETRACE",        STM_RETRACE        },
+    { NULL,                    NULL,                     0                  }
+};
+#endif
+
+IPTR Markdown__OM_GET(Class *cl, Object *o, struct opGet *msg)
+{
+#ifndef AMDT_NO_VIEW
+    switch (msg->opg_AttrID)
+    {
+    case DTA_Methods:
+        *msg->opg_Storage = (IPTR)methods;
+        return TRUE;
+    case DTA_TriggerMethods:
+        *msg->opg_Storage = (IPTR)triggers;
+        return TRUE;
+    }
+#endif
+    return DoSuperMethodA(cl, o, (Msg)msg);
+}
+
+IPTR Markdown__DTM_TRIGGER(Class *cl, Object *o, struct dtTrigger *msg)
+{
+#ifndef AMDT_NO_VIEW
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    enum ViewInput        input;
+
+    switch (msg->dtt_Function & STMF_METHOD_MASK)
+    {
+    case STM_NEXT_FIELD:     input = VIEW_NEXT;     break;
+    case STM_PREV_FIELD:     input = VIEW_PREVIOUS; break;
+    case STM_ACTIVATE_FIELD: input = VIEW_OPEN;     break;
+    case STM_RETRACE:        input = VIEW_BACK;     break;
+    default:                 return FALSE;
+    }
+    if (data->rich)
+    {
+        ObtainSemaphore(&si->si_Lock);
+        if (data->view)
+            Handle(cl, o, msg->dtt_GInfo, input, 0, 0);
+        Unlock(cl, o, msg->dtt_GInfo);
+    }
+    else if (input == VIEW_BACK)
+    {
+        /* Shown as text there are no links, but the key still scrolls. */
+        LONG           top = si->si_TopVert > si->si_VisVert ? si->si_TopVert - si->si_VisVert : 0;
+        struct TagItem tags[] = { { GA_ID, G(o)->GadgetID }, { DTA_TopVert, top }, { TAG_DONE, 0 } };
+        struct opSet   set = { OM_SET, tags, msg->dtt_GInfo };
+
+        DoMethodA(o, (Msg)&set);
+        Notify(o, msg->dtt_GInfo, tags);
+    }
+    return TRUE;
+#else
+    return DoSuperMethodA(cl, o, (Msg)msg);
+#endif
 }
 
 IPTR Markdown__GM_LAYOUT(Class *cl, Object *o, struct gpLayout *msg)
@@ -766,6 +903,42 @@ IPTR Markdown__DTM_WRITE(Class *cl, Object *o, struct dtWrite *msg)
         retval = WriteText(msg->dtw_FileHandle, text, length);
     free(text);
     return retval;
+}
+
+/* The superclass copies text marked in its lines: give it what the document
+ * has there, as Unicode too. This can be its copy process, while a process
+ * that holds si_Lock waits for it: no lock here. That same process keeps the
+ * lines from being replaced. */
+IPTR Markdown__TDTM_GETMARKED(Class *cl, Object *o, struct tdtGetMarked *msg)
+{
+    struct MarkdownData  *data  = INST_DATA(cl, o);
+    struct MarkdownLines *lines = data->lines;
+    amdt_selection        marked;
+    size_t                size = 0;
+    char                 *text, *latin;
+
+    if (!lines || msg->tgm_FirstLine < lines->line || msg->tgm_LastLine < msg->tgm_FirstLine ||
+        msg->tgm_LastLine >= lines->line + lines->rows.run_count)
+        return FALSE;
+    if (amdt_textrows_locate(data->doc, &lines->options, &lines->rows,
+                             msg->tgm_FirstLine - lines->line, msg->tgm_FirstPos,
+                             msg->tgm_LastLine - lines->line, msg->tgm_LastPos, &marked) != AMDT_OK ||
+        !marked.document || amdt_selection_copy(data->doc, &marked, NULL, 0, &size) != AMDT_OK ||
+        !size || size > MAX_TEXT)
+        return FALSE;
+    text  = AllocVec(size + 1, MEMF_ANY);
+    latin = AllocVec(2 * size, MEMF_ANY);
+    if (!text || !latin || amdt_selection_copy(data->doc, &marked, text, size + 1, &size) != AMDT_OK)
+    {
+        FreeVec(text);
+        FreeVec(latin);
+        return FALSE;
+    }
+    msg->tgm_Text    = latin;
+    msg->tgm_TextLen = amdt_text_latin1(text, size, latin);
+    msg->tgm_UTF8    = text;
+    msg->tgm_UTF8Len = size;
+    return TRUE;
 }
 
 IPTR Markdown__DTM_PRINT(Class *cl, Object *o, Msg msg)

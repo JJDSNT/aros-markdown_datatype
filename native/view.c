@@ -492,6 +492,23 @@ static amdt_status TakeSelection(struct MarkdownView *view, char **text, ULONG *
     return amdt_viewer_copy_selection(view->viewer, *text, size + 1, &size);
 }
 
+/* Links inside the document are followed by the viewer itself. */
+static amdt_status Opened(struct MarkdownView *view, const amdt_viewer_event *event, struct ViewResult *result)
+{
+    size_t      size;
+    amdt_status status;
+
+    if (event->action.kind != AMDT_ACTION_COPY_CODE)
+        return AMDT_OK;
+    status = amdt_action_copy_code(view->doc, event->action, NULL, 0, &size);
+    if (status != AMDT_OK)
+        return status;
+    if (!(result->text = malloc(size + 1)))
+        return AMDT_OUT_OF_MEMORY;
+    result->length = size;
+    return amdt_action_copy_code(view->doc, event->action, result->text, size + 1, &size);
+}
+
 static amdt_status DoHandle(struct Operation *op)
 {
     struct MarkdownView  *view   = op->view;
@@ -525,25 +542,45 @@ static amdt_status DoHandle(struct Operation *op)
         break;
     case VIEW_UP:
         status = amdt_viewer_up(viewer, op->x, op->y, &event);
-        if (status == AMDT_OK && event.action.kind == AMDT_ACTION_COPY_CODE)
-        {
-            size_t size;
-
-            status = amdt_action_copy_code(view->doc, event.action, NULL, 0, &size);
-            if (status == AMDT_OK)
-            {
-                if (!(result->text = malloc(size + 1)))
-                    return AMDT_OUT_OF_MEMORY;
-                result->length = size;
-                status = amdt_action_copy_code(view->doc, event.action, result->text, size + 1, &size);
-            }
-        }
+        if (status == AMDT_OK)
+            status = Opened(view, &event, result);
         break;
     case VIEW_CANCEL:
         amdt_viewer_cancel(viewer);
         break;
     case VIEW_CLEAR:
         status = amdt_viewer_selection_set(viewer, NULL);
+        break;
+    case VIEW_NEXT:
+    case VIEW_PREVIOUS:
+        status = amdt_viewer_bidi_focus_step(viewer, op->input == VIEW_NEXT ? 1 : -1);
+        break;
+    case VIEW_OPEN:
+        if (amdt_viewer_bidi_focus(viewer))
+        {
+            status = amdt_viewer_activate(viewer, amdt_viewer_bidi_focus(viewer), &event);
+            if (status == AMDT_OK)
+                status = Opened(view, &event, result);
+        }
+        break;
+    case VIEW_BACK:
+        if (!amdt_viewer_back(viewer))
+        {
+            ULONG page = was.height > 2 * VIEW_VERT_UNIT ? was.height - VIEW_VERT_UNIT : VIEW_VERT_UNIT;
+
+            status = amdt_viewer_scroll(viewer, was.scroll_x, was.scroll_y > page ? was.scroll_y - page : 0);
+        }
+        break;
+    case VIEW_STEP:
+    case VIEW_LINE:
+        status = op->input == VIEW_STEP ? amdt_viewer_bidi_step(viewer, op->x, 1) : amdt_viewer_bidi_vertical(viewer, op->x, 1);
+        if (status == AMDT_INVALID_ARGUMENT)
+            status = AMDT_OK; /* a document without text */
+        break;
+    case VIEW_ALL:
+        status = amdt_viewer_bidi_select_all(viewer);
+        if (status == AMDT_INVALID_ARGUMENT)
+            status = AMDT_OK;
         break;
     }
 
@@ -554,7 +591,8 @@ static amdt_status DoHandle(struct Operation *op)
         Publish(view);
         result->scrolled = result->redraw = TRUE;
     }
-    if (had != (s != NULL) || (s && memcmp(&before, s, sizeof(before))) || op->input == VIEW_UP)
+    if (had != (s != NULL) || (s && memcmp(&before, s, sizeof(before))) || op->input == VIEW_UP ||
+        op->input == VIEW_DOWN || op->input >= VIEW_NEXT) /* the caret and the focus are not compared */
         result->redraw = TRUE;
     return status;
 }

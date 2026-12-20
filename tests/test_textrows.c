@@ -137,7 +137,65 @@ int main(int argc, char **argv)
         CHECK(n == 26 && !memcmp(out, "a\tb\n\xe7\xe3o \"x\" ... (TM)(TM) e", n));
         puts("PASS plain text in ISO-8859-1");
     }
+    {
+        /* Every range of the rows: what is found must give, in ISO-8859-1,
+         * the bytes of that range without marks, rules and row ends. */
+        static const char md[] = "# T\xc3\xadtulo \xce\xb1\n\n- um\tdois **tr\xc3\xaas** \xe2\x80\xa6 fim\n- [x] e\xcc\x81\n\n> cita\n\n---\n\n"
+                                 "```\na:\n\tcc -o x\n```\n\n| A | Bb |\n|---|---:|\n| \xe6\xbc\xa2 | 1 |\n";
+        amdt_textrows rows; amdt_textrows_options o; amdt_selection s; uint32_t i, from, to, found = 0;
+        memset(&o, 0, sizeof(o)); o.width = 96; o.height = 8; o.baseline = 6; o.advance = advance;
+        CHECK(amdt_text_parse(md, sizeof(md) - 1, &doc) == AMDT_OK && amdt_textrows_build(doc, &o, &rows) == AMDT_OK);
+        for (from = 0; from < rows.run_count; ++from) for (to = from; to < rows.run_count; ++to) {
+            uint32_t p, q;
+            for (p = 0; p <= rows.runs[from].length; ++p) for (q = from == to ? p : 0; q <= rows.runs[to].length; ++q) {
+                CHECK(amdt_textrows_locate(doc, &o, &rows, from, p, to, q, &s) == AMDT_OK);
+                if (s.document) { ++found; CHECK(amdt_selection_valid(doc, &s)); }
+            }
+        }
+        CHECK(found);
+        for (i = 0; i < rows.run_count; ++i) {
+            const amdt_textrun *r = &rows.runs[i]; char utf8[256], latin[512]; size_t n, k, j = 0;
+            CHECK(amdt_textrows_locate(doc, &o, &rows, i, 0, i, r->length, &s) == AMDT_OK);
+            if (!s.document) continue; /* a mark or a rule */
+            CHECK(amdt_selection_copy(doc, &s, utf8, sizeof(utf8), &n) == AMDT_OK);
+            n = amdt_text_latin1(utf8, n, latin);
+            /* the run may begin with a mark and has spaces for a tab */
+            for (k = 0; k < n; ++k) {
+                if (latin[k] == '\t' || latin[k] == '\n' || latin[k] == ' ') continue;
+                while (j < r->length && rows.text[r->text + j] != latin[k]) ++j;
+                if (j == r->length) { fprintf(stderr, "run %u [%.*s] copy [%.*s]\n", (unsigned)i, (int)r->length, rows.text + r->text, (int)n, latin); CHECK(0); }
+                ++j;
+            }
+        }
+        i = rows.run_count - 1;
+        CHECK(amdt_textrows_locate(doc, &o, &rows, 0, 0, i, rows.runs[i].length, &s) == AMDT_OK);
+        { char utf8[512]; size_t n;
+          CHECK(amdt_selection_copy(doc, &s, utf8, sizeof(utf8) - 1, &n) == AMDT_OK); utf8[n] = 0;
+          CHECK(strstr(utf8, "T\xc3\xadtulo \xce\xb1") && strstr(utf8, "a:\n\tcc -o x") && strstr(utf8, "\xe6\xbc\xa2\t1")); }
+        CHECK(amdt_textrows_locate(doc, &o, &rows, 0, 0, i + 1, 0, &s) == AMDT_INVALID_ARGUMENT);
+        o.width = 40;
+        CHECK(amdt_textrows_locate(doc, &o, &rows, 0, 0, i, 0, &s) == AMDT_INVALID_ARGUMENT && !s.document);
+        amdt_textrows_free(&rows); amdt_free(doc);
+        {
+            /* a recipe: tabs belong to the rows they indent */
+            static const struct { uint32_t from, at, to, end; const char *want; } cut[] = {
+                {0, 0, 0, 4, "all:"}, {0, 0, 1, 0, "all:\n\t"}, {0, 0, 1, 2, "all:\n\tcc"}, {1, 0, 1, 2, "cc"},
+                {1, 0, 3, 2, "\tcc\n\n\t\trm"}, {1, 1, 3, 2, "c\n\n\t\trm"}, {0, 4, 1, 0, "" /* no character: the caller has its rows */}, {1, 0, 2, 0, "\tcc"},
+            };
+            static const char make[] = "```\nall:\n\tcc\n\n\t\trm\n```\n";
+            CHECK(amdt_text_parse(make, sizeof(make) - 1, &doc) == AMDT_OK && amdt_textrows_build(doc, &o, &rows) == AMDT_OK && rows.run_count == 4);
+            for (i = 0; i < sizeof(cut) / sizeof(cut[0]); ++i) {
+                char got[64] = ""; size_t n = 0;
+                CHECK(amdt_textrows_locate(doc, &o, &rows, cut[i].from, cut[i].at, cut[i].to, cut[i].end, &s) == AMDT_OK);
+                if (s.document) CHECK(amdt_selection_copy(doc, &s, got, sizeof(got) - 1, &n) == AMDT_OK);
+                got[n] = 0;
+                if (strcmp(got, cut[i].want)) { fprintf(stderr, "cut %u: got [%s] want [%s]\n", (unsigned)i, got, cut[i].want); failed = 1; }
+            }
+            amdt_textrows_free(&rows); amdt_free(doc);
+        }
+        puts("PASS document text behind the rows");
+    }
     if (failed) return 1;
-    puts("16 text row groups passed");
+    puts("17 text row groups passed");
     return 0;
 }

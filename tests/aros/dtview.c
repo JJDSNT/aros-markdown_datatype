@@ -14,6 +14,8 @@
  *   dtview flush FILE        the unused class leaves with all its memory
  *   dtview stress FILE N     open and dispose N times while layout runs
  *   dtview shot NAME         ask the host for a screenshot
+ *   dtview keys TEXT N       keys typed at that window: N times Tab to a link, and
+ *                           selections, to SYS:out/keys.log
  *   dtview window TEXT       wait for a window whose title contains TEXT
  * Results go to SYS:out/. */
 #include <stdio.h>
@@ -253,13 +255,16 @@ static int view(const char *file, const char *name)
     return ok ? 0 : 10;
 }
 
+/* Twice `count` rounds. What AROS takes once and keeps shows in the first half
+ * only; what is lost in every round shows in both, so the second one counts. */
 static int stress(const char *file, int count)
 {
-    LONG before = 0, after;
+    LONG before = 0, middle = 0, after;
     int i;
-    for (i = 0; i < count + 2; ++i) {
+    for (i = 0; i < 2 * count + 2; ++i) {
         struct Window *w;
         Object *o;
+        if (i == 2 + count) middle = AvailMem(MEMF_ANY);
         if (i == 2) before = AvailMem(MEMF_ANY); /* after two warm-up rounds */
         if (!(w = window())) return 20;
         if (!(o = show(w, file))) { CloseWindow(w); return 20; }
@@ -269,7 +274,7 @@ static int stress(const char *file, int count)
         CloseWindow(w);
     }
     after = AvailMem(MEMF_ANY);
-    printf("%s rounds=%d lost=%ld\n", file, count, (long)(before - after));
+    printf("%s rounds=%d lost=%ld first=%ld\n", file, count, (long)(middle - after), (long)(before - middle));
     return 0;
 }
 
@@ -295,7 +300,7 @@ static int clip_put(const char *text, LONG length)
 }
 
 /* Text of the first CHRS chunk. */
-static LONG clip_get(char *text, LONG size)
+static LONG clip_get_chunk(LONG id, char *text, LONG size)
 {
     struct IFFHandle *iff = AllocIFF();
     LONG length = -1;
@@ -303,7 +308,7 @@ static LONG clip_get(char *text, LONG size)
     if ((iff->iff_Stream = (IPTR)OpenClipboard(0))) {
         InitIFFasClip(iff);
         if (!OpenIFF(iff, IFFF_READ)) {
-            if (!StopChunk(iff, MAKE_ID('F','T','X','T'), MAKE_ID('C','H','R','S')) && !ParseIFF(iff, IFFPARSE_SCAN))
+            if (!StopChunk(iff, MAKE_ID('F','T','X','T'), id) && !ParseIFF(iff, IFFPARSE_SCAN))
                 length = ReadChunkBytes(iff, text, size);
             CloseIFF(iff);
         }
@@ -312,6 +317,8 @@ static LONG clip_get(char *text, LONG size)
     FreeIFF(iff);
     return length;
 }
+
+static LONG clip_get(char *text, LONG size) { return clip_get_chunk(MAKE_ID('C','H','R','S'), text, size); }
 
 static int clip(const char *file)
 {
@@ -389,6 +396,9 @@ static void mouse_result(FILE *log, struct Window *w, Object *o, const char *nam
     n = clip_get(text, sizeof(text));
     fprintf(log, "%s\t%s\t", name, ok && quiet ? "ok" : "timeout");
     for (i = 0; i < n; ++i) fputs(text[i] == '\n' ? "\\n" : text[i] == '\t' ? "\\t" : (char[]){ text[i], 0 }, log);
+    n = clip_get_chunk(MAKE_ID('U','T','F','8'), text, sizeof(text));
+    if (n >= 0) fputs("\tUTF8:", log);
+    for (i = 0; i < n; ++i) fputs(text[i] == '\n' ? "\\n" : text[i] == '\t' ? "\\t" : (char[]){ text[i], 0 }, log);
     fputc('\n', log);
     fflush(log);
 }
@@ -443,6 +453,14 @@ static int mouse(const char *file, const char *small, const char *norows)
     Delay(60);
     if (!(o = show(w, small)) || !settle(w, o) || !place(w, o, "fim", &x1, &y1)) return 20;
     drag(log, w, o, "below-text", x1, y1 + 120, x1, y1);
+    Delay(60);
+    if (!place(w, o, "Topo", &x1, &y1) || !place(w, o, "aqui", &x2, &y2)) return 20;
+    drag(log, w, o, "unicode", x1, y1, x2, y2);
+    Delay(60);
+    if (!place(w, o, "all:", &x1, &y1) || !place(w, o, "cc", &x2, &y2)) return 20;
+    drag(log, w, o, "makefile", x1, y1, x2, y2);
+    Delay(60);
+    if (!place(w, o, "fim", &x1, &y1)) return 20;
     RemoveDTObject(w, o); DisposeDTObject(o);
     Delay(60);
     if (!(o = show(w, norows)) || !settle(w, o)) return 20;
@@ -675,6 +693,107 @@ static void rich_state(FILE *log, struct Window *w, Object *o, const char *part)
     fflush(log);
     snprintf(name, sizeof(name), "rich-%s", part);
     shot(name);
+}
+
+/* ---- the keyboard, in the window of another program ---- */
+
+static struct Window *window_of(const char *text)
+{
+    struct Screen *s = LockPubScreen(NULL);
+    struct Window *w, *found = NULL;
+    ULONG lock = LockIBase(0);
+    if (s) for (w = s->FirstWindow; w; w = w->NextWindow) if (w->Title && strstr((char *)w->Title, text)) found = w;
+    UnlockIBase(lock);
+    if (s) UnlockPubScreen(NULL, s);
+    return found; /* the test ends before that program does */
+}
+
+static ULONG inner_pixels(struct Window *w)
+{
+    int width = w->Width - w->BorderLeft - w->BorderRight, height = w->Height - w->BorderTop - w->BorderBottom, i;
+    ULONG *pixels = malloc(width * height * 4), hash = 2166136261u;
+    if (!pixels) return 0;
+    ReadPixelArray(pixels, 0, 0, width * 4, w->RPort, w->BorderLeft, w->BorderTop, width, height, RECTFMT_ARGB);
+    for (i = 0; i < width * height; ++i) hash = (hash ^ (pixels[i] & 0xffffff)) * 16777619u;
+    free(pixels);
+    return hash;
+}
+
+/* The picture once it has been the same for a while, at most 4 seconds. */
+static ULONG quiet_pixels(struct Window *w)
+{
+    ULONG hash = inner_pixels(w), next;
+    int same = 0, i;
+    for (i = 0; i < 100 && same < 8; ++i) {
+        Delay(2);
+        next = inner_pixels(w);
+        same = next == hash ? same + 1 : 0;
+        hash = next;
+    }
+    return hash;
+}
+
+static void key(FILE *log, struct Window *w, const char *name, const char *input)
+{
+    static char text[16384];
+    int ok = host(name, input), active;
+    ULONG hash = quiet_pixels(w);
+    LONG n, i;
+    /* a copy is made by another process: wait for it */
+    for (i = 0; i < 25 && (n = clip_get_chunk(MAKE_ID('U','T','F','8'), text, sizeof(text))) < 0 && strstr(name, "copy"); ++i) Delay(2);
+    active = IntuitionBase->ActiveWindow == w;
+    fprintf(log, "%s\t%s\t%08lx\t%d\t%ld\t", name, ok && active ? "ok" : "timeout", (unsigned long)hash, (int)w->MouseX >= 0, (long)n);
+    for (i = 0; i < n && i < 60; ++i) fputs(text[i] == '\n' ? "\\n" : text[i] == '\t' ? "\\t" : (char[]){ text[i], 0 }, log);
+    fputc('\n', log);
+    fflush(log);
+}
+
+static int keys(const char *title, const char *tabs)
+{
+    struct Window *w = window_of(title);
+    FILE *log = fopen("SYS:out/keys.log", "w");
+    char input[1024], name[32];
+    int i, n = atoi(tabs), x, y;
+    if (!w || !log || n < 1 || n > 60) return 20;
+    ActivateWindow(w);
+    key(log, w, "keys-start", "search --onlyvisible --name AROS windowfocus");
+    strcpy(input, "key");
+    for (i = 0; i < n; ++i) strcat(input, " Tab");
+    key(log, w, "keys-tab", input);
+    shot("keys-focus");
+    key(log, w, "keys-return", "key Return");
+    shot("keys-opened");
+    key(log, w, "keys-back", "key BackSpace");
+    key(log, w, "keys-previous", "key shift+Tab");
+    key(log, w, "keys-next", "key Tab");
+    key(log, w, "keys-home", "key Home");
+    key(log, w, "keys-plain-down", "key Down");
+    key(log, w, "keys-plain-home", "key Home");
+    /* in the first paragraph, below the title */
+    x = w->LeftEdge + w->BorderLeft + 60; y = w->TopEdge + w->BorderTop + 60;
+    snprintf(input, sizeof(input), "mousemove %d %d sleep 0.06 mousedown 1 sleep 0.06 mouseup 1", x, y);
+    key(log, w, "keys-click", input);
+    key(log, w, "keys-extend", "key shift+Right shift+Right shift+Right shift+Right shift+Right");
+    key(log, w, "keys-active-down", "key Down"); /* not for the object: the window scrolls */
+    key(log, w, "keys-active-home", "key Home");
+    clip_put("none", 4);
+    key(log, w, "keys-extend-copy", "key Super_R+c");
+    key(log, w, "keys-scroll", "key Down");
+    key(log, w, "keys-home2", "key Home");
+    key(log, w, "keys-click2", input);
+    key(log, w, "keys-down", "key shift+Down");
+    shot("keys-selected");
+    key(log, w, "keys-all", "key ctrl+a");
+    shot("keys-all");
+    clip_put("none", 4);
+    key(log, w, "keys-all-copy", "key Super_R+c");
+    for (i = 0; i < 3; ++i) { /* the focus goes round without a click as well */
+        snprintf(name, sizeof(name), "keys-more%d", i);
+        key(log, w, name, "key Tab");
+    }
+    fputs("complete\n", log);
+    fclose(log);
+    return 0;
 }
 
 static int rich(const char *file, const char *steps)
@@ -1018,6 +1137,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "stress") && argc == 4) rc = stress(argv[2], atoi(argv[3]));
     else if (!strcmp(argv[1], "shot")) rc = shot(argv[2]) ? 0 : 10;
     else if (!strcmp(argv[1], "window")) rc = wait_window(argv[2]);
+    else if (!strcmp(argv[1], "keys") && argc == 4) rc = keys(argv[2], argv[3]);
     else if (!strcmp(argv[1], "rich") && argc == 4) rc = rich(argv[2], argv[3]);
     else if (!strcmp(argv[1], "cost")) rc = cost(argv[2]);
     else if (!strcmp(argv[1], "expunge")) rc = expunge(argv[2]);

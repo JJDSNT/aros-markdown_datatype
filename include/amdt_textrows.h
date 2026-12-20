@@ -1,6 +1,6 @@
 #ifndef AMDT_TEXTROWS_H
 #define AMDT_TEXTROWS_H
-#include "amdt.h"
+#include "amdt_selection.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -41,6 +41,18 @@ amdt_status amdt_text_parse(const void *bytes, size_t length, amdt_document **ou
 amdt_status amdt_textrows_build(const amdt_document *doc, const amdt_textrows_options *options,
                                 amdt_textrows *out);
 void amdt_textrows_free(amdt_textrows *rows);
+/* What of the document the text from byte first_at of run first_run up to byte
+ * last_at of run last_run stands for. A tab is no byte of the rows but a gap
+ * before a run: it belongs to what is before that run, and at the start of the
+ * first row only to a range of several rows. `rows`
+ * was built from doc with the same options; that is compared, and gives
+ * AMDT_INVALID_ARGUMENT if not so. Makes the rows again up to there, so that
+ * they need no memory for this. out->document is NULL if the bytes are only
+ * marks and rules, which are not text of the document. */
+amdt_status amdt_textrows_locate(const amdt_document *doc, const amdt_textrows_options *options,
+                                 const amdt_textrows *rows,
+                                 uint32_t first_run, uint32_t first_at,
+                                 uint32_t last_run, uint32_t last_at, amdt_selection *out);
 /* The same conversion for plain text, keeping line feeds and tabs. The
  * output can have 4 bytes for 3 of the input: give it 2 * length. Returns
  * its length. */

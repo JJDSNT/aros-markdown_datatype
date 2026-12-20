@@ -16,7 +16,7 @@ make sanitize
 printf '# Ação **forte**\n' | build/amdt-dump --gfm -
 ```
 
-The fetch command downloads five unmodified files of MD4C v0.6.0 from the
+The fetch command downloads five files of MD4C v0.6.0 (one is then patched: [X5](upstream-contributions.md#md4c-tabs-measured-x5)) from the
 exact release commit `7fc1815a5eeba2af7d6120a76202bf59f3b6e6e4` and verifies
 every SHA-256 against `tools/fetch_md4c.py`. The four source/header files and
 upstream MIT license remain in the ignored dependency directory. The original

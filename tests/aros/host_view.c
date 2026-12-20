@@ -1,6 +1,8 @@
 /* What the view of the class must show and copy, from the same renderer on
  * the host. Positions are in pixels of the view, "top" in scroll units.
  *   host_view plan FONTDIR FILE WIDTH HEIGHT          mouse steps and results
+ *   host_view tabs FONTDIR FILE WIDTH HEIGHT          how many steps of the focus lead
+ *                                                     to the first link that scrolls
  *   host_view png FONTDIR FILE WIDTH HEIGHT TOP OUT [X1 Y1 X2 Y2]   a picture,
  *                                                     after that selection */
 #include "../../tools/host_fonts.h"
@@ -88,6 +90,15 @@ int main(int argc,char **argv)
         OK(amdt_action_copy_code(doc,e.action,buffer,sizeof(buffer),&n)); result("code",top,x,y,x,y,0,buffer,n);
         /* held below the view: it scrolls for as long as the host holds */
         at(0); printf("hold 0 100 200 100 %u 1\t+\t*\n",height+30);
+    } else if(!strcmp(argv[1],"tabs")) {
+        unsigned steps=0; amdt_viewer_event e; amdt_viewer_state before,after;
+        do {
+            if(++steps>200) return 1;
+            OK(amdt_viewer_bidi_focus_step(v,1)); OK(amdt_viewer_state_get(v,&before));
+            OK(amdt_viewer_activate(v,amdt_viewer_bidi_focus(v),&e)); OK(amdt_viewer_state_get(v,&after));
+            if(after.can_back) (void)amdt_viewer_back(v);
+        } while(e.navigation.kind!=AMDT_NAV_ANCHOR || after.scroll_y<before.scroll_y+height/2);
+        printf("%u\n",steps);
     } else {
         amdt_cairo_bitmap *b; amdt_viewer_event e;
         if(argc<8) return 2;

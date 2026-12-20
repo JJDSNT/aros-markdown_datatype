@@ -7,7 +7,16 @@
 
 #define MAX_LEVELS 64u
 
+/* Looks for the document text behind some bytes of the rows. */
 typedef struct {
+    uint32_t first, limit;           /* bytes of the text */
+    uint32_t last_run, indented_run; /* AMDT_NONE: no tabs before the first */
+    amdt_caret start, end;
+    int found;
+} locator;
+
+typedef struct {
+    locator *locate; /* NULL when the rows are wanted */
     const amdt_document *doc;
     const amdt_textrows_options *opt;
     amdt_textrows out;
@@ -220,6 +229,37 @@ static int needs_gap(const builder *b, uint32_t a, uint32_t c)
     return !(tight && top[0] == top[1]);
 }
 
+/* `count` bytes were just added for `used` bytes of a node. A character that
+ * gives none belongs to the one before it. */
+static void note(builder *b, uint32_t count, uint32_t node, uint32_t offset, uint32_t used)
+{
+    locator *l = b->locate;
+    uint32_t at = b->out.text_length - count;
+    if (!l) return;
+    if (!l->found && count && at < l->limit && at + count > l->first) {
+        l->start.node = node; l->start.offset = offset;
+        l->found = 1;
+    }
+    if (l->found && (at < l->limit || (!count && at == l->limit))) {
+        l->end.node = node; l->end.offset = offset + used;
+    }
+}
+
+/* A tab before the next run. */
+static void note_tab(builder *b, const amdt_fragment *f)
+{
+    locator *l = b->locate;
+    uint32_t next = b->out.run_count;
+    if (!l) return;
+    if (!l->found && next == l->indented_run && next == b->row_first) {
+        l->start.node = f->node; l->start.offset = f->offset;
+        l->found = 1;
+    }
+    if (l->found && next <= l->last_run) {
+        l->end.node = f->node; l->end.offset = f->offset + f->length;
+    }
+}
+
 static uint32_t run_style(amdt_style s)
 {
     uint32_t r = 0;
@@ -242,19 +282,24 @@ static int put_line(builder *b, const amdt_layout *layout, const amdt_line *line
         uint32_t style = run_style(f->style), x = f->x;
         amdt_view text;
         size_t at, used;
-        if (f->flags & AMDT_FRAGMENT_TAB) continue;
+        if (f->flags & AMDT_FRAGMENT_TAB) { note_tab(b, f); continue; }
         if (x > AMDT_TEXTROWS_MAX_X) continue;
         x += shift;
         if (f->flags & AMDT_FRAGMENT_SPACE) {
+            uint32_t before = b->out.text_length;
             if (!put(b, x, style, " ", 1)) return 0;
+            if (b->out.text_length != before) note(b, 1, f->node, f->offset, f->length);
             continue;
         }
         text = amdt_string(b->doc, amdt_get_node(b->doc, f->node)->text);
         for (at = 0; at < f->length; at += used) {
             char bytes[4];
             size_t count, k;
+            uint32_t before = b->out.text_length;
             used = convert((const unsigned char *)text.data + f->offset + at, f->length - at, bytes, &count);
             if (!put(b, x, style, bytes, (uint32_t)count)) return 0;
+            if (!count || b->out.text_length != before)
+                note(b, (uint32_t)count, f->node, (uint32_t)(f->offset + at), (uint32_t)used);
             for (k = 0; k < count; ++k) x += b->opt->advance[(unsigned char)bytes[k]];
         }
     }
@@ -267,8 +312,8 @@ static amdt_kind row_group(const builder *b, uint32_t block)
         amdt_get_node(b->doc, parent_of(b, block))->kind : AMDT_DOCUMENT;
 }
 
-amdt_status amdt_textrows_build(const amdt_document *doc, const amdt_textrows_options *options,
-                                amdt_textrows *out)
+static amdt_status build(const amdt_document *doc, const amdt_textrows_options *options,
+                         amdt_textrows *out, locator *locate)
 {
     amdt_textrows_options opt;
     amdt_layout_options lo;
@@ -281,7 +326,7 @@ amdt_status amdt_textrows_build(const amdt_document *doc, const amdt_textrows_op
         !options->baseline || options->baseline >= options->height) return AMDT_INVALID_ARGUMENT;
     opt = *options;
     memset(&b, 0, sizeof(b));
-    b.doc = doc; b.opt = &opt;
+    b.doc = doc; b.opt = &opt; b.locate = locate;
     b.digit = opt.advance['0']; b.indent = 4 * b.digit;
     if (opt.width < 8 * b.digit) opt.width = 8 * b.digit;
     amdt_layout_options_init(&lo);
@@ -293,7 +338,8 @@ amdt_status amdt_textrows_build(const amdt_document *doc, const amdt_textrows_op
     lo.cancel = opt.cancel; lo.cancel_context = opt.cancel_context;
     /* One child of the document at a time: the layout of the whole is many
      * times larger than the rows that remain. */
-    for (id = amdt_get_node(doc, 0)->first_child; id != AMDT_NONE && b.error == AMDT_OK;
+    for (id = amdt_get_node(doc, 0)->first_child; id != AMDT_NONE && b.error == AMDT_OK &&
+         !(locate && b.out.text_length > locate->limit);
          id = amdt_get_node(doc, id)->next_sibling) {
         b.error = amdt_layout_build_subtree(doc, id, &lo, &layout);
         if (b.error != AMDT_OK) break;
@@ -316,6 +362,44 @@ amdt_status amdt_textrows_build(const amdt_document *doc, const amdt_textrows_op
     if (b.error != AMDT_OK) { amdt_textrows_free(&b.out); return b.error; }
     *out = b.out;
     return AMDT_OK;
+}
+
+amdt_status amdt_textrows_build(const amdt_document *doc, const amdt_textrows_options *options,
+                                amdt_textrows *out)
+{
+    return build(doc, options, out, NULL);
+}
+
+amdt_status amdt_textrows_locate(const amdt_document *doc, const amdt_textrows_options *options,
+                                 const amdt_textrows *rows,
+                                 uint32_t first_run, uint32_t first_at,
+                                 uint32_t last_run, uint32_t last_at, amdt_selection *out)
+{
+    amdt_textrows again;
+    locator l;
+    amdt_status status;
+    uint32_t start, end, i;
+    if (!out) return AMDT_INVALID_ARGUMENT;
+    memset(out, 0, sizeof(*out));
+    if (!rows || first_run > last_run || last_run >= rows->run_count ||
+        first_at > rows->runs[first_run].length || last_at > rows->runs[last_run].length) return AMDT_INVALID_ARGUMENT;
+    /* Empty runs have no place in the text: the text goes on after them. */
+    for (i = first_run; i < last_run && !rows->runs[i].length; ++i) first_at = 0;
+    start = rows->runs[i].length ? rows->runs[i].text + first_at : 0;
+    for (end = last_run; end > i && !rows->runs[end].length; --end) last_at = rows->runs[end - 1].length;
+    end = rows->runs[end].length ? rows->runs[end].text + last_at : start;
+    if (start > end) return AMDT_INVALID_ARGUMENT;
+    memset(&l, 0, sizeof(l));
+    l.first = start; l.limit = end; l.last_run = last_run; l.indented_run = AMDT_NONE;
+    if (!first_at)
+        for (; i < last_run; ++i)
+            if (rows->runs[i].last) { l.indented_run = first_run; break; }
+    status = build(doc, options, &again, &l);
+    if (status != AMDT_OK) return status;
+    if (again.text_length < end || (end && memcmp(again.text, rows->text, end))) status = AMDT_INVALID_ARGUMENT;
+    else if (l.found) status = amdt_selection_init(doc, l.start, l.end, out);
+    amdt_textrows_free(&again);
+    return status;
 }
 
 void amdt_textrows_free(amdt_textrows *rows)

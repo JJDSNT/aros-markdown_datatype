@@ -111,7 +111,7 @@ The last column points to the [work list](#functional-work).
 | Inline code; blocks with backticks, tildes, indented (R2) | Q | Q | Q | Q | pictures; seen | `native`: no frame; lines cut at 65535 pixels | |
 | Language name; colours for C, C++, Java, JavaScript, TypeScript, Python, JSON (R2) | Q | x | Q | Q | pictures; seen | other names are shown without colours, shell and ARexx among them | U13 |
 | HTML, inline and blocks (R4) | Q | Q | Q | Q | seen: shown as text, on purpose | never interpreted | |
-| Footnotes, admonitions | - | - | - | - | seen: `[^1]` stays as written | neither CommonMark nor the GFM specification has them | U14 |
+| Footnotes, admonitions | - | - | - | - | seen: `[^1]` stays as written | neither CommonMark nor the GFM specification has them; MD4C 0.6.0 reads footnotes (`MD_FLAG_FOOTNOTES`), not admonitions | U14 (footnotes) |
 
 ### Selection and clipboard
 
@@ -120,9 +120,9 @@ The last column points to the [work list](#functional-work).
 | Characters, with the mouse, scrolling at the edge (R2) | Q | Q | Q | Q | `run.sh`, `rich.sh`, with a real X pointer; seen | | |
 | Word, by double click (R2) | Q | Q | Q | Q | the same; seen | | |
 | Line, paragraph | - | - | - | - | | no triple click | U17 |
-| With the keyboard | E | - | - | - | engine: `test_bidi_viewer` | MultiView keeps the cursor keys for scrolling | U12 |
-| Select all | E | - | - | - | seen: MultiView answers "not supported yet" whatever the class does | B: [D12](upstream-contributions.md#d-datatypes-and-intuition-aros-core). Copy with nothing selected takes the whole document | U12 |
-| Copy the selection (R2) | Q | P | Q | Q | seen: `CHRS` in ISO-8859-1 and `UTF8` with the original bytes | `native`: ISO-8859-1 only, copied by the superclass ([why](aros-bugs-and-limitations.md#textdatatype-copies-and-saves-only-iso-8859-1-seen)) | U12 |
+| With the keyboard | Q | - | Q | Q | `rich.sh`: in MultiView, after a click, Shift with a cursor key; five steps copy five characters, as with the mouse | only after a click in the view: a key never reaches an inactive object. Cursor keys without Shift still scroll | |
+| Select all | Q | - | Q | Q | `rich.sh`: Ctrl-A after a click, then Copy, gives byte by byte the FTXT of the whole document | the Select All of MultiView's menu still answers "not supported yet" B: [D12](upstream-contributions.md#d-datatypes-and-intuition-aros-core). Copy with nothing selected takes the whole document | U12 |
+| Copy the selection (R2) | Q | P | Q | Q | seen: `CHRS` in ISO-8859-1 and `UTF8` with the original bytes | `native`: ISO-8859-1 with the `text.datatype` of today; Unicode and tabs with [X1](upstream-contributions.md#marked-text-from-the-subclass-x1), run here, in no image yet ([why](aros-bugs-and-limitations.md#textdatatype-copies-and-saves-only-iso-8859-1-seen)) | U12 |
 | Copy the whole document (R2, R5) | Q | Q | Q | Q | `run.sh`, `rich.sh`: the clipboard equals, byte by byte, the FTXT made on the host, with Greek, Hebrew, Arabic, Han and an emoji | [what is copied](native-class.md#clipboard-and-iff) | |
 | Copy a code block with its icon (R2) | Q | - | Q | Q | `rich.sh`; seen | no sign that it was copied | U4 |
 | Order of right-to-left text in copies (R5) | Q | P | Q | Q | seen: a Hebrew line selected from right to left is copied in the order of the file | `native`: `?` in a mouse selection | U12 |
@@ -132,9 +132,9 @@ The last column points to the [work list](#functional-work).
 
 | Feature (gate) | Engine | native | cairo | bidi | Evidence and tests | Limits | Work |
 |---|---|---|---|---|---|---|---|
-| Inside the document, with the mouse (R4) | Q | - | Q | Q | `rich.sh`; seen | `native`: looks like a link, does nothing | U2 |
-| Back and forward, to the earlier position (R4) | E | - | - | - | seen: Backspace scrolls a page up | MultiView offers "back" to a class that announces `STM_RETRACE`; it has no key for "forward" | U2 |
-| Next link, open link, with the keyboard (R4) | P | - | - | - | seen: Tab and Return do nothing. The engine opens a given link; it has no "next link" and draws no focus | MultiView calls `STM_NEXT_FIELD`, `STM_PREV_FIELD`, `STM_ACTIVATE_FIELD` if announced | U2 |
+| Inside the document, with the mouse (R4) | Q | - | Q | Q | `rich.sh`; seen | `native`: looks like a link, does nothing | U18 |
+| Back and forward, to the earlier position (R4) | Q | - | P | P | `rich.sh`: Backspace returns to the same picture, outline included; with nothing to return to, a page up | MultiView has no key for "forward"; the engine has none either. `native`: nothing | U18 |
+| Next link, open link, with the keyboard (R4) | Q | - | Q | Q | `test_bidi_viewer`: every link and copy button in both directions and around, in tables and lists, a link that wraps, an empty link skipped; `rich.sh`: Tab to a link that scrolls, Return follows it, Shift-Tab and Tab, Tab after a selection | `native`: nothing, as it has no links | U18 |
 | External addresses (R4) | P | - | - | - | seen: nothing happens. The engine tells `http`, `https`, `mailto` | `openurl.library` is optional and must be looked for at run time | U3 |
 | Another document, `other.md`, `other.md#part` (R4) | P | - | - | - | seen: nothing happens. The engine says "relative" | needs the place of the document and a way to change it | U5 |
 | Unknown schemes, bad targets (R4, R5) | Q | - | P | P | seen: `javascript:` and a missing heading do nothing | safe, but the user is not told why | U4 |
@@ -153,9 +153,9 @@ The last column points to the [work list](#functional-work).
 
 | Feature (gate) | Engine | native | cairo | bidi | Evidence and tests | Limits | Work |
 |---|---|---|---|---|---|---|---|
-| Scrolling, both directions; wheel; cursor, page, Home, End (R2) | Q | Q | Q | Q | `rich.sh`, `run.sh`; keys and wheel seen | the keys are those of MultiView, and have no automatic test | |
+| Scrolling, both directions; wheel; cursor, page, Home, End (R2) | Q | Q | Q | Q | `rich.sh`: Down and Home in MultiView before a click, while the object is active and after a copy; wheel, space and Page Down seen | the keys are those of MultiView | |
 | New layout when the window changes (R2) | Q | Q | Q | Q | `rich.sh`, `run.sh` | | |
-| Search (R5) | - | B | B | B | seen: the three commands of the menu do nothing | [D6](upstream-contributions.md#d-datatypes-and-intuition-aros-core): `text.datatype` announces it, so our class does too | U7 |
+| Search (R5) | - | B | - | - | seen: in `native` the three commands of the menu do nothing | [D6](upstream-contributions.md#d-datatypes-and-intuition-aros-core): `text.datatype` announces it, and `native` passes its list on; `cairo` and `bidi` no longer announce it | U7 |
 | Greek, Cyrillic, Hebrew, Arabic (R5) | Q | x | **P** | **P** | pictures with DejaVu; seen | **with the fonts of the AROS image every letter is a mark:** the class looks only for DejaVu, which is not there, and Vera, which has Latin only. Open Sans (Greek, Cyrillic) and Bellefair (Hebrew) are in the image and are not used; nothing there has Arabic. With DejaVu in `FONTS:TrueType` they are right; `cairo` marks right-to-left scripts by design | **U8** |
 | CJK, Devanagari, emoji (R5) | Q | x | P | P | seen: marks, also with DejaVu | the engine takes substitute fonts; the class gives it none. Colour emoji: not done | U8, U9 |
 | Characters without a glyph (R5) | Q | q | Q | Q | seen: grey marks, one for each | the number is not told | U4 |
@@ -170,7 +170,7 @@ The last column points to the [work list](#functional-work).
 | Raw save (R2) | | Q | Q | Q | equal to the source | | |
 | IFF save of the whole document (R2) | | Q | Q | Q | `run.sh`, `rich.sh`: equal to the FTXT made on the host | | |
 | Printing (R2) | | P | P | P | `run.sh`, with a device of the test | plain text, ISO-8859-1; no real printer was ever used; `PrintDTObjectA()` crashes (B, D1) | U11 |
-| Methods and attributes told to clients (R1) | | P | P | P | source | the lists of `text.datatype` pass through, search and `DTM_SELECT` included, which do nothing | U2, U7 |
+| Methods and attributes told to clients (R1) | | P | Q | Q | `rich.sh`: MultiView uses the four triggers | `native`: the lists of `text.datatype` pass through, search and `DTM_SELECT` included, which do nothing | U7 |
 | Life cycle, several objects, refused memory, expunge (R5) | Q | Q | Q | Q | `run.sh`, `rich.sh` | B: FreeType without memory; copying with several processors | A5 |
 | Use inside other programs | E | q | q | q | `dtview` of the tests is such a client | from a file or the clipboard only: `datatypes.library` has no source in memory | U16 |
 
@@ -185,14 +185,15 @@ research 0001 asked of it for a reader of documents.
 | Id | Work | Effort | Depends on | Accepted when |
 |---|---|---|---|---|
 | U1 | Whole document copied and saved as IFF with the `UTF8` chunk, in the three profiles; indentation of code kept | S | | **done 2026-12-19** |
-| U2 | Own lists of methods and triggers, and `DTM_TRIGGER`: back, next and previous link, open link; visible focus; forward if a client has a way to ask | M | | In MultiView, Tab shows the next link, also when it must scroll; Return opens it; Backspace returns to the exact earlier position, and still scrolls up when there is nowhere to return to |
-| U12 | Selection with the keyboard, Select All, in the rich view. `native`: the mouse selection in Unicode by [X1](upstream-contributions.md#x-text-in-unicode-and-the-markdown-parser), not by a selection of its own, if the owner agrees | M | D12 for the menu of MultiView; X1 | Text selected with keys equals the same text selected with the mouse; moving and scrolling with the keys still works |
-| U8 | Fonts already installed used as substitutes for one another. No font is delivered: that is the system's matter (owner, 2026-12-19) | S | decision 1 | Greek, Cyrillic and Hebrew readable in `bidi` with the fonts of the AROS image |
-| U3 | External links through `openurl.library` | M | U2 for the keyboard | Only after a click or Return; `http`, `https`, `mailto`; no shell; address checked; without the library the user is told and nothing else changes |
+| U2, U12 | Keyboard: focus, links, back; selection and Select All in the rich view | M | | **done 2026-12-20** for `cairo` and `bidi`, [how](native-class.md#keyboard). Open: forward, which no client asks for; Select All from MultiView's menu (D12) |
+| U8 | Fonts already installed used as substitutes for one another. No font is delivered: that is the system's matter (owner, 2026-12-19) | S | approved | Greek, Cyrillic and Hebrew readable in `bidi` with the fonts of the AROS image |
+| U18 | Links and navigation in `native`: a link inside the document followed with the mouse, Tab, Shift-Tab, Return and Backspace, with the engine `native` already has and the drawing of `text.datatype` | M | | In MultiView with `PROFILE=native`, the same steps as U2 pass: Tab shows a link, also when it must scroll; Return follows it; Backspace returns to the exact place; a click on a link follows it |
+| U3 | External links through `openurl.library` | M | | Only after a click or Return; `http`, `https`, `mailto`; no shell; address checked; without the library the user is told and nothing else changes |
 | U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | Each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
-| U5 | Relative links to documents and parts of them, with the way back between documents | L | U2 | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
+| U5 | Relative links to documents and parts of them, with the way back between documents | L | | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
 | U6 | Local pictures through the picture DataTypes, with a limit of size and alternative text in a frame | L | | `square.png` is drawn in its place, also after a new layout; missing, damaged and huge files show the alternative text; nothing is fetched from the network |
-| U7 | Search in the view, over the three commands MultiView already has | M | U2 for `DTM_TRIGGER` | Finds across styles and lines, scrolls to it and selects it; next and previous; until then the class does not announce it |
+| U7 | Search in the view, over the three commands MultiView already has | M | | Finds across styles and lines, scrolls to it and selects it; next and previous; until then the class does not announce it |
+| U14 | Footnotes, through `MD_FLAG_FOOTNOTES` of MD4C 0.6.0: the mark links to the note and the note back to the mark, also through the way back of U2 (Backspace), in the three profiles | M | U18 for `native` | `[^1]` is drawn as a mark and the notes at the end; both ways followed with mouse and keys; copies and saves keep the text; the conformance of the other examples does not change |
 
 **Later**
 
@@ -203,7 +204,6 @@ research 0001 asked of it for a reader of documents.
 | U11 | Printing of the rich view; a real printer | L | text printing is there. A test with a real driver belongs to A5 |
 | U17 | Selection by line and paragraph, with the mouse | S | characters and words are there |
 | U13 | Colours for shell, ARexx, assembler and others | S each | shown without colours |
-| U14 | Footnotes | M | outside both specifications |
 | U15 | The gaps of MD4C in GFM | M | upstream, first in MD4C. The loss of table content is the first of them |
 | U16 | Source in memory, text added to an open document | L | no client has asked; `datatypes.library` would have to change |
 
@@ -220,20 +220,37 @@ itself, editing.
 - `native` is not left without clipboard, search, links or navigation merely
   because its engine is simpler.
 
-Order: U1, then U2 with U12, U8, U3, U4, U7, U5, U6.
+Order: U1, then U2 with U12, U8, U18, U3, U4, U7, U5, U6, U14 (U18 and U14 added on 2026-12-20).
+
+**Decided by the owner on 2026-12-20**
+
+1. U8: the class chooses by itself among the fonts *already installed*, by the
+   characters they have, their regular, bold and italic faces, and whether they
+   can shape the script; loaded fonts are shared and the cost is measured. No
+   font in the product, no extra package, nothing that installs fonts. To keep in
+   mind: since 2026-12-13 AROS has DejaVu Sans, but the regular face alone, so a
+   whole family comes first and the others are substitutes.
+2. `native` gets no selection of its own while X1 is considered
+   ([state](upstream-contributions.md#marked-text-from-the-subclass-x1)).
+3. MD4C becomes a common dependency in contrib, static, by `%fetch`
+   ([state](upstream-contributions.md#md4c-as-a-port-x6)).
+4. `md4a.datatype` and this class are complementary: no joining, replacing or
+   sharing of code without an evaluation and permission
+   ([comparison](comparison-md4a.md)).
+5. Nothing is proposed, commented or changed in AROS, contrib or MD4C without the
+   owner's word for that one thing. One comment was published, on 2847.
+6. Two items join the first release, after comparing with `md4a.datatype`: U18,
+   links and navigation in `native`, right after U8; and footnotes (U14), already
+   planned, moved from "later" to its end. Its note also leads back to where it
+   was referred to.
+7. Licence: MIT for the code of the project; MPL 1.1 chosen for Cairo and FTL for
+   FreeType ([notices](../THIRD-PARTY-NOTICES.md)). Publishing to this
+   repository is allowed; anything for AROS or other projects still needs the
+   owner's word each time.
 
 **Decisions open**
 
-1. U8: whether the class may choose among the fonts *already installed* (Open
-   Sans and Bellefair are in the AROS image), or whether that choice too is the
-   system's. Nothing else waits for it. New on 2026-12-13: AROS has DejaVu Sans,
-   but the regular face alone, DejaVu Sans Mono and Noto. With an image that has
-   them the class as it is takes DejaVu Sans, so Greek, Hebrew and Arabic become
-   readable, but bold and italic lose their faces. Whole family first and
-   the others as substitutes would give both.
-2. `native` without a selection of its own, with X1 proposed to AROS instead
-   ([why](upstream-contributions.md#x-text-in-unicode-and-the-markdown-parser)).
-3. What to do about pull request 2847 of AROS, another Markdown class.
+1. When to propose X1 and the MD4C port, and after which other branches.
 
 ### What "done" means
 

@@ -9,6 +9,7 @@
 #   AROS_TOOLS    directory with the AROS host tools genmodule and createdtdesc
 #   PROFILE       native, cairo or bidi (default)
 #   BUILD_ONLY=1  stop before the guest
+#   TEXT_DATATYPE  a text.datatype to use in place of the one of the image
 #   AROS_RUN_TIMEOUT  seconds before the guest is killed (default 240)
 set -eu
 cd "$(dirname "$0")/../.."
@@ -43,6 +44,7 @@ python3 tests/aros/viewing.py make "$run/inputs"
 cp $obj/$profile/markdown/Markdown $obj/$profile/mdfault/Mdfault "$run/inputs/new/"
 cp $obj/$profile/markdown/markdown.datatype $obj/$profile/mdfault/mdfault.datatype \
 	"$run/inputs/Classes/DataTypes/"
+[ -z "${TEXT_DATATYPE:-}" ] || cp "$TEXT_DATATYPE" "$run/inputs/Classes/DataTypes/text.datatype"
 {
 	echo 'FailAt 21'
 	echo 'Stack 262144'

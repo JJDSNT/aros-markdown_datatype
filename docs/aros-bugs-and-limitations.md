@@ -220,9 +220,11 @@ systems, not a programming error, but today it loses data.
   selection is ours too. **Still affected:** the mouse selection when the
   document is shown as text (`PROFILE=native`, or the rich profiles without a
   view). Printing too.
-- **At the origin:** [X1](upstream-contributions.md#x-text-in-unicode-and-the-markdown-parser):
-  the superclass asks the subclass for the text. A selection of our own for
-  `native` waits for the answer.
+- **At the origin:** [X1](upstream-contributions.md#marked-text-from-the-subclass-x1),
+  in a local branch: the superclass asks the subclass for the text. Our class
+  already answers, so the mouse selection is right wherever that version is
+  installed. With the one of today it stays as described. No selection of our own
+  for `native`.
 
 ### The static C library has no malloc() (seen)
 
@@ -273,8 +275,8 @@ this document.
 | `PrintDTObjectA()` crash | AROS datatypes.library | see its section | the fix is in the image used |
 | `posixc.library` in a shared module | genmodule, or the C libraries | `native/libc.c`, link check | a module can use a C library safely |
 | Static tables kept after expunge | contrib recipes, libstdc++ | build options, `native/libc.c` | the recipes free them |
-| MD4C 0.6.0 turns the tabs before code into spaces | MD4C, its pull request 448, merged after 0.6.0 | `source_indent()` in `src/amdt.c` | the pinned MD4C has that correction |
-| `text.datatype` copies only ISO-8859-1 | `text.datatype`, X1 | own extraction and own FTXT (`native/clip.c`) | not to be removed: it is also what gives the text without the line breaks of the window |
+| MD4C 0.6.0 turns the tabs before code into spaces | MD4C, its commit `2671f25`, after 0.6.0 | that commit as a patch, `tools/md4c-0.6.0-tabs.diff`; our own recovery is gone | a release of MD4C has it |
+| `text.datatype` copies only ISO-8859-1 | `text.datatype`, X1, in a local branch | own extraction and own FTXT (`native/clip.c`); `TDTM_GETMARKED` answered for a superclass that asks | not to be removed: it is also what gives the text without the line breaks of the window |
 | End of a process in a module, SMP | exec, or a protocol for modules | `Forbid()`, one processor only | AROS offers a safe way |
 | Standard output lost | freetype2.library and posixc.library, issue 2100 | order of the test steps | that issue is fixed in the image used |
 

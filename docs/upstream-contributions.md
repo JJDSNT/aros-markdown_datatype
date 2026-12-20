@@ -117,22 +117,22 @@ and `UTF8` with everything. It is the convention to keep.
 
 | Id | What | State and evidence | Solution | Effort, risk | Priority |
 |---|---|---|---|---|---|
-| X1 (was D13) | A subclass of `text.datatype` cannot give the text of a selection | shown: `?` in every subclass. 50.2, the same in `master` | when there is something to copy, save or print, ask the object first for the text of the marked range (line and byte at each end); who does not answer gets today's behaviour. Write `UTF8` as well when the subclass gives it | M, low: nothing changes for a class that does not know the method | P2. **The one that saves us code** |
+| X1 (was D13) | A subclass of `text.datatype` cannot give the text of a selection | shown: `?` in every subclass. **Corrected in a local branch**, [below](#marked-text-from-the-subclass-x1) | a method, `TDTM_GETMARKED`, asks the object for the text of the marked range; who does not answer gets what it got before | M, low: nothing changes for a class that does not know the method | P2. **The one that saves us code**. Approved by the owner, prepared, not proposed |
 | X2 | `text.datatype` could show UTF-8 lines | read | an attribute for the character set of the lines, drawing and hit test through `unitext.library` | L, medium; waits for 2156, and has no right-to-left text nor several fonts | P3: little gain for us |
 | X3 | Readers of the clipboard ignore `UTF8` and `CSET` | shown with Editor | support 1909, 2156 and 2158; **do not duplicate**. Then ConClip, Clip, Edit, NList | S each, low | P2, not ours first |
 | X4 | The X11 clipboard does not say or convert the character set | read | convert where `CHRS` is made or read, or carry `UTF8` | S, low | P3: no program of the system uses it yet |
-| X5 | MD4C 0.6.0 gives tabs before code as spaces | shown; its issue [247](https://github.com/mity/md4c/issues/247), corrected by [448](https://github.com/mity/md4c/pull/448) on 2026-10-13, in no release yet | **nothing to propose**: take the next release | S, low | with the next release |
-| X6 | MD4C has no recipe in AROS or contrib | searched, none. The review of 2847 asks for one | [below](#md4c-as-a-port-x6) | S, low | P2, when a Markdown class enters AROS |
-| X7 | The recipes of AROS do not check what they fetch: no checksum in `scripts/fetch.sh` nor in `%fetch` | read | an optional SHA-256 for each archive, refused if it differs | S, low: without it nothing changes | P2, gains every port |
+| X5 | MD4C 0.6.0 gives tabs before code as spaces | shown; its issue [247](https://github.com/mity/md4c/issues/247). Corrected in its `master` by commit `2671f25` of 2026-10-13: the maintainer took pull request [448](https://github.com/mity/md4c/pull/448) in by hand, so the request itself says closed, not merged. In no release yet | **nothing to propose**. Used here as a patch on 0.6.0 | done | until the next release |
+| X6 | MD4C has no recipe in AROS or contrib | **prepared in a local branch of contrib**. The review of 2847 asks for one | [below](#md4c-as-a-port-x6) | S, low | P2. No longer waits for a Markdown class in AROS |
+| X7 | The recipes of AROS do not check what they fetch: no checksum in `scripts/fetch.sh` nor in `%fetch` | read | an optional SHA-256 for each archive, refused if it differs. Apart from X6, by decision of the owner | S, low: without it nothing changes | P2, gains every port |
 
 | Id | Component, version now, newest | Depends on | Benefit | Accepted when | To qualify |
 |---|---|---|---|---|---|
-| X1 | text.datatype 50.2, 50.2 | none | `native` copies, saves and prints a mouse selection in Unicode without a selection of its own | a subclass that answers gets its text into the clipboard; `ascii`, `html`, `amigaguide` and `binary` copy the same bytes as before | x86-64, i386, m68k |
+| X1 | text.datatype 50.2; 50.3 in the branch | none | `native` copies a mouse selection in Unicode, with its tabs, without a selection of its own | **met on x86-64**: a subclass that answers gets its text into the clipboard; `ascii`, `html` and `binary` write the same bytes as before | x86-64 done; i386 compiled; m68k, big-endian, SMP open |
 | X2 | text.datatype 50.2; unitext.library 1.0, not merged | 2156 | plain text files in UTF-8 readable in MultiView | the same text in both forms gives the same picture for ISO-8859-1; old classes unchanged | the same, and big-endian |
 | X3 | each program | 1909, 2156, 2158 | text goes between programs unharmed | Greek, Han and an emoji copied here come out of the other program; a clip with `CHRS` alone as before | the same |
 | X4 | x11gfx | none | the same with the host | an accent goes both ways | hosted only |
-| X5 | MD4C 0.6.0; `master` `f9e5eb2` | a release | 45 lines less here; tabs of lines with only blanks as well | `code_indent` passes without `source_indent()` | all of ours |
-| X6 | none; MD4C 0.6.0 | X5 is easier first | one source for any Markdown class of AROS | [below](#md4c-as-a-port-x6) | x86-64, i386, m68k, big-endian |
+| X5 | MD4C 0.6.0; `master` `f9e5eb2` | none | 45 lines less here; tabs of lines with only blanks as well | **met**: `code_indent` passes without `source_indent()`, which is gone | all of ours |
+| X6 | none; MD4C 0.6.0 | none | one source for any Markdown class of AROS | [below](#md4c-as-a-port-x6) | x86-64 built; i386, m68k, big-endian compiled; none of these run |
 | X7 | `scripts/fetch.sh` | none | a changed archive is noticed | a wrong sum stops the build; recipes without one build as before | build host |
 
 **What it would save here**
@@ -141,18 +141,48 @@ Of some 10,300 lines of source, little repeats what AROS could offer:
 
 | Our code | Lines | Goes with |
 |---|---|---|
-| A selection for `native` | not written; 300 to 400, our estimate | **X1**, for the mouse. Not the keyboard |
+| A selection for `native` | not written; 300 to 400, our estimate. X1 took 45 in the class and 70 in the core instead | **X1**, for the mouse. Not the keyboard |
 | Search for `native` | not written | D6 |
-| Tabs before code, `src/amdt.c` | 45 | X5 |
+| Tabs before code, `src/amdt.c` | 45, removed | X5 |
 | ISO-8859-1 equivalents, `amdt_unicode.c`, `amdt_display_unicode.c` | 175 | not entirely with X2: `CHRS` still needs them |
 | `native/clip.c` | 127 | nothing yet: AROS has no common function that writes both chunks |
 | The rich view | most of the rest | **nothing here**. It does not draw through `text.datatype`, and `unitext.library` has neither right-to-left text nor layout |
 
 **Conclusion.** A general renewal of text in AROS is worth it for AROS, is
 already being done by others, and would save this project little. X1 is small,
-compatible and avoids the largest piece we were about to write. So: no selection
-of our own in `native`; propose X1; until it is in the image, a mouse selection
-there stays in ISO-8859-1, and copying without a selection gives everything.
+compatible and avoids the largest piece we were about to write. So, agreed with
+the owner: no selection of our own in `native` while X1 is considered; until it
+is in the image, a mouse selection there stays in ISO-8859-1, and copying without
+a selection gives everything. A renewal of `graphics.library` is noted as a later
+evolution of AROS, not begun here.
+
+#### Marked text from the subclass (X1)
+
+Local branch `text-marked-text` of AROS, from `ac8f8469ba`: `f30bfa614c` the
+method, `a92b2e9324` its test. Not proposed yet.
+
+| Subject | How |
+|---|---|
+| Method | `TDTM_GETMARKED`, sent by `text.datatype` to its own object with the first and last marked line and the byte in each. The class returns the text for `CHRS`, the same text in UTF-8 for a `UTF8` chunk after it, or both |
+| Who does not know it | returns 0, as for every unknown method; the lines are written as before. No attribute, no flag, no structure of before is changed |
+| Where | the copy after a mouse selection, `DTM_COPY` of the superclass, and saving as IFF. Raw saving and printing are as before |
+| Form on the clipboard | `CHRS`, then `UTF8`: what 1909, 2156 and 2158 write. They change text fields and ConClip, none changes `text.datatype`, so the files do not overlap. A class that answers gives 2156 and 2158 something to read |
+| `unitext.library` (2156) | not needed: this is about which text, not how it is drawn. X2 would be |
+| Rule for the class | no `si_Lock` in the method: the copy runs on its own process while the one that holds the lock waits for it |
+
+Run on hosted x86-64, the program of the branch, `textmarked`:
+
+| Class | Version 50.2 | 50.3 |
+|---|---|---|
+| `ascii.datatype`; a class of before, which does not know the method | 4 of 4 | 4 of 4 |
+| gives both texts, only UTF-8, or none | not applicable | 12 of 12 |
+
+The files saved and the clipboard of a text, an HTML page and a binary file are
+the same bytes with both versions. An AmigaGuide document gave nothing to compare:
+that class saves and copies nothing here, with either. Our class was run with both
+versions in its three profiles: 118 checks each, no failure. In
+`native` a selection of `fim αβ` from the old one is `fim ??`, from the new one it
+has the letters, and the tab of a Makefile line is a tab.
 
 #### MD4C: tabs, measured (X5)
 
@@ -169,28 +199,43 @@ nor our reading of it. How columns are *shown* is our layout's matter; what is
 | MD4C 0.6.0 with our recovery | 14,874, every one only in lines made of blanks |
 | MD4C `master` | 20; other corrections made since |
 
-With `master` our recovery finds nothing to do: the result with and without it
-is the same in all of them. So it can stay until the next release and does no
-harm after. The correction does not apply to 0.6.0 as it is: one of its three
-places has to be moved by hand. Conformance: 691 of 703 with 0.6.0, with or
-without the correction; 695 with `master`, where four differences go and two new
-ones (automatic links, the HTML filter) are not examined yet.
+The correction does not apply to 0.6.0 as it is: one of its three places has to
+be moved by hand. What was checked of the adapted patch:
+
+| Check | 0.6.0 | 0.6.0 with the patch | `master` |
+|---|---|---|---|
+| the 17 examples MD4C added with the correction | 3 | 17 | 17 |
+| MD4C's own tests, those 17 among them | 1019 of 1033 | 1033 | not run |
+| 200,000 random documents equal to `cmark` 0.31.2 | 107,813 | 190,065 | 190,088 |
+| of them, right before and wrong with the patch | | 0 | |
+| our conformance examples | 691 of 703 | 691 of 703 | 695 of 703 |
+
+The rest that differs from `cmark` does so in `master` as well, but for some
+twenty. So the lines of blanks, the one difference our recovery left, are the
+parser's to keep, and now are. With `master` four conformance differences go and
+two new ones (automatic links, the HTML filter) are not examined yet.
+
+**Decision, done:** the patch is applied to the fetched 0.6.0
+(`tools/md4c-0.6.0-tabs.diff`, checked by its sum) and `source_indent()` is
+removed. The patch goes with the first release that has the correction.
 
 #### MD4C as a port (X6)
 
-| Subject | Proposal |
-|---|---|
-| Form | `%fetch` beside the class that uses it, like `jpegxl` and `webp` in `workbench/classes/datatypes`. A library in contrib only if a second user appears |
-| Linking | static, as now. No `md4c.library` |
-| Version | a release by its tag, in one variable; the MIT licence installed with the class |
-| Integrity | a SHA-256, which needs X7. Until then the release archive and its sum written beside it |
-| Our changes | none needed. If one is, `md4c-0.6.0-aros.diff` in `patches_specs`, the original untouched, and the same change offered to MD4C |
-| Updating | change the variable, run the conformance examples and `code_indent`, explain each difference |
-| Benefit here | none while the class lives outside AROS: `tools/fetch_md4c.py` (46 lines) already pins and checks it |
-| Accepted when | builds for x86-64, i386 and m68k from an empty directory; the examples give the same on a big-endian machine |
+Local branch `md4c` of contrib, commit `3ad0e5cb12`: `development/libs/md4c`. The
+owner's decision: in contrib, for both Markdown classes, whether or not one enters
+AROS. Not proposed yet.
 
-So the recipe belongs to the moment when a Markdown class enters AROS, and has
-to be agreed with whoever brings 2847.
+| Subject | How |
+|---|---|
+| Source | the release archive of 0.6.0 by `%fetch`, untouched; the version in one variable |
+| Our changes | `v0.6.0-aros.diff`, only the correction of X5, the same patch as here |
+| Linking | static: `libmd4c.a`, and `libmd4c-html.a` with the table of entities, as MD4C divides them. No shared library |
+| Installed | `md4c.h`, `md4c-html.h`, `entity.h`, two pkg-config files, the MIT licence |
+| Text | UTF-8 (`MD4C_USE_UTF8`) |
+| Integrity | not checked by the recipe: X7. SHA-256 of the archive: `4d151298125a81da3b2efa2e0eed8bdb7a9318569804e4fa4d7a2375ab83ef70` |
+| Updating | change the variable, drop the patch if the release has it, run MD4C's tests and our examples, explain each difference |
+| Built | hosted x86-64, with the AROS build. The three files compile for i386, m68k and big-endian PowerPC; none of these was run |
+| Not used here yet | this project fetches the same archive and patch itself, as the SDK has no `md4c` |
 
 #### Pull request 2847
 
@@ -209,6 +254,18 @@ without `text.datatype`. From its description and source:
 The review asks for what would be asked of us too: recognition that does not
 take other text files, m68k, documents taller than 4096 pixels, pictures left to
 the picture classes, MD4C fetched and not copied, and the design discussed first.
+
+#### Platforms really tested (2026-12-20)
+
+| What | x86-64 hosted | i386 | m68k | big-endian | SMP |
+|---|---|---|---|---|---|
+| X1 in `text.datatype`, and its test | **run** | changed file and test compiled | no | no | no |
+| MD4C port, patched | built by AROS, not called by a program there; MD4C's own tests **run on Linux** | compiled | compiled | compiled (PowerPC) | not affected: it keeps no state |
+| Our class with the patched parser, three profiles | **run**: text, rich view, pictures, refused memory | compiled | no | no | no |
+| Comparison with `md4a` | **run** | by its author, not here | no | no | no |
+
+Compiled is not tested. The open ones stay in the roadmap as conditions, not as
+wishes: before X1 is proposed, i386 and m68k; before SMP is claimed, R6.
 
 ### F. FreeType in AROS
 
@@ -278,8 +335,8 @@ next: it changes no behaviour and would have saved two projects the diagnosis.
 | 7 | C3, C6, then C7 and C1c | recipes | step 4 | 8 processes without our semaphore for a long run, on SMP as well |
 | 8 | D7, D6, D5, D10, D11, T1, T2 | text.datatype 50.3 and others | a decision of the maintainers on D6 | as stated for each |
 | 9 | C8 in HarfBuzz, C12 in libunibreak | theirs | an answer from each project | no wrong picture without an error under refused allocations |
-| 10 | X1, and X7 apart from it | text.datatype 50.3 | the method agreed with the maintainers; D5 touches the same function | as stated for each |
-| 11 | X5, then X6 | MD4C's next release | that release; an understanding on 2847 | as stated for each |
+| 10 | X1, and X7 apart from it | text.datatype 50.3 | X1 prepared; the owner's word to propose it. D5 touches the same function | as stated for each |
+| 11 | X6 | contrib | prepared; the owner's word to propose it, and an understanding on 2847 | as stated for each |
 
 Steps 1 to 3 and 5 do not depend on each other. D5 and D6 share a version of
 text.datatype, but not a pull request: one is about locking, one about a function.
@@ -316,6 +373,8 @@ on hosted x86-64 only:
 |---|---|---|
 | `freetype2-alloc-failure` (`8d3f89e322`) | F1, F2, F5 in one commit with the test; freetype2 7.2 | old library fails, new one passes in three runs; text in an outline font has the same pixels; the changed file and the test compile for i386 |
 | `datatypes-errors` (`8442d5443a`) | D1, D2, D3, a commit each, and the test; datatypes 45.5 | the same: old fails, new passes; MultiView draws the same; the test compiles for i386 |
+| `text-marked-text` (`a92b2e9324`) | X1 and its test; text.datatype 50.3. Adds the same `mmakefile.src` for tests as `datatypes-errors`: whichever comes second joins them | [above](#marked-text-from-the-subclass-x1); the changed file and the test compile for i386 |
+| contrib, `md4c` (`3ad0e5cb12`) | X6 | [above](#md4c-as-a-port-x6) |
 
 Not done yet for either: a full build for i386 and m68k, and a run there. The
 rich view has FreeType linked in from the SDK, so this project gains F1 only

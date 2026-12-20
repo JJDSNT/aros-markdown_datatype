@@ -27,6 +27,30 @@ for the tests.
 
 The class brings no fonts: which ones are there is the system's matter.
 
+## Keyboard
+
+In the rich view, with any client:
+
+| Trigger (`DTM_TRIGGER`) | Does | MultiView key |
+|---|---|---|
+| `STM_NEXT_FIELD`, `STM_PREV_FIELD` | outlines the next or previous link or copy button of a code block, in document order, and scrolls to it. From the view when none is outlined there; at the end it starts again | Tab, Shift-Tab |
+| `STM_ACTIVATE_FIELD` | follows the link or copies the code | Return |
+| `STM_RETRACE` | back to the place before the last link followed, outline included; with nothing to return to, a page up | Backspace |
+
+The class announces these four, and through `DTA_Methods` copy, clear,
+write, print and trigger. It no longer passes on the search triggers and
+`DTM_SELECT` of `text.datatype`, which do nothing here. In `native` both lists
+are those of `text.datatype`. A click takes the outline away.
+
+After a click in the view the object stays active, and keeps from the
+keyboard only what changes the selection: Shift with a cursor key extends it
+(from the click or from a word or text selected with the mouse), Ctrl-A or
+right Amiga-A selects everything. Every other key ends the activity and goes
+to the window, so scrolling, Tab and the menu keys work as before. A selection
+made with keys goes to the clipboard only by an explicit copy.
+
+Only the Shift and Ctrl forms were run in MultiView; right Amiga-A was not.
+
 ## Clipboard and IFF
 
 Copying, with something selected or not, and saving as IFF write one `FTXT`:

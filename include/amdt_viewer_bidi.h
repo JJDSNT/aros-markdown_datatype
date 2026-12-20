@@ -21,6 +21,7 @@ amdt_status amdt_viewer_bidi_caret_get(const amdt_viewer *,amdt_bidi_page_positi
 amdt_status amdt_viewer_bidi_caret_set(amdt_viewer *,amdt_caret,amdt_display_affinity);
 /* Visual left/right by one retained stop, crossing scopes/literal blocks.
  * extend!=0 selects from the saved anchor; nonextend clears selection.
+ * Without a caret a selection of other origin gives anchor and caret.
  * Initial move chooses visual document edge; at an edge the move is a no-op.
  * A keyboard move reveals the caret by clamped scroll, without history push.
  * No native keyboard mapping, focus or timer. */
@@ -32,6 +33,13 @@ amdt_status amdt_viewer_bidi_step(amdt_viewer *,int direction,int extend);
  * as step; no native key mapping or focus. */
 amdt_status amdt_viewer_bidi_vertical(amdt_viewer *,int direction,int extend);
 amdt_status amdt_viewer_bidi_select_all(amdt_viewer *);
+/* The link or code block that the keyboard acts on, 0 = none; outlined when
+ * rendered. Step goes to the next (1) or previous (-1) one in document order,
+ * starting from the view when none is in it, going on at the other end, and
+ * scrolls it into view without a history entry. A press of the pointer takes
+ * the focus away; scrolling, activating and going back do not. */
+uint32_t amdt_viewer_bidi_focus(const amdt_viewer *);
+amdt_status amdt_viewer_bidi_focus_step(amdt_viewer *,int direction);
 /* Select the word at a point of the viewport, as a double click does: the
  * run of letters, digits, '_' and non-ASCII characters around the position,
  * within one text leaf. Elsewhere the selection becomes empty. */
