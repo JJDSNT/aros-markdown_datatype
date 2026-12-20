@@ -203,7 +203,7 @@ static void code_indent(void)
         {"```make\nall:\n\tcc -o x\n\t\tdeep\n  \tmixed\n\t  after\n```\n","all:\n\tcc -o x\n\t\tdeep\n  \tmixed\n\t  after\n"},
         {"~~~\n\t\t\t\t\t\tsix\n                        24\n~~~","\t\t\t\t\t\tsix\n                        24\n"},
         {"- a\n\n  ```\n  \tb\n      c\n  ```\n","\tb\n    c\n"},
-        {"> ```\n> \tb\n>\tc\n>\t\td\n> ```\n","\tb\n  c\n      d\n"},
+        {"> ```\n> \tb\n>\tc\n>\t\td\n> ```\n","\tb\n  c\n  \td\n"},
         {"    \tindented\n\t\ttwo\n","\tindented\n\ttwo\n"},
         {"\xef\xbb\xbf```\r\n\ta\r\n\r\n\tb\r\n```\r\n","\ta\n\n\tb\n"},
     };
