@@ -50,5 +50,6 @@ document with scripts, for each n, under a fresh assign each round: 86 faults,
 object, 84 retries (two faults fell outside the catalogue), and after flushing
 the module 0 blocks and 0 bytes left.
 
-**Not done, needs a decision:** a catalogue kept between boots (a file the class
-would write, keyed by name, size and date) would leave only the listing.
+**Decided 2026-12-20: the catalogue stays in memory.** A catalogue kept between
+boots (a file the class would write, keyed by name, size and date) would leave
+only the listing; it is a possible later optimization, not on the roadmap.

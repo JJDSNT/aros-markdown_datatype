@@ -62,6 +62,11 @@ track B is qualified: see
 - A single stretch of 524,289 to 1,048,575 characters without any break is
   shown as text rows: a limit of HarfBuzz 14.5.0
   ([C13](upstream-contributions.md#c-cairo-pixman-harfbuzz)).
+- The first document with scripts the primary font lacks reads the font
+  catalogue: about 465 ms after booting, nearly all of it the first opening of
+  each font file. The catalogue stays in memory by the owner's choice
+  (2026-12-20); keeping it in a file between boots is a possible later
+  optimization, not on the roadmap ([measured](../research/u8-performance/README.md)).
 
 ### Pending, as set by the owner on 2026-12-19
 
