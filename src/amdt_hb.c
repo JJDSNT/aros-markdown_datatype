@@ -41,17 +41,14 @@ static int valid_utf8(const unsigned char *p, size_t n)
     return 1;
 }
 
+static amdt_status sized(hb_face_t *face, uint32_t pixel_size, amdt_hb_font **out);
+
 amdt_status amdt_hb_font_create(const void *bytes, size_t length, uint32_t face_index,
                                 uint32_t pixel_size, amdt_hb_font **out)
 {
     amdt_status status=AMDT_INVALID_ARGUMENT;
     hb_blob_t *blob=NULL;
     hb_face_t *face=NULL;
-    hb_font_t *font=NULL;
-    hb_font_extents_t ext;
-    amdt_hb_font *result=NULL;
-    uint32_t i;
-    int scale;
     if (!out) return AMDT_INVALID_ARGUMENT;
     *out=NULL;
     if (!bytes || !length || !pixel_size || pixel_size>512) return AMDT_INVALID_ARGUMENT;
@@ -61,6 +58,36 @@ amdt_status amdt_hb_font_create(const void *bytes, size_t length, uint32_t face_
     if (face_index>=hb_face_count(blob)) goto done;
     face=hb_face_create(blob,face_index);
     if (!hb_face_get_glyph_count(face) || !hb_face_get_upem(face)) goto done;
+    status=sized(face,pixel_size,out);
+done:
+    if (face) hb_face_destroy(face);
+    if (blob) hb_blob_destroy(blob);
+    return status;
+}
+
+amdt_status amdt_hb_font_derive(const amdt_hb_font *base, uint32_t pixel_size, amdt_hb_font **out)
+{
+    if (!out) return AMDT_INVALID_ARGUMENT;
+    *out=NULL;
+    if (!base || !pixel_size || pixel_size>512) return AMDT_INVALID_ARGUMENT;
+    return sized(hb_font_get_face(base->font),pixel_size,out);
+}
+
+int amdt_hb_font_has(const amdt_hb_font *font, uint32_t codepoint)
+{
+    hb_codepoint_t glyph;
+    return font && hb_font_get_nominal_glyph(font->font,codepoint,&glyph);
+}
+
+/* A font of the face at that size; the face is referenced, not copied. */
+static amdt_status sized(hb_face_t *face, uint32_t pixel_size, amdt_hb_font **out)
+{
+    amdt_status status=AMDT_INVALID_ARGUMENT;
+    hb_font_t *font;
+    hb_font_extents_t ext;
+    amdt_hb_font *result=NULL;
+    uint32_t i;
+    int scale;
     font=hb_font_create(face);
     if (font==hb_font_get_empty()) { status=AMDT_OUT_OF_MEMORY; goto done; }
     hb_ot_font_set_funcs(font);
@@ -85,8 +112,6 @@ amdt_status amdt_hb_font_create(const void *bytes, size_t length, uint32_t face_
     status=AMDT_OK;
 done:
     if (font) hb_font_destroy(font);
-    if (face) hb_face_destroy(face);
-    if (blob) hb_blob_destroy(blob);
     return status;
 }
 

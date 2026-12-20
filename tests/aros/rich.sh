@@ -18,6 +18,8 @@ cairo) host=build/render-host-cairo bidi=0 ;;
 *) echo "PROFILE=$profile has no rich view" >&2; exit 2 ;;
 esac
 obj=build/aros; run=$root/build/aros-rich-$profile
+# The host takes substitutes from the fonts the guest sees, as the class does.
+export AMDT_FONT_CATALOG="$pair/guest/Fonts/TrueType"
 "$HOME/aros-sdk/tools/disk-check.sh" "$root/build"
 
 make -j4 -f native/Makefile PROFILE=$profile PAIR="$pair" BUILD=$obj
@@ -42,7 +44,13 @@ for f in Sans=VeraSans Sans-Bold=VeraSansBold Sans-Oblique=VeraSansItalic Sans-B
 done
 cp $obj/$profile/dtview "$run/inputs/C/"
 cp $obj/$profile/markdown/markdown.datatype $obj/$profile/mdfault/mdfault.datatype "$run/inputs/Classes/DataTypes/"
-mkdir -p "$run/inputs/new"
+mkdir -p "$run/inputs/new" "$run/inputs/vera" "$run/inputs/fonts"
+# A small directory for the faults in the catalogue: Vera, and what the scripts need.
+for f in VeraSans VeraSansBold VeraSansItalic VeraSansBoldItalic VeraMono OpenSans-Regular OpenSans-Bold \
+	OpenSans-Italic OpenSans-BoldItalic Bellefair-Regular Barlow-Regular WorkSans-Regular; do
+	cp "$pair/guest/Fonts/TrueType/$f.ttf" "$run/inputs/fonts/"
+done
+for f in VeraSans VeraSansBold VeraSansItalic VeraSansBoldItalic VeraMono; do cp "$pair/guest/Fonts/TrueType/$f.ttf" "$run/inputs/vera/"; done
 cp $obj/$profile/markdown/Markdown $obj/$profile/mdfault/Mdfault "$run/inputs/new/"
 python3 tests/aros/viewing.py rich "$run/inputs"
 $host/host-view plan "$run/fonts" "$run/inputs/rich.md" 560 380 > "$run/plan"
@@ -56,6 +64,7 @@ tabs=$($host/host-view tabs "$run/fonts" "$run/inputs/rich.md" 560 380)
 	echo 'AddDataTypes REFRESH >NIL:'
 	echo 'C:dtview >SYS:out/stress.txt stress SYS:rich.md 20'
 	echo 'C:dtview >>SYS:out/stress.txt stress SYS:big.md 10'
+	echo 'C:dtview fonts >SYS:out/fonts.txt SYS:rich.md'
 	echo 'C:dtview cost >SYS:out/cost.txt SYS:rich.md'
 	echo 'C:dtview cost >>SYS:out/cost.txt SYS:big.md'
 	# One program loads the class, another makes it leave, a third goes on.
@@ -76,6 +85,7 @@ tabs=$($host/host-view tabs "$run/fonts" "$run/inputs/rich.md" 560 380)
 	echo 'Copy CLIPS: SYS:out/clips-world ALL QUIET'
 	echo 'C:dtview several SYS:rich.md SYS:big.md SYS:world.md'
 	echo 'C:dtview richfaults SYS:rich.mdfault'
+	echo 'C:dtview catfaults x'
 	echo 'Run >NIL: SYS:Utilities/MultiView SYS:rich.md'
 	echo 'C:dtview window rich.md'
 	echo 'C:dtview shot multiview'

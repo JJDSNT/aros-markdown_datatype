@@ -12,11 +12,13 @@
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/cybergraphics.h>
+#include <proto/utility.h>
 
 #include <aros/symbolsets.h>
 
 #include <cairo.h>
 
+#include "amdt_fontinfo.h"
 #include "amdt_textrows.h"
 #include "amdt_viewer_bidi.h"
 #include "libc.h"
@@ -48,16 +50,37 @@ static const char *const family[][FACES] =
     { "VeraSans.ttf", "VeraSansBold.ttf", "VeraSansItalic.ttf", "VeraSansBoldItalic.ttf",
       "VeraMono.ttf", "VeraSansBold.ttf", "VeraSansBold.ttf" }
 };
+#define FAMILIES      (sizeof(family) / sizeof(family[0]))
+#define SUBSTITUTES   8 /* families kept beside the primary one, for all objects */
 #define DEFAULT_FONTS "FONTS:TrueType"
 #define FONTS_VAR     "MarkdownFonts" /* another directory, or "none" for text only */
 
-struct FontSet
+/* An installed family that stands in for characters the primary one lacks. */
+struct Substitute
 {
-    ULONG            users;
-    BOOL             spoiled; /* used while memory was refused: not for new views */
+    ULONG            family;
     amdt_cairo_font *face[FACES];
     amdt_cairo_fonts fonts;
-    char             directory[256];
+};
+
+struct FontSet
+{
+    ULONG             users;
+    BOOL              spoiled; /* used while memory was refused: not for new views */
+    amdt_cairo_font  *face[FACES];
+    amdt_cairo_fonts  fonts;
+    char              directory[256];
+    /* What the directory offers, sorted by file name: read when a document
+     * first needs a substitute, or when no listed family is there. */
+    BOOL              catalogued;
+    char              primary_file[108];
+    amdt_font_info   *info;
+    char            (*file)[108];
+    ULONG             files;
+    amdt_font_family *families;
+    uint32_t          family_count, primary;
+    struct Substitute sub[SUBSTITUTES];
+    ULONG             subs;
 };
 
 static struct SignalSemaphore font_lock;   /* current and users; held while loading */
@@ -70,6 +93,7 @@ struct MarkdownView
     struct FontSet      *set;
     amdt_viewer         *viewer;
     ULONG                width, height;
+    amdt_cairo_fonts     fonts; /* those of the set, with substitutes for this document */
     LONG                 top, left; /* the units last seen or given */
     BOOL                 cancellable;
     ULONG                pauses;
@@ -89,6 +113,9 @@ struct Operation
     amdt_cairo_bitmap   *bitmap;
     UBYTE               *bytes[FACES];
     ULONG                length[FACES];
+    struct Substitute   *sub;
+    uint32_t             chosen[AMDT_CAIRO_FALLBACK_LIMIT], chosen_count;
+    uint32_t            *needed, needed_count;
     amdt_status          status;
 };
 
@@ -164,15 +191,49 @@ static int Pause(void *context)
 
 static void FreeSet(struct FontSet *set)
 {
-    ULONG i;
+    ULONG i, j;
 
     if (!set)
         return;
     ObtainSemaphore(&render_lock);
     for (i = 0; i < FACES; i++)
         amdt_cairo_font_free(set->face[i]);
+    for (j = 0; j < set->subs; j++)
+        for (i = 0; i < FACES; i++)
+            amdt_cairo_font_free(set->sub[j].face[i]);
     ReleaseSemaphore(&render_lock);
+    for (i = 0; i < set->files; i++)
+        amdt_font_info_clear(&set->info[i]);
+    free(set->info);
+    free(set->file);
+    free(set->families);
     free(set);
+}
+
+/* The faces of a family: those of the files, headings made from the bold one
+ * at their own sizes. Missing faces stay NULL, and the engine takes the
+ * regular one in their place. */
+static amdt_status MakeFaces(struct Operation *op, amdt_cairo_font **face, amdt_cairo_fonts *fonts)
+{
+    amdt_status status = AMDT_OK;
+    ULONG       i;
+
+    for (i = 0; i <= MONO && status == AMDT_OK; i++)
+        if (op->bytes[i])
+            status = amdt_cairo_font_create(op->bytes[i], op->length[i], 0, face_size[i], &face[i]);
+    for (i = HEADING1; i < FACES && status == AMDT_OK; i++)
+        status = amdt_cairo_font_derive(face[BOLD] ? face[BOLD] : face[REGULAR], face_size[i], &face[i]);
+    if (status != AMDT_OK)
+        return status;
+    memset(fonts, 0, sizeof(*fonts));
+    fonts->regular     = face[REGULAR];
+    fonts->bold        = face[BOLD];
+    fonts->italic      = face[ITALIC];
+    fonts->bold_italic = face[BOLD_ITALIC];
+    fonts->mono        = face[MONO];
+    fonts->headings[0] = face[HEADING1];
+    fonts->headings[1] = face[HEADING2];
+    return AMDT_OK;
 }
 
 /* Also draws a little: the libraries set themselves up on first use, partly
@@ -185,20 +246,10 @@ static amdt_status CreateFonts(struct Operation *op)
     amdt_viewer         *viewer = NULL;
     amdt_cairo_bitmap   *bitmap = NULL;
     amdt_status          status = AMDT_OK;
-    ULONG                i;
 
-    for (i = 0; i < FACES && status == AMDT_OK; i++)
-        if (op->bytes[i])
-            status = amdt_cairo_font_create(op->bytes[i], op->length[i], 0, face_size[i], &set->face[i]);
+    status = MakeFaces(op, set->face, &set->fonts);
     if (status != AMDT_OK)
         return status;
-    set->fonts.regular     = set->face[REGULAR];
-    set->fonts.bold        = set->face[BOLD];
-    set->fonts.italic      = set->face[ITALIC];
-    set->fonts.bold_italic = set->face[BOLD_ITALIC];
-    set->fonts.mono        = set->face[MONO];
-    set->fonts.headings[0] = set->face[HEADING1];
-    set->fonts.headings[1] = set->face[HEADING2];
 
     status = amdt_text_parse(sample, sizeof(sample) - 1, &doc);
     if (status == AMDT_OK)
@@ -241,12 +292,198 @@ static BOOL LoadFile(CONST_STRPTR directory, CONST_STRPTR name, UBYTE **place, U
     return bytes != NULL;
 }
 
+/* Every file of a listed family is there. */
+static BOOL Complete(CONST_STRPTR directory, ULONG f)
+{
+    char  path[320];
+    BPTR  lock;
+    ULONG i;
+
+    for (i = 0; i <= MONO; i++)
+    {
+        strlcpy(path, directory, sizeof(path));
+        if (!AddPart(path, family[f][i], sizeof(path)) || !(lock = Lock(path, SHARED_LOCK)))
+            return FALSE;
+        UnLock(lock);
+    }
+    return TRUE;
+}
+
+/* ---- what the directory offers ---- */
+
+static int ReadAt(void *context, uint32_t offset, void *buffer, uint32_t length)
+{
+    BPTR fh = (BPTR)context;
+
+    return Seek(fh, offset, OFFSET_BEGINNING) >= 0 && Read(fh, buffer, length) == (LONG)length;
+}
+
+static int ByName(const void *a, const void *b)
+{
+    return strcmp(a, b);
+}
+
+static BOOL FontFile(CONST_STRPTR name)
+{
+    size_t n = strlen(name);
+
+    return n > 4 && (!Stricmp(name + n - 4, ".ttf") || !Stricmp(name + n - 4, ".otf"));
+}
+
+/* Only the small tables of each file are read. Files that cannot be read are
+ * left out; so is everything if memory is short: the primary family works
+ * without substitutes. */
+/* Nothing is kept from a try that failed for a passing reason: memory, a
+ * directory or file not available now. The next document that needs a
+ * substitute tries again. A file that is no font, or is gone, is left out for
+ * good, as is a directory without fonts. */
+static void Catalogue(struct FontSet *set, CONST_STRPTR directory)
+{
+    struct FileInfoBlock *fib = AllocDosObject(DOS_FIB, NULL);
+    BPTR                  lock = fib ? Lock(directory, SHARED_LOCK) : 0;
+    char                (*file)[108] = NULL;
+    amdt_font_info       *info = NULL;
+    amdt_font_family     *families = NULL;
+    uint32_t              family_count = 0;
+    ULONG                 n = 0, files = 0, i;
+    BOOL                  passing = !fib || !lock;
+
+#ifdef AMDT_TEST_FAULTS
+    MemoryCatalogue();
+#endif
+
+    if (lock && Examine(lock, fib))
+    {
+        while (!passing && ExNext(lock, fib))
+        {
+            char (*more)[108];
+
+            if (fib->fib_DirEntryType >= 0 || !FontFile(fib->fib_FileName) || n >= 1024)
+                continue;
+            if (!(more = realloc(file, (n + 1) * sizeof(*file))))
+                passing = TRUE;
+            else
+            {
+                file = more;
+                strlcpy(file[n++], fib->fib_FileName, sizeof(*file));
+            }
+        }
+        if (!passing && IoErr() != ERROR_NO_MORE_ENTRIES)
+            passing = TRUE;
+    }
+    else if (lock)
+        passing = TRUE;
+    if (lock)
+        UnLock(lock);
+    if (fib)
+        FreeDosObject(DOS_FIB, fib);
+    if (!passing && n && !(info = calloc(n, sizeof(*info))))
+        passing = TRUE;
+    if (!passing && n)
+        qsort(file, n, sizeof(*file), ByName); /* the same choice on every system */
+    for (i = 0; i < n && !passing; i++)
+    {
+        char        path[320];
+        BPTR        fh;
+        LONG        size;
+        amdt_status status = AMDT_INVALID_ARGUMENT;
+
+        strlcpy(path, directory, sizeof(path));
+        if (!AddPart(path, file[i], sizeof(path)))
+            continue;
+        if (!(fh = Open(path, MODE_OLDFILE)))
+        {
+            passing = IoErr() != ERROR_OBJECT_NOT_FOUND;
+            continue;
+        }
+        if (Seek(fh, 0, OFFSET_END) >= 0 && (size = Seek(fh, 0, OFFSET_BEGINNING)) > 0)
+            status = amdt_font_info_read(ReadAt, (void *)fh, size, &info[files]);
+        Close(fh);
+        if (status == AMDT_OK)
+            strlcpy(file[files++], file[i], sizeof(*file));
+        else if (status == AMDT_OUT_OF_MEMORY)
+            passing = TRUE;
+    }
+    if (!passing && files && amdt_font_families(info, files, &families, &family_count) != AMDT_OK)
+        passing = TRUE;
+    if (passing)
+    {
+        for (i = 0; i < files; i++)
+            amdt_font_info_clear(&info[i]);
+        free(info);
+        free(file);
+        return;
+    }
+    set->catalogued   = TRUE;
+    set->info         = info;
+    set->file         = file;
+    set->files        = files;
+    set->families     = families;
+    set->family_count = family_count;
+}
+
+static uint32_t FamilyOf(struct FontSet *set, CONST_STRPTR name)
+{
+    uint32_t f, i;
+
+    for (f = 0; f < set->family_count; f++)
+        for (i = 0; i < AMDT_FONT_FACES; i++)
+            if (set->families[f].face[i] != AMDT_FONT_NONE && !Stricmp(set->file[set->families[f].face[i]], name))
+                return f;
+    return AMDT_FONT_NONE;
+}
+
+/* Without DejaVu or Vera: the family with most faces that is not of fixed
+ * pitch, then the one that covers most of Latin, then the smaller. */
+static uint32_t AnyPrimary(struct FontSet *set, BOOL fixed)
+{
+    uint32_t f, best = AMDT_FONT_NONE, best_faces = 0, best_latin = 0, best_size = 0;
+
+    for (f = 0; f < set->family_count; f++)
+    {
+        const amdt_font_info *r = &set->info[set->families[f].face[AMDT_FONT_REGULAR]];
+        uint32_t              faces = 0, latin = 0, size = 0, c, i;
+
+        if (!r->fixed != !fixed || !amdt_font_info_covers(r, 'a'))
+            continue;
+        for (i = 0; i < AMDT_FONT_FACES; i++)
+            if (set->families[f].face[i] != AMDT_FONT_NONE)
+            {
+                faces++;
+                size += set->info[set->families[f].face[i]].size;
+            }
+        for (c = 0x20; c < 0x180; c++)
+            latin += amdt_font_info_covers(r, c);
+        if (best == AMDT_FONT_NONE || faces > best_faces || (faces == best_faces &&
+            (latin > best_latin || (latin == best_latin && size < best_size))))
+        {
+            best = f;
+            best_faces = faces;
+            best_latin = latin;
+            best_size = size;
+        }
+    }
+    return best;
+}
+
+/* FALSE if a face of the family is there and cannot be read. */
+static BOOL LoadFamily(struct FontSet *set, uint32_t f, struct Operation *op, ULONG first)
+{
+    ULONG i;
+    BOOL  loaded = TRUE;
+
+    for (i = 0; i < AMDT_FONT_FACES && loaded; i++)
+        if (set->families[f].face[i] != AMDT_FONT_NONE)
+            loaded = LoadFile(set->directory, set->file[set->families[f].face[i]], &op->bytes[first + i], &op->length[first + i]);
+    return loaded;
+}
+
 static struct FontSet *LoadSet(const char *directory)
 {
     struct Operation op;
     struct FontSet  *set = calloc(1, sizeof(*set));
     amdt_status      status = AMDT_INVALID_ARGUMENT;
-    ULONG            f, i;
+    ULONG            f, i, n = 0;
     BOOL             loaded = TRUE;
 
     if (!set)
@@ -255,11 +492,28 @@ static struct FontSet *LoadSet(const char *directory)
     op.run = CreateFonts;
     op.set = set;
     strlcpy(set->directory, directory, sizeof(set->directory));
-    for (f = 0; f < sizeof(family) / sizeof(family[0]) && loaded && !op.bytes[REGULAR]; f++)
+    set->primary = AMDT_FONT_NONE;
+    /* A whole family before one that lacks faces: AROS has the regular face
+     * of DejaVu Sans alone, and headings and emphasis would not show. */
+    for (f = 0; f < FAMILIES && !Complete(directory, f); f++);
+    for (i = 0; i < FAMILIES && loaded && !op.bytes[REGULAR]; i++)
     {
-        loaded = LoadFile(directory, family[f][REGULAR], &op.bytes[REGULAR], &op.length[REGULAR]);
-        for (i = REGULAR + 1; i < FACES && loaded && op.bytes[REGULAR]; i++)
-            loaded = LoadFile(directory, family[f][i], &op.bytes[i], &op.length[i]);
+        ULONG face;
+
+        n = f < FAMILIES ? f : i;
+        loaded = LoadFile(directory, family[n][REGULAR], &op.bytes[REGULAR], &op.length[REGULAR]);
+        for (face = REGULAR + 1; face <= MONO && loaded && op.bytes[REGULAR]; face++)
+            loaded = LoadFile(directory, family[n][face], &op.bytes[face], &op.length[face]);
+    }
+    if (op.bytes[REGULAR])
+        strlcpy(set->primary_file, family[n][REGULAR], sizeof(set->primary_file));
+    else if (loaded && (Catalogue(set, directory), set->primary = AnyPrimary(set, FALSE)) != AMDT_FONT_NONE)
+    {
+        uint32_t mono = AnyPrimary(set, TRUE);
+
+        loaded = LoadFamily(set, set->primary, &op, REGULAR);
+        if (loaded && mono != AMDT_FONT_NONE)
+            loaded = LoadFile(directory, set->file[set->families[mono].face[AMDT_FONT_REGULAR]], &op.bytes[MONO], &op.length[MONO]);
     }
     if (loaded && op.bytes[REGULAR])
         status = Run(&op);
@@ -308,6 +562,100 @@ static void ReleaseFonts(struct FontSet *set)
     FreeSet(set);
 }
 
+/* ---- substitutes ---- */
+
+static int Covered(void *context, uint32_t c)
+{
+    return amdt_cairo_font_has(context, c);
+}
+
+/* Which installed families the document wants besides the primary one. */
+static amdt_status Need(struct Operation *op)
+{
+    struct FontSet *set = op->view->set;
+    amdt_view       source = amdt_source(op->view->doc);
+
+    return amdt_font_needed(source.data, source.length, Covered, set->face[REGULAR], &op->needed, &op->needed_count);
+}
+
+static amdt_status CreateSubstitute(struct Operation *op)
+{
+    return MakeFaces(op, op->sub->face, &op->sub->fonts);
+}
+
+/* Loaded once for all objects; held by font_lock. */
+static struct Substitute *Substitute(struct FontSet *set, uint32_t f)
+{
+    struct Substitute *sub;
+    struct Operation   op;
+    amdt_status        status = AMDT_INVALID_ARGUMENT;
+    ULONG              i;
+
+    for (i = 0; i < set->subs; i++)
+        if (set->sub[i].family == f)
+            return &set->sub[i];
+    if (set->subs == SUBSTITUTES)
+        return NULL;
+    sub = &set->sub[set->subs];
+    memset(sub, 0, sizeof(*sub));
+    memset(&op, 0, sizeof(op));
+    op.run = CreateSubstitute;
+    op.set = set;
+    op.sub = sub;
+    if (LoadFamily(set, f, &op, REGULAR) && op.bytes[REGULAR])
+        status = Run(&op);
+    for (i = 0; i < FACES; i++)
+        free(op.bytes[i]);
+    if (status != AMDT_OK)
+    {
+        ObtainSemaphore(&render_lock);
+        for (i = 0; i < FACES; i++)
+            amdt_cairo_font_free(sub->face[i]);
+        ReleaseSemaphore(&render_lock);
+        return NULL;
+    }
+    sub->family = f;
+    set->subs++;
+    return sub;
+}
+
+/* The faces of the set, and up to four installed families for the
+ * characters of this document that the primary family lacks. */
+static void Substitutes(struct MarkdownView *view)
+{
+    struct FontSet  *set = view->set;
+    struct Operation op;
+    ULONG            i, k = 0;
+
+    view->fonts = set->fonts;
+    memset(&op, 0, sizeof(op));
+    op.run  = Need;
+    op.view = view;
+    if (Run(&op) != AMDT_OK || !op.needed_count)
+    {
+        free(op.needed);
+        return; /* the primary family has every character */
+    }
+    ObtainSemaphore(&font_lock);
+    if (!set->catalogued)
+    {
+        Catalogue(set, set->directory);
+        if (set->primary_file[0])
+            set->primary = FamilyOf(set, set->primary_file);
+    }
+    op.chosen_count = amdt_font_choose(set->info, set->families, set->family_count, set->primary,
+                                       op.needed, op.needed_count, AMDT_CAIRO_FALLBACK_LIMIT, op.chosen);
+    free(op.needed);
+    for (i = 0; i < op.chosen_count; i++)
+    {
+        struct Substitute *sub = Substitute(set, op.chosen[i]);
+
+        if (sub)
+            view->fonts.fallback_families[k++] = &sub->fonts;
+    }
+    ReleaseSemaphore(&font_lock);
+}
+
 /* ---- the view ---- */
 
 static void MoveTo(struct MarkdownView *view, LONG top, LONG left)
@@ -345,7 +693,7 @@ static amdt_status DoLayout(struct Operation *op)
         amdt_bidi_page_options_init(&options);
         options.cancel         = Pause;
         options.cancel_context = view;
-        status = amdt_viewer_create_bidi(view->doc, &view->set->fonts, op->width, op->height, &options, &view->viewer);
+        status = amdt_viewer_create_bidi(view->doc, &view->fonts, op->width, op->height, &options, &view->viewer);
         if (status == AMDT_OK)
             MoveTo(view, op->top, op->left);
     }
@@ -388,6 +736,7 @@ amdt_status ViewLayout(struct MarkdownView **place, const amdt_document *doc, st
         }
         view->set = set;
         view->doc = doc;
+        Substitutes(view);
     }
 
     memset(&op, 0, sizeof(op));

@@ -3,9 +3,11 @@
  *   host_view plan FONTDIR FILE WIDTH HEIGHT          mouse steps and results
  *   host_view tabs FONTDIR FILE WIDTH HEIGHT          how many steps of the focus lead
  *                                                     to the first link that scrolls
+ *   host_view missing FONTDIR FILE WIDTH HEIGHT       characters drawn as marks; with
+ *                                                     AMDT_FONT_CATALOG, after substitutes
  *   host_view png FONTDIR FILE WIDTH HEIGHT TOP OUT [X1 Y1 X2 Y2]   a picture,
  *                                                     after that selection */
-#include "../../tools/host_fonts.h"
+#include "../../tools/host_substitutes.h"
 #include "amdt_textrows.h"
 #include "amdt_viewer_bidi.h"
 
@@ -71,6 +73,11 @@ int main(int argc,char **argv)
     if(argc<6) return 2;
     OK(host_fonts_load(argv[2],&f)); OK(read_bytes(argv[3],4u<<20,&bytes,&n));
     OK(amdt_text_parse(bytes,n,&doc));
+    if(getenv("AMDT_FONT_CATALOG")) { /* the directory the class sees, for its substitutes */
+        static host_substitutes subs; char regular[4096];
+        snprintf(regular,sizeof(regular),"%s/DejaVuSans.ttf",argv[2]);
+        OK(host_substitutes_choose(getenv("AMDT_FONT_CATALOG"),regular,(const char *)bytes,n,&f.fonts,&subs));
+    }
     width=(uint32_t)atoi(argv[4]); height=(uint32_t)atoi(argv[5]);
     OK(amdt_viewer_create_bidi(doc,&f.fonts,width,height,NULL,&v));
     if(!strcmp(argv[1],"plan")) {
@@ -90,6 +97,8 @@ int main(int argc,char **argv)
         OK(amdt_action_copy_code(doc,e.action,buffer,sizeof(buffer),&n)); result("code",top,x,y,x,y,0,buffer,n);
         /* held below the view: it scrolls for as long as the host holds */
         at(0); printf("hold 0 100 200 100 %u 1\t+\t*\n",height+30);
+    } else if(!strcmp(argv[1],"missing")) {
+        printf("%u\n",amdt_cairo_bidi_page_statistics(amdt_viewer_bidi_page(v)).missing);
     } else if(!strcmp(argv[1],"tabs")) {
         unsigned steps=0; amdt_viewer_event e; amdt_viewer_state before,after;
         do {

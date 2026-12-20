@@ -9,7 +9,7 @@ CPPFLAGS += -Iinclude -I$(MD4C_DIR) -DMD4C_USE_UTF8
 CFLAGS ?= -O2 -g
 CORE_WARN = -std=c99 -Wall -Wextra -Wpedantic -Werror
 DEP_WARN = -std=c99
-OBJS = $(BUILD)/amdt.o $(BUILD)/amdt_layout.o $(BUILD)/amdt_selection.o $(BUILD)/amdt_display.o $(BUILD)/amdt_action.o $(BUILD)/amdt_syntax.o $(BUILD)/amdt_textrows.o $(BUILD)/md4c.o $(BUILD)/entity.o
+OBJS = $(BUILD)/amdt.o $(BUILD)/amdt_layout.o $(BUILD)/amdt_selection.o $(BUILD)/amdt_display.o $(BUILD)/amdt_action.o $(BUILD)/amdt_syntax.o $(BUILD)/amdt_textrows.o $(BUILD)/amdt_fontinfo.o $(BUILD)/md4c.o $(BUILD)/entity.o
 
 .PHONY: all deps check-deps test sanitize clean
 all: $(BUILD)/libamdt.a $(BUILD)/amdt-dump
@@ -68,10 +68,17 @@ $(BUILD)/test-interaction: tests/test_interaction.c $(BUILD)/libamdt.a
 $(BUILD)/test-display: tests/test_display.c $(BUILD)/libamdt.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
 
+$(BUILD)/amdt_fontinfo.o: src/amdt_fontinfo.c include/amdt_fontinfo.h include/amdt.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+
+$(BUILD)/test-fontinfo: tests/test_fontinfo.c include/amdt_fontinfo.h $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/libamdt.a $(LDFLAGS) -o $@
+
 $(BUILD)/test-textrows: tests/test_textrows.c include/amdt_textrows.h $(BUILD)/libamdt.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
 
-test: $(BUILD)/test-amdt $(BUILD)/test-layout $(BUILD)/test-interaction $(BUILD)/test-display $(BUILD)/test-textrows $(BUILD)/amdt-dump
+test: $(BUILD)/test-amdt $(BUILD)/test-layout $(BUILD)/test-interaction $(BUILD)/test-display $(BUILD)/test-textrows $(BUILD)/test-fontinfo $(BUILD)/amdt-dump
+	$(BUILD)/test-fontinfo $(FONT_DIRS)
 	$(BUILD)/test-amdt
 	$(BUILD)/test-layout
 	$(BUILD)/test-interaction
@@ -97,7 +104,7 @@ test-conformance: check-conformance-deps $(BUILD)/amdt-dump $(BUILD)/md4c-refere
 	$(PYTHON) tests/test_conformance.py $(BUILD)/amdt-dump --spec-dir "$(SPEC_DIR)" --reference $(BUILD)/md4c-reference --display $(BUILD)/test-display --report $(BUILD)/conformance.json
 
 clean:
-	rm -f "$(BUILD)/.unibreak-version" "$(BUILD)/.sheenbidi-version" "$(BUILD)/sheenbidi-override/API/SBParagraph.c" "$(BUILD)/test-bidi-properties" "$(BUILD)/test-bidi-alloc" "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-display" "$(BUILD)/test-textrows" "$(BUILD)/test-display-unicode" "$(BUILD)/test-bidi" "$(BUILD)/test-bidi-shape" "$(BUILD)/test-bidi-wrap" "$(BUILD)/test-bidi-geometry" "$(BUILD)/test-bidi-page" "$(BUILD)/test-bidi-literal" "$(BUILD)/test-bidi-viewer" "$(BUILD)/markdown-bidi-viewer.png" "$(BUILD)/markdown-bidi-literal.png" "$(BUILD)/markdown-bidi-unicode-literal.png" "$(BUILD)/markdown-bidi-page.png" "$(BUILD)/markdown-bidi-selection.png" "$(BUILD)/markdown-bidi-line.png" "$(BUILD)/markdown-bidi-wrap.png" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-linebreak" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
+	rm -f "$(BUILD)/.unibreak-version" "$(BUILD)/.sheenbidi-version" "$(BUILD)/sheenbidi-override/API/SBParagraph.c" "$(BUILD)/test-bidi-properties" "$(BUILD)/test-bidi-alloc" "$(BUILD)"/*.o "$(BUILD)"/*.a "$(BUILD)/amdt-dump" "$(BUILD)/test-amdt" "$(BUILD)/test-layout" "$(BUILD)/test-interaction" "$(BUILD)/test-display" "$(BUILD)/test-textrows" "$(BUILD)/test-fontinfo" "$(BUILD)/test-display-unicode" "$(BUILD)/test-bidi" "$(BUILD)/test-bidi-shape" "$(BUILD)/test-bidi-wrap" "$(BUILD)/test-bidi-geometry" "$(BUILD)/test-bidi-page" "$(BUILD)/test-bidi-literal" "$(BUILD)/test-bidi-viewer" "$(BUILD)/markdown-bidi-viewer.png" "$(BUILD)/markdown-bidi-literal.png" "$(BUILD)/markdown-bidi-unicode-literal.png" "$(BUILD)/markdown-bidi-page.png" "$(BUILD)/markdown-bidi-selection.png" "$(BUILD)/markdown-bidi-line.png" "$(BUILD)/markdown-bidi-wrap.png" "$(BUILD)/test-hb" "$(BUILD)/amdt-render" "$(BUILD)/test-cairo" "$(BUILD)/test-cairo-unicode" "$(BUILD)/amdt-render-unicode" "$(BUILD)/test-unicode" "$(BUILD)/test-linebreak" "$(BUILD)/test-itemize" "$(BUILD)/markdown-preview.png" "$(BUILD)/md4c-reference" "$(BUILD)/conformance.json"
 
 # Optional host OpenType qualification; default build remains dependency-free
 # except for the pinned MD4C sources. Override flags for alternative SDKs.

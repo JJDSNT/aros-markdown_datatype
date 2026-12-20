@@ -14,19 +14,31 @@ typedef struct amdt_cairo_page amdt_cairo_page;
 typedef struct amdt_cairo_bitmap amdt_cairo_bitmap;
 
 #define AMDT_CAIRO_FALLBACK_LIMIT 4u
-typedef struct {
+typedef struct amdt_cairo_fonts amdt_cairo_fonts;
+struct amdt_cairo_fonts {
     const amdt_cairo_font *regular, *bold, *italic, *bold_italic, *mono;
     const amdt_cairo_font *headings[6];
     /* Optional ordered faces, explicitly initialized by caller. Retry a
      * complete single-script LTR span only on missing glyphs; do not split
      * clusters or reinterpret direction. Fallback face size/style as supplied. */
     const amdt_cairo_font *fallbacks[AMDT_CAIRO_FALLBACK_LIMIT];
-} amdt_cairo_fonts;
+    /* Optional, in place of fallbacks[i]: a whole family, from which the face
+     * of the same style and size is taken as for the primary (bold, italic,
+     * code, headings); what it lacks falls back to its regular. Borrowed like
+     * the faces; a family has no fallbacks of its own. */
+    const amdt_cairo_fonts *fallback_families[AMDT_CAIRO_FALLBACK_LIMIT];
+};
 
 /* Copy bytes for both HarfBuzz and FreeType. The same scalable face and
  * integer pixel size supply measurement and drawing. No file/font discovery. */
 amdt_status amdt_cairo_font_create(const void *bytes, size_t length, uint32_t face_index,
                                   uint32_t pixel_size, amdt_cairo_font **out);
+/* The same face at another size, sharing its bytes and face: for headings and
+ * for faces of a family that are wanted at several sizes. */
+amdt_status amdt_cairo_font_derive(const amdt_cairo_font *base, uint32_t pixel_size,
+                                   amdt_cairo_font **out);
+/* Whether the face has a glyph for the character. */
+int amdt_cairo_font_has(const amdt_cairo_font *font, uint32_t codepoint);
 void amdt_cairo_font_free(amdt_cairo_font *font);
 
 /* Borrow doc and fonts until page_free. Fonts are immutable pairs;

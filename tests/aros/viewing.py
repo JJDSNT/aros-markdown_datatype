@@ -5,7 +5,7 @@ viewing.py check INPUTS OUT TEST_TEXTROWS compare guest results with the host
 viewing.py rich INPUTS                    write the documents of rich.sh
 viewing.py checkrich RUN HOST_VIEW        compare the view with the host
 """
-import pathlib, re, subprocess, sys
+import os, pathlib, re, subprocess, sys
 
 FIXTURES = pathlib.Path(__file__).parent.parent / "fixtures"
 # Opened without a window: (content, must open)
@@ -202,6 +202,8 @@ def make_rich(inputs):
     text = (FIXTURES / "render.md").read_bytes()
     (inputs / "rich.md").write_bytes(text)
     (inputs / "rich.mdfault").write_bytes(text)
+    # the same, with only what Vera has: it needs no substitute
+    (inputs / "latin.mdfault").write_text("".join(c for c in text.decode() if ord(c) < 0x180), encoding="utf-8")
     (inputs / "big.md").write_bytes(text * 60)
     (inputs / "plain.txt").write_text("Plain text\n" * 20)
     (inputs / "world.md").write_bytes(WORLD.encode())
@@ -294,6 +296,23 @@ def check_rich(run, tool, ftxt):
     costs = read("cost.txt").splitlines()
     report(len(costs) == 2 and all("rich=1" in line and "drawn=100" in line for line in costs), "costs measured, each scroll step drawn at once", "; ".join(costs))
 
+    found = {m[0]: (float(m[1]), int(m[2]))
+             for m in re.findall(r"fonts (\w+) rich=1 first_ms=([\d.]+) memory=(\d+)", read("fonts.txt"))}
+    report("image" in found and "vera" in found, "fonts of the image and of Vera alone, both loaded")
+    if "image" in found and "vera" in found:
+        (ti, mi), (tv, mv) = found["image"], found["vera"]
+        print(f"INFO substitutes: first object {ti:.0f} ms and {mi} bytes with the image's fonts, "
+              f"{tv:.0f} ms and {mv} bytes with Vera alone")
+
+    line = read("catfaults.log").strip().splitlines()[-1:] or [""]
+    c = {k: int(x) for k, x in re.findall(r"(\w+)=(-?\d+)", line[0])}
+    report(c and c["hits"] > 20 and c["recovered"] == c["hits"] and not c["wrong"],
+           "a catalogue that failed for want of memory is read again: the next object has every font", line[0] or "missing")
+    report(c and not c["repeated"] and c["retried"] <= c["hits"],
+           "at most one try at the catalogue for one object, one more after a failure", f"{c.get('repeated')} objects with more, {c.get('retried')} later tries for {c.get('hits')} faults")
+    report(c and c["gone"] == 1 and not c["blocks"] and not c["bytes"], "failed tries leave no memory behind",
+           f"after the module is flushed: {c.get('blocks')} blocks, {c.get('bytes')} bytes")
+
     stress = read("stress.txt").splitlines()
     report(len(stress) == 5, "all repeated runs reported")
     for line in stress:
@@ -303,6 +322,23 @@ def check_rich(run, tool, ftxt):
     report(left == ["expunge markdown.datatype before=1 after=0 good=100"] * 3,
            "loaded by one program, expunged by another", "; ".join(left) or "missing")
     report((run / "multiview.png").exists(), "MultiView shows the document")
+
+    # Substitutes from the fonts of the image: each script alone, with and without them.
+    # cairo marks right-to-left text by design, so Hebrew is drawn in bidi only.
+    for script, text, drawn in (("Greek", "Ελληνικά κείμενα", True), ("Cyrillic", "Русский текст", True),
+                                ("Hebrew", "שלום עולם", run.name.endswith("bidi")), ("Arabic", "مرحبا بالعالم", False), ("Han", "漢字文本", False)):
+        sample = run / f"script-{script}.md"
+        sample.write_text(text + "\n", encoding="utf-8")
+        def marks(catalog):
+            env = dict(os.environ)
+            if not catalog: env.pop("AMDT_FONT_CATALOG", None)
+            return int(subprocess.run([tool, "missing", run / "fonts", sample, "560", "380"], check=True,
+                                      capture_output=True, text=True, env=env).stdout)
+        alone, with_them = marks(False), marks(True)
+        if drawn:
+            report(alone > 0 and with_them == 0, f"{script}: drawn with an installed font", f"marks {alone} -> {with_them}")
+        else:
+            print(f"INFO {script}: no installed font has it, marks {alone} -> {with_them}")
 
     log = read("keys.log")
     k = {f[0][5:]: f[1:] for f in (line.split("\t") for line in log.splitlines()) if len(f) == 6}

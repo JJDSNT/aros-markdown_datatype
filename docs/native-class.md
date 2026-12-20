@@ -21,11 +21,36 @@ over 4096 pixels. The next layout tries the view again. The text lines are also
 made, when needed, for printing. Nothing lets the user choose a second
 renderer.
 
-Fonts come from `FONTS:TrueType` (DejaVu, else Vera). The variable
-`MarkdownFonts` names another directory; `none` turns the view off and exists
-for the tests.
+Fonts come from `FONTS:TrueType`. The variable `MarkdownFonts` names another
+directory; `none` turns the view off and exists for the tests. The class brings
+no fonts: which ones are there is the system's matter.
 
-The class brings no fonts: which ones are there is the system's matter.
+- **Primary family:** DejaVu, if all its faces are there (AROS has had the
+  regular DejaVu Sans alone since 2026-12-13), else Vera, else the installed
+  family with most faces and most of Latin. Headings are the bold face at their
+  own sizes, sharing its bytes.
+- **Substitutes (U8):** the first time a document has characters the primary
+  family lacks, the class reads the small tables of every `.ttf` and `.otf` of
+  the directory (characters, weight, slant, family, whether it can shape) and
+  groups them into families. Documents in Latin never cause it. It is read
+  once per directory; a try that fails for a passing reason (memory, a
+  directory or file not there now) keeps nothing and the next document tries
+  again. For each
+  document it takes up to four families for the characters the primary one
+  lacks: each time the one that covers most of what is still missing; on a tie
+  the one that can shape, then with more faces, then the smaller. Bold, italic
+  and headings come from the substitute's own faces. Up to eight substitute
+  families stay loaded, shared by all objects.
+- **Cost**, hosted x86-64, [against the commit before](../research/u8-performance/README.md):
+  Latin text as before, with 17 % less memory for the fonts; the first document
+  with other scripts 460 ms and 0.9 MB more, once, nearly all of it the first
+  opening of the 86 font files after booting. Layout, drawing and later objects
+  unchanged.
+- **With the fonts of the image:** Greek and Cyrillic from Open Sans, Hebrew from
+  Bellefair, a display face whose letters look smaller. Nothing there has Arabic,
+  Han, Devanagari or emoji: those stay marks.
+- `tests/aros/host_view.c` takes the same substitutes on Linux from the same
+  directory, through `tools/host_substitutes.h`, so pictures still compare.
 
 ## Keyboard
 
