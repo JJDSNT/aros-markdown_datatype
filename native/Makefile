@@ -1,7 +1,7 @@
 # markdown.datatype for AROS, built outside the AROS tree.
 # From the repository root: make -f native/Makefile PAIR=... GENMODULE=... CREATEDTDESC=...
 PAIR ?= $(shell realpath -e $(HOME)/aros-sdk/hosted-x86_64/current)
-AROS_TOOLS ?= $(HOME)/aros-build-sdk-37ec9a9/bin/linux-x86_64/tools
+AROS_TOOLS ?= $(HOME)/aros-build-sdk-d02e9b6-claude/bin/linux-x86_64/tools
 GENMODULE ?= $(AROS_TOOLS)/genmodule
 CREATEDTDESC ?= $(AROS_TOOLS)/createdtdesc
 PREFIX ?= $(PAIR)/bin/x86_64-aros-
