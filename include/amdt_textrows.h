@@ -17,6 +17,9 @@ typedef struct {
     uint32_t x, width;     /* layout units; x + width <= AMDT_TEXTROWS_MAX_X */
     uint32_t style;
     int last;              /* last run of its row; every row has one */
+    uint32_t row;          /* its row, from 0 */
+    uint32_t block;        /* the block of its line: a heading for anchors; AMDT_NONE between blocks */
+    uint32_t link;         /* the link node it belongs to, or AMDT_NONE; runs of two links never merge */
 } amdt_textrun;
 
 typedef struct {
@@ -53,6 +56,23 @@ amdt_status amdt_textrows_locate(const amdt_document *doc, const amdt_textrows_o
                                  const amdt_textrows *rows,
                                  uint32_t first_run, uint32_t first_at,
                                  uint32_t last_run, uint32_t last_at, amdt_selection *out);
+/* Links of the rows. A target is a stretch of runs, in order, of one link: a
+ * link that wraps is one target. Each returns 1 and the first run of a target,
+ * or 0.
+ * next: the target after (dir > 0) or before (dir < 0) the one starting at run
+ * `from`, round past the ends; with from == AMDT_NONE, the first one starting
+ * at or below row `top`, or the last one starting at or above row `bottom`,
+ * else round from the other end. */
+int amdt_textrows_next_link(const amdt_textrows *rows, uint32_t from, int dir,
+                            uint32_t top, uint32_t bottom, uint32_t *run);
+/* The target under a point: row, and x in layout units. */
+int amdt_textrows_link_at(const amdt_textrows *rows, uint32_t row, uint32_t x, uint32_t *run);
+/* The first target of a link node, as found again after new rows. */
+int amdt_textrows_link_run(const amdt_textrows *rows, uint32_t link, uint32_t *run);
+/* The row a heading starts on, for amdt_navigation.anchor; 0 for the
+ * document itself. Returns 0 if the rows have no such heading. */
+int amdt_textrows_anchor_row(const amdt_textrows *rows, uint32_t anchor, uint32_t *row);
+
 /* The same conversion for plain text, keeping line feeds and tabs. The
  * output can have 4 bytes for 3 of the input: give it 2 * length. Returns
  * its length. */

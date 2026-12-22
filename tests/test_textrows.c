@@ -1,4 +1,5 @@
 #include "amdt_textrows.h"
+#include "amdt_action.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -195,7 +196,81 @@ int main(int argc, char **argv)
         }
         puts("PASS document text behind the rows");
     }
+    {
+        /* Links: targets, order, a link that wraps, two that touch, anchors. */
+        static const char md[] = "# Top\n\n[one](#end) and [two two two](#top)[x](u)\n\n"
+                                 "para\n\n## End\n\n[last](#nowhere)\n";
+        amdt_textrows rows, again;
+        amdt_textrows_options o;
+        amdt_navigation nav;
+        uint32_t r, first, k, links[4], row, count = 0, end_row = 0;
+        memset(&o, 0, sizeof(o));
+        for (k = 0; k < 256; ++k) advance[k] = 8;
+        o.width = 12 * 8; o.height = 8; o.baseline = 6; o.advance = advance;
+        CHECK(amdt_text_parse(md, sizeof(md) - 1, &doc) == AMDT_OK);
+        CHECK(amdt_textrows_build(doc, &o, &rows) == AMDT_OK);
+        /* Every target, forward from none, then on round. */
+        CHECK(amdt_textrows_next_link(&rows, AMDT_NONE, 1, 0, 0, &first));
+        r = first;
+        do {
+            CHECK(count < 4);
+            links[count++] = r;
+            CHECK(rows.runs[r].link != AMDT_NONE && (!r || rows.runs[r - 1].link != rows.runs[r].link));
+            CHECK(amdt_textrows_next_link(&rows, r, 1, 0, 0, &r));
+        } while (r != first);
+        CHECK(count == 4); /* one, two two two (wrapped), x, last */
+        CHECK(rows.runs[links[1]].row < rows.runs[links[2]].row || rows.runs[links[1] + 1].link == rows.runs[links[1]].link);
+        for (k = links[1]; rows.runs[k].link == rows.runs[links[1]].link; ++k) row = rows.runs[k].row;
+        CHECK(row > rows.runs[links[1]].row); /* it wraps, and stays one target */
+        CHECK(rows.runs[links[2]].link != rows.runs[links[1]].link); /* touching links stay apart */
+        /* Backward is the same order reversed, also round. */
+        for (k = 0; k < 4; ++k) {
+            CHECK(amdt_textrows_next_link(&rows, links[k], -1, 0, 0, &r));
+            CHECK(r == links[(k + 3) % 4]);
+        }
+        /* From a run inside a target, and from what is visible. */
+        CHECK(amdt_textrows_next_link(&rows, links[1] + 1, 1, 0, 0, &r) && r == links[2]);
+        CHECK(amdt_textrows_next_link(&rows, AMDT_NONE, 1, rows.runs[links[3]].row, 99, &r) && r == links[3]);
+        CHECK(amdt_textrows_next_link(&rows, AMDT_NONE, 1, rows.rows, 99, &r) && r == links[0]);
+        CHECK(amdt_textrows_next_link(&rows, AMDT_NONE, -1, 0, rows.runs[links[0]].row, &r) &&
+              r == (rows.runs[links[1]].row == rows.runs[links[0]].row ? links[1] : links[0]));
+        /* Under the pointer: inside, its first pixel, past its end, between. */
+        k = links[0];
+        CHECK(amdt_textrows_link_at(&rows, rows.runs[k].row, rows.runs[k].x, &r) && r == k);
+        CHECK(amdt_textrows_link_at(&rows, rows.runs[k].row, rows.runs[k].x + rows.runs[k].width - 1, &r) && r == k);
+        CHECK(!amdt_textrows_link_at(&rows, rows.runs[k].row, rows.runs[k].x + rows.runs[k].width, &r) ||
+              rows.runs[r].link != rows.runs[k].link);
+        for (k = links[1] + 1; rows.runs[k].link == rows.runs[links[1]].link; ++k)
+            if (rows.runs[k].row != rows.runs[links[1]].row)
+                CHECK(amdt_textrows_link_at(&rows, rows.runs[k].row, rows.runs[k].x, &r) && r == links[1]);
+        CHECK(!amdt_textrows_link_at(&rows, 0, 0, &r)); /* a heading */
+        CHECK(!amdt_textrows_link_at(&rows, rows.rows + 5, 0, &r));
+        /* Anchors: the first link goes to End, the second to the top. */
+        CHECK(amdt_action_navigation(doc, amdt_action_for_node(doc, rows.runs[links[0]].link), &nav) == AMDT_OK);
+        CHECK(nav.kind == AMDT_NAV_ANCHOR && amdt_textrows_anchor_row(&rows, nav.anchor, &end_row));
+        for (k = 0; k < rows.run_count; ++k)
+            if (rows.runs[k].row == end_row && rows.runs[k].length) break;
+        CHECK(k < rows.run_count && !memcmp(rows.text + rows.runs[k].text, "End", 3));
+        CHECK(amdt_action_navigation(doc, amdt_action_for_node(doc, rows.runs[links[1]].link), &nav) == AMDT_OK);
+        CHECK(nav.kind == AMDT_NAV_ANCHOR && amdt_textrows_anchor_row(&rows, nav.anchor, &row) && row == 0);
+        CHECK(amdt_action_navigation(doc, amdt_action_for_node(doc, rows.runs[links[3]].link), &nav) == AMDT_OK);
+        CHECK(nav.kind == AMDT_NAV_MISSING_ANCHOR && !amdt_textrows_anchor_row(&rows, 12345, &row));
+        /* After new rows for another width, the same link is found again. */
+        o.width = 40 * 8;
+        CHECK(amdt_textrows_build(doc, &o, &again) == AMDT_OK);
+        CHECK(amdt_textrows_link_run(&again, rows.runs[links[1]].link, &r) && again.runs[r].link == rows.runs[links[1]].link);
+        CHECK(again.runs[r].row < rows.runs[links[1]].row + 2);
+        CHECK(!amdt_textrows_link_run(&again, AMDT_NONE, &r));
+        amdt_textrows_free(&again);
+        amdt_textrows_free(&rows);
+        /* No links at all. */
+        amdt_free(doc);
+        CHECK(amdt_text_parse("plain\n", 6, &doc) == AMDT_OK && amdt_textrows_build(doc, &o, &rows) == AMDT_OK);
+        CHECK(!amdt_textrows_next_link(&rows, AMDT_NONE, 1, 0, 9, &r) && !amdt_textrows_link_at(&rows, 0, 0, &r));
+        amdt_textrows_free(&rows); amdt_free(doc);
+        puts("PASS links: targets, order, wrapping, pointer, anchors");
+    }
     if (failed) return 1;
-    puts("17 text row groups passed");
+    puts("18 text row groups passed");
     return 0;
 }

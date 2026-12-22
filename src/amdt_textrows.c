@@ -22,6 +22,7 @@ typedef struct {
     amdt_textrows out;
     uint32_t run_cap, text_cap, row_first, right;
     uint32_t digit, indent;
+    uint32_t block, link; /* of what put() adds */
     amdt_status error;
 } builder;
 
@@ -121,13 +122,14 @@ static int put(builder *b, uint32_t x, uint32_t style, const char *bytes, uint32
     if (!grow(b, &p, &b->text_cap, o->text_length, count, 1)) return 0;
     o->text = p;
     run = o->run_count > b->row_first ? &o->runs[o->run_count - 1] : NULL;
-    if (!run || run->style != style || run->x + run->width != x) {
+    if (!run || run->style != style || run->link != b->link || run->x + run->width != x) {
         p = o->runs;
         if (!grow(b, &p, &b->run_cap, o->run_count, 1, sizeof(*run))) return 0;
         o->runs = p;
         run = &o->runs[o->run_count++];
         memset(run, 0, sizeof(*run));
         run->text = o->text_length; run->x = x; run->style = style;
+        run->row = o->rows; run->block = b->block; run->link = b->link;
     }
     memcpy(o->text + o->text_length, bytes, count);
     o->text_length += count;
@@ -144,7 +146,10 @@ static int end_row(builder *b)
         void *p = o->runs;
         if (!grow(b, &p, &b->run_cap, o->run_count, 1, sizeof(*o->runs))) return 0;
         o->runs = p;
-        memset(&o->runs[o->run_count++], 0, sizeof(*o->runs));
+        memset(&o->runs[o->run_count], 0, sizeof(*o->runs));
+        o->runs[o->run_count].row = o->rows;
+        o->runs[o->run_count].block = b->block;
+        o->runs[o->run_count++].link = AMDT_NONE;
     }
     o->runs[o->run_count - 1].last = 1;
     b->row_first = o->run_count;
@@ -274,6 +279,7 @@ static int put_line(builder *b, const amdt_layout *layout, const amdt_line *line
 {
     const amdt_node *block = amdt_get_node(b->doc, line->block);
     uint32_t i, shift = block->kind == AMDT_CODE_BLOCK ? 2 * b->digit : 0;
+    b->block = line->block; b->link = AMDT_NONE;
     if (!put_prefix(b, line)) return 0;
     if (block->kind == AMDT_RULE)
         return put_rule(b, line->x, b->opt->width > line->x ? b->opt->width - line->x : 0);
@@ -285,6 +291,7 @@ static int put_line(builder *b, const amdt_layout *layout, const amdt_line *line
         if (f->flags & AMDT_FRAGMENT_TAB) { note_tab(b, f); continue; }
         if (x > AMDT_TEXTROWS_MAX_X) continue;
         x += shift;
+        b->link = f->link;
         if (f->flags & AMDT_FRAGMENT_SPACE) {
             uint32_t before = b->out.text_length;
             if (!put(b, x, style, " ", 1)) return 0;
@@ -327,6 +334,7 @@ static amdt_status build(const amdt_document *doc, const amdt_textrows_options *
     opt = *options;
     memset(&b, 0, sizeof(b));
     b.doc = doc; b.opt = &opt; b.locate = locate;
+    b.block = AMDT_NONE; b.link = AMDT_NONE;
     b.digit = opt.advance['0']; b.indent = 4 * b.digit;
     if (opt.width < 8 * b.digit) opt.width = 8 * b.digit;
     amdt_layout_options_init(&lo);
@@ -354,7 +362,10 @@ static amdt_status build(const amdt_document *doc, const amdt_textrows_options *
                     if (!put_rule(&b, line->x, line->width) || !end_row(&b)) break;
                 }
             }
-            if (!put_line(&b, layout, line) || !end_row(&b)) break;
+            if (!put_line(&b, layout, line)) break;
+            b.link = AMDT_NONE;
+            if (!end_row(&b)) break;
+            b.block = AMDT_NONE; /* a gap or rule between blocks is no block */
             previous = line->block;
         }
         amdt_layout_free(layout); layout = NULL;
@@ -439,4 +450,83 @@ amdt_status amdt_text_parse(const void *bytes, size_t length, amdt_document **ou
     status = amdt_parse(copy, at, &opt, out);
     free(copy);
     return status;
+}
+
+/* ---- links ---- */
+
+/* The first run of the target that run i belongs to. */
+static uint32_t target_start(const amdt_textrows *rows, uint32_t i)
+{
+    while (i && rows->runs[i - 1].link == rows->runs[i].link) --i;
+    return i;
+}
+
+/* Run i starts a target. */
+static int starts(const amdt_textrows *rows, uint32_t i)
+{
+    return rows->runs[i].link != AMDT_NONE && (!i || rows->runs[i - 1].link != rows->runs[i].link);
+}
+
+int amdt_textrows_next_link(const amdt_textrows *rows, uint32_t from, int dir,
+                            uint32_t top, uint32_t bottom, uint32_t *run)
+{
+    uint32_t n, i, k;
+    if (!rows || !run || !dir || !rows->run_count) return 0;
+    n = rows->run_count;
+    if (from != AMDT_NONE && (from >= n || rows->runs[from].link == AMDT_NONE)) from = AMDT_NONE;
+    if (from == AMDT_NONE) {
+        /* From the visible part, then round. */
+        for (k = 0; k < n; ++k) {
+            i = dir > 0 ? k : n - 1 - k;
+            if (starts(rows, i) && (dir > 0 ? rows->runs[i].row >= top : rows->runs[i].row <= bottom)) {
+                *run = i; return 1;
+            }
+        }
+        for (k = 0; k < n; ++k) {
+            i = dir > 0 ? k : n - 1 - k;
+            if (starts(rows, i)) { *run = i; return 1; }
+        }
+        return 0;
+    }
+    from = target_start(rows, from);
+    for (k = 1; k <= n; ++k) {
+        i = dir > 0 ? (from + k) % n : (from + n - k % n) % n;
+        if (starts(rows, i)) { *run = i; return 1; }
+    }
+    return 0;
+}
+
+int amdt_textrows_link_at(const amdt_textrows *rows, uint32_t row, uint32_t x, uint32_t *run)
+{
+    uint32_t lo = 0, hi, i;
+    if (!rows || !run) return 0;
+    hi = rows->run_count;
+    while (lo < hi) { /* the first run of the row: rows only grow */
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (rows->runs[mid].row < row) lo = mid + 1; else hi = mid;
+    }
+    for (i = lo; i < rows->run_count && rows->runs[i].row == row; ++i) {
+        const amdt_textrun *r = &rows->runs[i];
+        if (r->link != AMDT_NONE && x >= r->x && x - r->x < r->width) { *run = target_start(rows, i); return 1; }
+    }
+    return 0;
+}
+
+int amdt_textrows_link_run(const amdt_textrows *rows, uint32_t link, uint32_t *run)
+{
+    uint32_t i;
+    if (!rows || !run || link == AMDT_NONE) return 0;
+    for (i = 0; i < rows->run_count; ++i)
+        if (rows->runs[i].link == link) { *run = i; return 1; }
+    return 0;
+}
+
+int amdt_textrows_anchor_row(const amdt_textrows *rows, uint32_t anchor, uint32_t *row)
+{
+    uint32_t i;
+    if (!rows || !row) return 0;
+    if (anchor == 0) { *row = 0; return 1; }
+    for (i = 0; i < rows->run_count; ++i)
+        if (rows->runs[i].block == anchor) { *row = rows->runs[i].row; return 1; }
+    return 0;
 }

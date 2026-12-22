@@ -37,6 +37,7 @@
 #include "markdown_intern.h"
 #include "clip.h"
 #include "amdt_selection.h"
+#include "amdt_action.h"
 
 ADD2LIBS("datatypes/text.datatype", 0, struct Library *, TextBase)
 #ifndef AMDT_NO_VIEW
@@ -164,9 +165,15 @@ static amdt_status RebuildLines(Class *cl, Object *o, struct List *linelist,
         line->ln_Width   = run->width;
         line->ln_Height  = font->tf_YSize;
         line->ln_Flags   = run->last ? LNF_LF : 0;
-        /* Link colour and underline as in html.datatype. */
+        /* Link colour and underline as in html.datatype; the link shown with
+         * the keys in the colours of a marked text. */
         line->ln_FgPen   = (run->style & AMDT_RUN_LINK) ? 3 : 1;
         line->ln_BgPen   = 0;
+        if (run->link != AMDT_NONE && run->link == data->focus)
+        {
+            line->ln_FgPen = 2;
+            line->ln_BgPen = 3;
+        }
         line->ln_Style   = ((run->style & AMDT_RUN_BOLD)      ? FSF_BOLD       : 0) |
                            ((run->style & AMDT_RUN_ITALIC)    ? FSF_ITALIC     : 0) |
                            ((run->style & AMDT_RUN_UNDERLINE) ? FSF_UNDERLINED : 0);
@@ -638,6 +645,8 @@ IPTR Markdown__OM_NEW(Class *cl, Object *o, struct opSet *msg)
 
     data = INST_DATA(cl, o);
     memset(data, 0, sizeof(*data));
+    data->focus   = AMDT_NONE;
+    data->linking = AMDT_NONE;
 
     GetDTAttrs(o, TDTA_Buffer,    (IPTR)&buffer,
                   TDTA_BufferLen, (IPTR)&length,
