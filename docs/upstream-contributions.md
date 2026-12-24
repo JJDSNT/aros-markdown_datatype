@@ -158,8 +158,8 @@ evolution of AROS, not begun here.
 
 #### Marked text from the subclass (X1)
 
-Branch `text-marked-text` of AROS, from `8ccf1f6826`: `10e0632af7` the method,
-`b7da608871` its test. Proposed on 2026-12-24 as
+Branch `text-marked-text` of AROS, from `8ccf1f6826`: `2a3181341a` the method,
+`9ff55c5a95` its test. Proposed on 2026-12-24 as
 [2900](https://github.com/aros-development-team/AROS/pull/2900), by the owner's word.
 
 | Subject | How |
@@ -314,6 +314,7 @@ emulator, was not looked into.
 | C11 | SheenBidi and libunibreak have no recipe in contrib | by us, built for AROS here | recipes, if another project wants them. Check first that 3.1.0 has the fix of #61 | S each | P3 |
 | C12 | libunibreak 8.0.1 does not take a number at the very start of a text as one: `1/2` may break after the slash there and nowhere else | shown: our random comparison of 400,000 texts. Not checked against the text of UAX #14 | check the rule, then report with the example | S, low | P3, in libunibreak itself |
 | C13 | HarfBuzz 14.5.0 gives a false lack of memory for a run of 524,289 to 1,048,575 characters with kerning: the limit of operations, 4096 for each character, does not fit the `int max_ops` (`hb-buffer.cc`, `enter()`) | shown with HarfBuzz alone: [harfbuzz_max_ops.c](../research/probes/harfbuzz_max_ops.c). Already corrected in 15.2.0 (read: `hb_clamp` of a 64-bit product) | **nothing to propose to HarfBuzz**; comes with C5 | none | with C5 |
+| C14 | Contrib's `pixman-config.h` knows a big-endian system only by `__BIG_ENDIAN__`, which GCC for m68k does not define | read: the macros of GCC 6.5 for m68k. Our port sets `WORDS_BIGENDIAN` itself; the recipe of contrib was not built for m68k | look at `__BYTE_ORDER__` too | S, very low | P2 |
 
 ### T. Development tools
 
@@ -323,6 +324,7 @@ emulator, was not looked into.
 | T2 | The shell leaves `RC` unchanged when a program cannot be loaded | shown | set it to an error | S, medium: scripts may depend on it | P2 |
 | T3 | The loader has no GOT relocations: code built position-independent is refused | shown with Cairo built as static PIC | say so in the error; or support them | S / L | P3 |
 | T4 | The clock moves in steps of about 5 ms | shown; also AROS-CLOCK-1 of `aros-websockets` | belongs to that project's list | none | none |
+| T5 | m68k: `__sync_fetch_and_add_4()` and its kin never return. `aros-atomic.c`, added to libgcc by the nine GCC patches of AROS, takes a CAS that succeeded for one that failed (`result == newval`, should be the old value) and repeats it. It also puts CAS into the libgcc for the 68000, which has none | shown on the emulator: the present functions stop at the first of 217 checks, the corrected ones pass all on a 68000 and a 68030. Cairo hung on it here. [Details](aros-bugs-and-limitations.md#atomic-operations-of-m68k-never-end-seen) | exchange with interrupts disabled, compiled for each multilib; the same file in the nine patches; a test for 8, 16 and 32 bits. Preparation approved by the owner on 2026-12-24: local branch `m68k-libgcc-atomics`, not sent | S, low | P1: any m68k program with these calls hangs |
 
 ## Quick wins
 
@@ -381,7 +383,7 @@ on hosted x86-64 only:
 |---|---|---|
 | `freetype2-alloc-failure` (`8d3f89e322`) | F1, F2, F5 in one commit with the test; freetype2 7.2 | old library fails, new one passes in three runs; text in an outline font has the same pixels; the changed file and the test compile for i386 |
 | `datatypes-errors` (`8442d5443a`) | D1, D2, D3, a commit each, and the test; datatypes 45.5 | the same: old fails, new passes; MultiView draws the same; the test compiles for i386 |
-| `text-marked-text` (`b7da608871`, on master `8ccf1f6826`, open as 2900) | X1 and its test; text.datatype 50.3. Adds the same `mmakefile.src` for tests as `datatypes-errors`: whichever comes second joins them | [above](#marked-text-from-the-subclass-x1); the changed file and the test compile for i386 |
+| `text-marked-text` (`9ff55c5a95`, on master `8ccf1f6826`, open as 2900) | X1 and its test; text.datatype 50.3. Adds the same `mmakefile.src` for tests as `datatypes-errors`: whichever comes second joins them | [above](#marked-text-from-the-subclass-x1); the changed file and the test compile for i386 |
 | contrib, `md4c` (`3ad0e5cb12`) | X6 | [above](#md4c-as-a-port-x6) |
 
 Not done yet for either: a full build for i386 and m68k, and a run there. The

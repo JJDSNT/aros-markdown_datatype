@@ -193,6 +193,7 @@ research 0001 asked of it for a reader of documents.
 | U2, U12 | Keyboard: focus, links, back; selection and Select All in the rich view | M | | **done 2026-12-20** for `cairo` and `bidi`, [how](native-class.md#keyboard). Open: forward, which no client asks for; Select All from MultiView's menu (D12) |
 | U8 | Fonts already installed used as substitutes for one another | M | | **done 2026-12-20**, [how](native-class.md#view-and-text): Greek and Cyrillic drawn in `bidi` and `cairo`, Hebrew in `bidi`, with the fonts of the image. Latin text costs what it did; the first document with other scripts 460 ms and 0.9 MB more, once ([measured](../research/u8-performance/README.md)) |
 | U18 | Links and navigation in `native`: a link inside the document followed with the mouse, Tab, Shift-Tab, Return and Backspace, with the engine `native` already has and the drawing of `text.datatype` | M | | **done 2026-12-24**, [how](native-class.md#keyboard), also for the text contingency of `cairo` and `bidi`: in MultiView Tab shows a link, also when it must scroll; Return follows it; Backspace returns to the exact place; a click follows it |
+| U19 | `native` drawn with `graphics.library` and system fonts: heading sizes, tables, code backgrounds, spacing | L | the figures of m68k; [approved](native-graphics.md) on 2026-12-24 | the steps and their conditions are there |
 | U3 | External links through `openurl.library` | M | | Only after a click or Return; `http`, `https`, `mailto`; no shell; address checked; without the library the user is told and nothing else changes |
 | U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | Each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
 | U5 | Relative links to documents and parts of them, with the way back between documents | L | | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
@@ -225,7 +226,7 @@ itself, editing.
 - `native` is not left without clipboard, search, links or navigation merely
   because its engine is simpler.
 
-Order: U1, then U2 with U12, U8, U18, U3, U4, U7, U5, U6, U14 (U18 and U14 added on 2026-12-20).
+Order: U1, then U2 with U12, U8, U18, U19, U3, U4, U7, U5, U6, U14 (U18 and U14 added on 2026-12-20).
 
 **Decided by the owner on 2026-12-20**
 
@@ -252,6 +253,26 @@ Order: U1, then U2 with U12, U8, U18, U3, U4, U7, U5, U6, U14 (U18 and U14 added
    FreeType ([notices](../THIRD-PARTY-NOTICES.md)). Publishing to this
    repository is allowed; anything for AROS or other projects still needs the
    owner's word each time.
+
+### Decided by the owner on 2026-12-24
+
+1. `native` grows from a text contingency into a view that looks good on classic
+   Amigas, by the graphics of the system: `graphics.library` and system fonts,
+   still without Cairo, Pixman, HarfBuzz and FreeType. The three profiles stay.
+2. The text of `text.datatype` stays as the contingency.
+3. First scope: heading sizes, tables with borders, alignment and good columns,
+   backgrounds for code, spacing, and everything `native` does now kept.
+4. The work is original and reuses the layout and interaction there are.
+   `md4a.datatype` is a reference for looks, speed and memory, not a source.
+   Goal: looks comparable or better, speed at least equal, memory as now.
+5. The reference machine for m68k is the A3000 with a 68030 and a screen of at
+   least 15 bits, measured with `dtview cost` and the documents of x86-64.
+6. Before it starts: the rich profiles on m68k explained, `native`,
+   `ascii.datatype` and `md4a.datatype` measured, and the
+   [architecture and steps](native-graphics.md) accepted.
+
+It comes before U3. The table of [profiles](build-profiles.md) changes when it
+is done.
 
 **Decisions open**
 

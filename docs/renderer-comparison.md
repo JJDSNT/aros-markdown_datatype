@@ -3,7 +3,7 @@
 Date: 2026-12-19, measured at commit `de758cc`, before the convergence work.
 This is the evidence behind the [architecture decision](architecture.md) and a
 reference for when the original compositor is retired. It is a record, not a
-benchmark: one x86-64 host, best of seven runs, no m68k figures.
+benchmark: one x86-64 host, best of seven runs. For m68k see [the end](#on-m68k).
 
 | | Text | Cairo original | Cairo bidi |
 |---|---|---|---|
@@ -434,3 +434,48 @@ For the word table, two ways are to be looked into when other systems have been
 measured: a size chosen from the memory that is free and from the document, and
 a limit set for each build profile. Either must keep what is tested now: the
 table changes time only, never the lines or how much text can be shown.
+
+# On m68k
+
+2026-12-24. An emulated A3000: 68030 at 25 MHz, 4 MB of chip and 64 MB of fast
+memory, a graphics card, a screen of 800x600 in 16 bits. `dtview cost`, the same
+program and documents as on x86-64, mean of five drawings; all classes in the
+same conditions, by `TARGET=m68k research/compositor-comparison/class.sh`.
+
+**The emulator is optimistic**: some instructions take far less than on a real
+68030. The times are a lower limit and serve to compare the columns. Memory does
+not depend on it. No real machine has been measured.
+
+| | `native` | `md4a.datatype` | `ascii.datatype` |
+|---|---:|---:|---:|
+| render.md, 1.7 KB: memory | 45 KB | 92 KB | 8 KB |
+| layout for a new width | 1329 ms | 824 ms | 460 ms |
+| scroll by a jump | 227 ms | 305 ms | 141 ms |
+| portable-bidi-wrap.md, 10 KB: memory | 118 KB | 266 KB | 21 KB |
+| layout for a new width | 2515 ms | 1717 ms | 528 ms |
+| scroll by a jump | 466 ms | 768 ms | 358 ms |
+
+"Layout for a new width" includes drawing. `ascii.datatype` shows the source of
+the file and formats nothing: it is the least that a text class costs.
+`md4a.datatype` is the one of upstream pull request 2847, at `34f1049a15`.
+
+- `native` uses half the memory of `md4a.datatype` and scrolls faster.
+- It is **1.5 to 1.6 times slower to lay out**. That is to be corrected by the
+  [new view](native-graphics.md), whose goal is at least the same speed.
+
+## The rich profiles
+
+They showed an empty window because of a defect in the compiler library of AROS,
+not for being slow: [atomic operations](aros-bugs-and-limitations.md#atomic-operations-of-m68k-never-end-seen).
+With our way round it they work. render.md, each stage by a test program, not
+yet inside the class:
+
+| Stage | Time |
+|---|---:|
+| Making 5 fonts | 0.07 to 0.17 s each, and reading them |
+| Parsing | 0.05 s |
+| Layout | 1.9 s |
+| First drawing | 5.7 s |
+
+Still to be measured: the rich profiles inside the class, a document of 100 KB,
+and the stack.
