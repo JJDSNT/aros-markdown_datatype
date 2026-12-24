@@ -1,10 +1,20 @@
 # markdown.datatype for AROS, built outside the AROS tree.
-# From the repository root: make -f native/Makefile PAIR=... GENMODULE=... CREATEDTDESC=...
-PAIR ?= $(shell realpath -e $(HOME)/aros-sdk/hosted-x86_64/current)
-AROS_TOOLS ?= $(HOME)/aros-build-sdk-d02e9b6-claude/bin/linux-x86_64/tools
+# `make datatype` in the repository root calls this with all that it needs, after
+# `make setup` has chosen an AROS (docs/build.md). By hand, from that root:
+#   make -f native/Makefile PROFILE=... PAIR=... AROS_TOOLS=...
+#   PAIR        bin/<cpu>-aros-gcc and the others, guest/ the AROS system
+#   AROS_TOOLS  AROS's host tools genmodule and createdtdesc
+PAIR ?= $(or $(realpath build/pair),$(realpath $(HOME)/aros-sdk/hosted-x86_64/current))
+ifeq ($(PAIR),)
+$(error No AROS chosen: make setup AROS_BUILD=dir)
+endif
+AROS_TOOLS ?= $(or $(realpath $(PAIR)/tools),$(realpath build/pair/tools))
+ifeq ($(AROS_TOOLS)$(GENMODULE),)
+$(error AROS's genmodule and createdtdesc are needed: make setup AROS_BUILD=dir, or AROS_TOOLS=dir)
+endif
 GENMODULE ?= $(AROS_TOOLS)/genmodule
 CREATEDTDESC ?= $(AROS_TOOLS)/createdtdesc
-PREFIX ?= $(PAIR)/bin/x86_64-aros-
+PREFIX ?= $(patsubst %gcc,%,$(firstword $(wildcard $(PAIR)/bin/*-aros-gcc)))
 BUILD ?= build/aros
 # Another module name and defines give the fault test variant (tests/aros/run.sh).
 MODULE ?= markdown

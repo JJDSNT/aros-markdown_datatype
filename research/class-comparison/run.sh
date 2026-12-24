@@ -12,7 +12,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 ascii=$(realpath -e "$1"); binary=$(realpath -e "${2:-$1}")
 pair=$(realpath -e "$HOME/aros-sdk/hosted-x86_64/current")
-tool=${AROS_TOOLS:-$HOME/aros-build-sdk-d02e9b6-claude/bin/linux-x86_64/tools}/createdtdesc
+tool=${AROS_TOOLS:-$PWD/build/pair/tools}/createdtdesc
 here=research/class-comparison work=$PWD/build/class-comparison
 "$HOME/aros-sdk/tools/disk-check.sh" "$PWD/build"
 rm -rf "$work"; mkdir -p "$work"

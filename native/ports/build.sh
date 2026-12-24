@@ -6,23 +6,37 @@
 # Fontconfig or ICU, which the renderer does not use.
 #
 # usage: native/ports/build.sh aros|aros-m68k|host
-# Missing sources are fetched into build/ports and checked. Two directories
-# come from AROS trees: freetype-2.15.0.aros (the patched FreeType in the Ports
-# directory of the AROS build) and patches (cairo-1.18.4-aros.diff and
-# pixman-config.h from contrib). Fonts for the tests go in build/ports/fonts.
+#   PAIR         the AROS to build for, as in native/Makefile
+#   PORTS_OUT    where the libraries go (default build/ports/<side>)
+#   PORTS_TESTS  0 leaves out Pixman's tests
+# Missing sources are fetched into build/ports and checked, among them the two
+# patches of AROS contrib. AROS has a static FreeType of its own. For the host
+# the same source is needed in build/ports/freetype-2.15.0.aros: the patched
+# FreeType in the Ports directory of an AROS build. Fonts for the tests go in
+# build/ports/fonts.
 set -eu
 cd "$(dirname "$0")/../.."
-root=$PWD; ports=$root/build/ports; side=$1; out=$ports/$side
+root=$PWD; ports=$root/build/ports; side=$1; out=${PORTS_OUT:-$ports/$side}
 cpu=x86_64 endian=little system=hosted-x86_64
 [ "$side" != aros-m68k ] || { cpu=m68k; endian=big; system=amiga-m68k; }
-pair=$(realpath -e "$HOME/aros-sdk/$system/current")
+pair=${PAIR:-$(realpath -e "$HOME/aros-sdk/$system/current")}
 pixman=$ports/pixman-0.46.4; cairo=$ports/cairo-1.18.4; hb=$ports/harfbuzz-14.5.0
 freetype=$ports/freetype-2.15.0.aros
 jobs=${JOBS:-4}
-"$HOME/aros-sdk/tools/disk-check.sh" "$ports"
+mkdir -p "$ports/src" "$ports/patches"
+[ ! -x "$HOME/aros-sdk/tools/disk-check.sh" ] || "$HOME/aros-sdk/tools/disk-check.sh" "$ports"
 
-mkdir -p "$ports/src"
 exec 9> "$ports/src/lock"; flock 9 # the other side may be starting too
+# Before Cairo is unpacked, as it is patched then.
+contrib=https://raw.githubusercontent.com/aros-development-team/contrib/918b13c7488849e71a8d9a8abd5e0e46bb9d521d
+while read -r sum url; do
+	f=$ports/patches/${url##*/}
+	[ -f "$f" ] || curl -fsSL -o "$f" "$url"
+	echo "$sum  $f" | sha256sum -c --quiet
+done <<S
+badb51fae2168ba36e3eb3616b5a4555638060aee2d20546c0c802f84aca3382 $contrib/development/libs/cairo/cairo-1.18.4-aros.diff
+1846e85333b9e186ac85785b697245889ba7ddd91352bd133e0bcf246d44290d $contrib/gfx/libs/pixman/aros/pixman-config.h
+S
 while read -r sum url; do
 	f=$ports/src/${url##*/}; d=$ports/$(basename "${f%.tar.*}")
 	[ -f "$f" ] || curl -fsSL -o "$f" "$url"
@@ -38,9 +52,7 @@ b7132e148358a45185c9feafd049dbaf243649d3c44414b3534d9c95d18592b9 https://github.
 ab0a6ca09f8ef70c564c8241fb5a23957886a0b53fb58412b5e07eaf07dba743 https://github.com/mesonbuild/meson/releases/download/1.12.1/meson-1.12.1.tar.gz
 S
 flock -u 9
-for f in freetype-2.15.0.aros patches/cairo-1.18.4-aros.diff patches/pixman-config.h; do
-	[ -e "$ports/$f" ] || { echo "missing $ports/$f: see the top of $0" >&2; exit 1; }
-done
+[ "$side" != host ] || [ -e "$freetype" ] || { echo "missing $freetype: see the top of $0" >&2; exit 1; }
 mkdir -p "$out/include/pixman-1" "$out/include/config" "$out/lib/pkgconfig" "$out/obj" "$out/bin"
 
 case $side in
@@ -82,10 +94,12 @@ if [ "$side" = host ]; then
 else
 	ft_cflags="-I$sdk/include" ft_libs="-L$sdk/lib -lfreetype2.static -lpng -lz -lm"
 fi
-version=$(sed -n "s/^version_info='\([0-9:]*\)'.*/\1/p" "$freetype/builds/unix/configure.raw" | tr : .)
+if [ "$side" = host ]; then version=$(sed -n "s/^version_info='\([0-9:]*\)'.*/\1/p" "$freetype/builds/unix/configure.raw" | tr : .)
+else version=$(sed -n 's/^Version: *//p' "$sdk/lib/pkgconfig/freetype2.pc"); fi
 printf 'Name: FreeType 2\nDescription: font engine\nVersion: %s\nLibs: %s\nCflags: %s\n' \
 	"$version" "$ft_libs" "$ft_cflags" > "$out/lib/pkgconfig/freetype2.pc"
 
+echo "Pixman"
 # --- Pixman
 cp "$pixman/pixman/pixman.h" "$out/include/pixman-1/"
 sed 's/@PIXMAN_VERSION_MAJOR@/0/;s/@PIXMAN_VERSION_MINOR@/46/;s/@PIXMAN_VERSION_MICRO@/4/' \
@@ -107,6 +121,7 @@ printf 'Name: Pixman\nDescription: pixel manipulation\nVersion: 0.46.4\nLibs: -L
 	"$out/lib" "$out/include/pixman-1" > "$out/lib/pkgconfig/pixman-1.pc"
 
 # --- Pixman's tests
+if [ "${PORTS_TESTS:-1}" != 0 ]; then
 t=$pixman/test
 compile "$out/obj/pixman-test" $pflags "-I$t/utils" -- "$t/utils/utils.c" "$t/utils/utils-prng.c" \
 	$(for n in $(cat "$root/native/ports/pixman-tests.txt" | cut -d' ' -f1); do echo "$t/$n.c"; done)
@@ -114,7 +129,9 @@ for n in $(cut -d' ' -f1 "$root/native/ports/pixman-tests.txt"); do
 	$CC "$out/obj/pixman-test/$n.o" "$out/obj/pixman-test/utils.o" "$out/obj/pixman-test/utils-prng.o" \
 		-L"$out/lib" -lpixman-1 -lm -o "$out/bin/px-$n"
 done
+fi
 
+echo "HarfBuzz: one large file, a minute or more the first time"
 # --- HarfBuzz: the single-file build of the same release, core and OpenType.
 # HB_USE_ATEXIT without HAVE_ATEXIT: destructors of statics free its tables.
 compile "$out/obj/harfbuzz" -std=c++11 -DHB_USE_ATEXIT=1 -fno-exceptions -fno-rtti -fno-threadsafe-statics -- "$hb/src/harfbuzz.cc"
@@ -123,6 +140,7 @@ mkdir -p "$out/include/harfbuzz"; cp "$hb"/src/hb*.h "$out/include/harfbuzz/"
 printf 'Name: harfbuzz\nDescription: text shaping\nVersion: 14.5.0\nLibs: -L%s -lharfbuzz -lstdc++ -lm\nCflags: -I%s\n' \
 	"$out/lib" "$out/include/harfbuzz" > "$out/lib/pkgconfig/harfbuzz.pc"
 
+echo "Cairo"
 # --- Cairo (no PIC, as in AROS config/conf.meson.in: its loader has no GOT relocations)
 meson="python3 $ports/meson-1.12.1/meson.py"
 export PKG_CONFIG_LIBDIR="$out/lib/pkgconfig"

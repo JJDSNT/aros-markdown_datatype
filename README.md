@@ -79,38 +79,33 @@ Left and middle: `native` on an emulated Amiga 3000, with `topaz` and `arial`.
 Right: [`md4a.datatype`](docs/comparison-md4a.md), another Markdown class
 ([function by function, and measured](docs/comparison-md4a.md)).
 
-## Installing
+## Building and installing
 
-No release is published yet; build the class as below.
+No release is published yet. With Linux and your own AROS build, for x86-64 or
+m68k:
 
-1. Copy `markdown.datatype` to `SYS:Classes/DataTypes/` and the descriptor
-   `Markdown` to `DEVS:DataTypes/`.
-2. Run `AddDataTypes REFRESH`, or reboot.
+```sh
+git clone https://github.com/JJDSNT/aros-markdown_datatype
+cd aros-markdown_datatype
+make setup AROS_BUILD=/path/to/aros-build        # once
+make datatype PROFILE=native                     # or bidi, cairo
+make install PROFILE=native DEST=/path/to/AROS   # the directory that is SYS:
+```
+
+Then run `AddDataTypes REFRESH` in AROS, or reboot. `make doctor` says what is
+missing on your machine. Inside an AROS source tree, `mmakefile.src` builds the
+`native` profile with `make contrib-datatypes-markdown`. The
+[build guide](docs/build.md) has both ways.
+
+The portable core and its tests need no AROS: `make test`, also `make sanitize`.
 
 Files named `.md` or `.markdown` are recognised. The rich profiles take fonts
 from `FONTS:TrueType` (the variable `MarkdownFonts` names another directory):
 DejaVu or Vera when present, other installed families for scripts those lack.
 
-## Building and testing
-
-The portable core builds and is tested on Linux with no AROS SDK:
-
-```sh
-make deps && make test      # also: make sanitize
-```
-
-The class needs an AROS SDK (the cross compiler, `genmodule`, `createdtdesc`);
-their paths are variables at the top of [native/Makefile](native/Makefile).
-
-```sh
-make -f native/Makefile PROFILE=native     # after make deps
-native/ports/build.sh aros                 # once, for cairo and bidi
-make -f native/Makefile PROFILE=bidi
-tests/qualify.sh                           # every profile, Linux and hosted AROS
-```
-
 ## Documentation
 
+- [Build guide](docs/build.md)
 - [How the class works](docs/native-class.md) and its [architecture](docs/architecture.md)
 - [Functional status and roadmap](docs/native-next.md)
 - [Build profiles and qualified scope](docs/build-profiles.md)

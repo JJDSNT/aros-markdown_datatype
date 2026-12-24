@@ -17,7 +17,7 @@ x86_64) target=hosted-x86_64 ;;
 *) exit 2 ;;
 esac
 pair=$(realpath -e "$HOME/aros-sdk/$target/current"); image=$pair/guest
-tools=${AROS_TOOLS:-$HOME/aros-build-sdk-d02e9b6-claude/bin/linux-x86_64/tools}
+tools=${AROS_TOOLS:-$PWD/build/pair/tools}
 cc="$pair/bin/$cpu-aros-gcc"; out=$root/build/x1/$cpu${NAME:-}; obj=$out/obj
 quiet=; [ $cpu != m68k ] || quiet=-Wno-volatile-register-var # the AROS call macros
 emu=${EMU:-$HOME/emu/amiberry-dl/squashfs-root}

@@ -1,4 +1,6 @@
-# Portable C99 core. No AROS SDK, graphics backend or system-specific calls.
+# The portable C99 core and its tests, which need no AROS, and the commands that
+# build the class for AROS (native/Makefile does the work). In an AROS source
+# tree, mmakefile.src builds the class instead. Start with: make help
 CC ?= cc
 AR ?= ar
 PYTHON ?= python3
@@ -11,14 +13,47 @@ CORE_WARN = -std=c99 -Wall -Wextra -Wpedantic -Werror
 DEP_WARN = -std=c99
 OBJS = $(BUILD)/amdt.o $(BUILD)/amdt_layout.o $(BUILD)/amdt_selection.o $(BUILD)/amdt_display.o $(BUILD)/amdt_action.o $(BUILD)/amdt_viewer.o $(BUILD)/amdt_syntax.o $(BUILD)/amdt_textrows.o $(BUILD)/amdt_fontinfo.o $(BUILD)/amdt_plain.o $(BUILD)/amdt_pool.o $(BUILD)/amdt_picture.o $(BUILD)/md4c.o $(BUILD)/entity.o
 
-.PHONY: all deps check-deps test sanitize clean
+.PHONY: help doctor setup datatype install all deps check-deps test sanitize clean
+PROFILE ?= bidi
+help:
+	@echo "make doctor       show what this machine can build and what is missing"
+	@echo "make test         build and test the portable core on Linux; needs no AROS"
+	@echo
+	@echo "The class, with your own AROS build:"
+	@echo "make setup AROS_BUILD=dir       choose it, once"
+	@echo "make datatype PROFILE=native    the light view, with AROS alone (seconds)"
+	@echo "make datatype PROFILE=bidi      the rich view; first time some minutes. Also cairo"
+	@echo "make install PROFILE=... DEST=dir    copy it into the AROS system in dir"
+	@echo
+	@echo "Inside an AROS source tree: mmakefile.src, see docs/build.md"
+	@echo
+	@echo "make all          the portable library and amdt-dump, in build/"
+	@echo "make clean        remove what the core built"
+
+doctor:
+	@sh tools/doctor.sh
+
+setup:
+	@AROS_BUILD="$(AROS_BUILD)" AROS_CC="$(AROS_CC)" AROS_SDK="$(AROS_SDK)" AROS_TOOLS="$(AROS_TOOLS)" sh tools/setup-aros.sh
+
+datatype:
+	@sh tools/build-datatype.sh "$(PROFILE)"
+
+install:
+	@sh tools/install-datatype.sh "$(PROFILE)" "$(DEST)"
+
 all: $(BUILD)/libamdt.a $(BUILD)/amdt-dump
 
 deps:
 	$(PYTHON) tools/fetch_md4c.py --dir "$(MD4C_DIR)"
 
-check-deps:
+check-deps: $(MD4C_DIR)/md4c.c
 	$(PYTHON) tools/fetch_md4c.py --check --dir "$(MD4C_DIR)"
+
+# Fetched the first time. The other files come with the first one.
+$(MD4C_DIR)/md4c.c:
+	$(PYTHON) tools/fetch_md4c.py --dir "$(MD4C_DIR)"
+$(addprefix $(MD4C_DIR)/,md4c.h entity.c entity.h): | $(MD4C_DIR)/md4c.c ;
 
 $(BUILD):
 	mkdir -p "$@"
