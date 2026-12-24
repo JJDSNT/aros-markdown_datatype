@@ -52,6 +52,48 @@ track B is qualified: see
 | Choice between the profiles for each system | `native` for classic Amigas; not settled for others |
 | Links with real browsers and mailers | tested with a program in their place |
 | Printing on a real printer | not run |
+| AutoDoc coverage and generator compatibility | **pending**: [documentation qualification](#autodoc-qualification) |
+
+### AutoDoc qualification
+
+Registered 2026-12-24, owner direction. Documentation task within A5;
+does not reopen accepted functional checkpoints.
+
+**Evidence.** Inspection of `main` at
+[`67d07c4ff1c8`](https://github.com/JJDSNT/aros-markdown_datatype/commit/67d07c4ff1c8ea1d78977c486a1c028d0b217b56):
+73 top-level C/header files in `native/`, `src/` and `include/` had no
+AutoDoc-style section blocks found by the scan. The class is described in
+[native-class.md](native-class.md), and the actual dispatched methods and
+aliases are listed in [native/markdown.conf](../native/markdown.conf).
+Existing Markdown manuals and comments are not evidence of generated AutoDoc
+coverage. No generated API documentation was qualified in this audit.
+
+The related X1 `TDTM_GETMARKED` AutoDoc is **in the upstream text.datatype
+patch**, not in this repository. At the examined
+[PR 2900](https://github.com/aros-development-team/AROS/pull/2900) head
+`9ff55c5a95090b05cc568aced1a5a84a78013180`, running the unmodified AROS help
+generator on the retrieved source text produced `TDTM_GETMARKED.guide`, but
+the INPUT and RETURN headings were not recognized; their content appeared
+under preceding headings. The recognized forms are INPUTS and RESULT.
+Record this for X1 follow-up; no change to that branch or PR without the
+owner's specific authorization.
+
+The shared [aros-sdk AutoDoc guideline](https://github.com/JJDSNT/aros-sdk/blob/main/AUTODOCS.md)
+records the generator's exact scope and the qualification method. The examined
+`workbench/locale/help/gendoc.py` takes only the first matching block in a C
+file. This is specific to the help extractor, not a universal constraint for
+every AROS API documentation tool.
+
+**Acceptance:** inventory the class's public methods, aliases, attributes and
+supported inherited contracts, separating internal portable-core APIs from
+the DataType's public interface; choose the appropriate AutoDoc output tool
+and scope; write or adapt documentation in its expected format; generate
+into a clean directory and verify complete public coverage, signatures,
+sections, ownership/lifetime/concurrency contracts, profile-specific behavior
+and cross-references. Preserve a reproducible coverage check, evidence and
+any intentional exclusions. Review the X1 formatting separately, without
+changing its behavior or publishing an upstream change without approval.
+No C code or generator changes made at registration.
 
 ### Known weak points, not planned yet
 
