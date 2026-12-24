@@ -91,7 +91,7 @@ $(BUILD)/test-fontinfo: tests/test_fontinfo.c include/amdt_fontinfo.h $(BUILD)/l
 $(BUILD)/test-textrows: tests/test_textrows.c include/amdt_textrows.h $(BUILD)/libamdt.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
 
-$(BUILD)/test-plain: tests/test_plain.c include/amdt_plain.h include/amdt_controller.h $(BUILD)/libamdt.a
+$(BUILD)/test-plain: tests/test_plain.c tests/notes.h include/amdt_plain.h include/amdt_controller.h $(BUILD)/libamdt.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/libamdt.a $(LDFLAGS) $(LDLIBS) -o $@
 
 test: $(BUILD)/test-plain $(BUILD)/test-amdt $(BUILD)/test-layout $(BUILD)/test-interaction $(BUILD)/test-display $(BUILD)/test-textrows $(BUILD)/test-fontinfo $(BUILD)/amdt-dump
@@ -101,7 +101,7 @@ test: $(BUILD)/test-plain $(BUILD)/test-amdt $(BUILD)/test-layout $(BUILD)/test-
 	$(BUILD)/test-interaction
 	$(BUILD)/test-display
 	$(BUILD)/test-textrows
-	$(BUILD)/test-plain tests/fixtures/render.md
+	$(BUILD)/test-plain tests/fixtures/render.md tests/fixtures/footnotes.md
 	$(PYTHON) tests/test_dump.py $(BUILD)/amdt-dump
 
 sanitize:

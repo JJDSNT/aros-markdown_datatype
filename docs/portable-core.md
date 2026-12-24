@@ -61,7 +61,8 @@ with decoded target/title, image alternatives as nested spans, text and distinct
 soft/hard breaks. With explicit GFM flags it also represents tables with
 column/row metadata and cell alignment, task state with source byte offset,
 strikethrough and permissive autolinks. It deliberately does not enable MD4C's
-broader GitHub convenience dialect (footnotes/admonitions etc.).
+broader GitHub convenience dialect (admonitions etc.); footnotes are an option of
+their own.
 
 UTF-8 is validated strictly (overlong encodings, surrogate codepoints, truncated
 sequences and scalars above U+10FFFF are rejected). The original source is

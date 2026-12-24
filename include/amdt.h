@@ -57,6 +57,8 @@ typedef struct {
     amdt_task task;
     unsigned char marker;   /* list bullet/delimiter or code fence, zero if absent */
     unsigned char tight, autolink;
+    unsigned char footnote; /* LINK that the parser made: a mark or a way back */
+    uint32_t leads_to;      /* for that: the text block or table row to go to, or AMDT_NONE */
 } amdt_node;
 
 typedef struct amdt_document amdt_document;
@@ -75,6 +77,11 @@ typedef struct {
     size_t max_source_bytes;
     uint32_t max_nodes, max_depth, max_text_bytes;
     int gfm;                        /* 0 CommonMark, 1 selected GFM extensions */
+    /* 1: footnotes, which neither specification has. A mark [^name] is a LINK
+     * with the number of its note, "[1]", as its text. The notes that have a mark
+     * are the items of an ORDERED_LIST behind a RULE at the end of the document,
+     * each with a LINK "^" at its end for every mark that led there. */
+    int footnotes;
     int (*cancel)(void *context);   /* optional cooperative cancellation */
     void *cancel_context;
     amdt_allocator allocator;

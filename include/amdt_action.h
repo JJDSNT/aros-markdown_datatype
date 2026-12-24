@@ -32,7 +32,8 @@ typedef struct {
     amdt_navigation_kind kind;
     const amdt_document *document; /* borrowed; validate against current layout */
     amdt_view target; /* borrowed semantic link target; never auto-opened */
-    uint32_t anchor;  /* heading ID or document root for #, AMDT_NONE otherwise */
+    uint32_t anchor;  /* a heading, the document itself for "#", or for a footnote the
+                       * block to go to; AMDT_NONE otherwise */
 } amdt_navigation;
 /* Classify target only, not a full URI validator or native security decision.
  * External candidates: http/https/mailto; relative references need a

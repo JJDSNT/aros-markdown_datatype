@@ -1033,7 +1033,8 @@ int amdt_cairo_bidi_page_anchor_scroll(const amdt_cairo_bidi_page *p,const amdt_
     if(!p || !nav || !out || nav->document!=p->doc || nav->kind!=AMDT_NAV_ANCHOR) return 0;
     if(nav->anchor==0) { *out=0; return 1; }
     for(i=0;i<p->count;i++) {
-        if(p->entries[i].box.block==nav->anchor && amdt_get_node(p->doc,nav->anchor)->kind==AMDT_HEADING) {
+        uint32_t block=p->entries[i].box.block;
+        if(block==nav->anchor || amdt_get_node(p->doc,block)->parent==nav->anchor) { /* a cell of the row */
             *out=p->entries[i].box.y; return 1;
         }
     }

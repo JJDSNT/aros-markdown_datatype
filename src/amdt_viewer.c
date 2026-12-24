@@ -574,7 +574,7 @@ void amdt_viewer_history_get(const amdt_viewer *v,amdt_viewer_history *out)
 static int leads(const amdt_viewer *v,uint32_t anchor)
 {
     const amdt_node *n=amdt_get_node(v->doc,anchor);
-    return !anchor || (n && n->kind==AMDT_HEADING);
+    return !anchor || (n && n->kind<=AMDT_TABLE_CELL);
 }
 void amdt_viewer_history_set(amdt_viewer *v,const amdt_viewer_history *in)
 {

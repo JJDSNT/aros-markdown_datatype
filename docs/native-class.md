@@ -85,6 +85,26 @@ kept to go back to, and after a new layout they lead to the same block. In the
 order of Tab a link is one stop, also when it wraps in a table cell beside
 another. The places are lost when the display changes between view and text.
 
+### Footnotes
+
+`[^name]` in the text and `[^name]: the note` anywhere else, in the three
+profiles and also when shown as text. The mark is a link `[1]`, numbered in the
+order of the marks. The notes are a numbered list behind a rule at the end of the
+document, each with a link `^` back to its mark, then `^2` and so on if it has
+several. They work as every other link: mouse, Tab and Return, and Backspace goes
+back to where the reader was. A copy has the marks as they are shown; raw saving
+gives the source.
+
+A mark without a note stays as written, and a note without a mark is not shown.
+MD4C 0.6.0 takes only text with its emphasis, code and links into a note, on
+lines that follow each other: no second paragraph, list or block of code. It also
+counts a mark in a table more than once (`ref_id`), so `amdt.c` counts them
+itself.
+
+`amdt_options.footnotes` turns them on, apart from `gfm`, as neither
+specification has them; `test_conformance.py` checks that the examples of both
+give the same model with it.
+
 ### Links to the web and to mail
 
 `http`, `https` and `mailto`, in the three profiles, also when shown as text. The

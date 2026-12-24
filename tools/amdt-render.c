@@ -26,7 +26,7 @@ int main(int argc,char **argv)
     if(errno || !*argv[3] || *end || width<1 || width>4096) goto done;
     status=read_bytes(argv[1],4u*1024u*1024u,&source,&length);
     if(status!=AMDT_OK) goto done;
-    amdt_options_init(&options); options.gfm=1;
+    amdt_options_init(&options); options.gfm=1; options.footnotes=1;
     status=amdt_parse(source,length,&options,&doc);
     if(status!=AMDT_OK) goto done;
     status=host_fonts_load(argv[4],&fonts);

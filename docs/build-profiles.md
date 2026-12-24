@@ -12,7 +12,7 @@ tests/qualify.sh                                     # the matrix, all three
 |---|---|---|---|
 | Drawn by | our view, `graphics.library` and system fonts | our view, Cairo | our view, Cairo |
 | Libraries linked in | none | Cairo, Pixman, HarfBuzz, FreeType, libunibreak | the same and SheenBidi |
-| Code and data, hosted x86-64 | 232 KB | 3487 KB | 3568 KB |
+| Code and data, hosted x86-64 | 273 KB | 3573 KB | 3654 KB |
 | Our own code, compiled for i386 | 97 KB | 144 KB | 145 KB |
 | Heading sizes, table borders, code backgrounds | yes | yes | yes |
 | Code colours | no | yes | yes |

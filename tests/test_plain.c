@@ -278,6 +278,26 @@ static void targets(void)
     puts("PASS links, code, anchors and going back");
 }
 
+#include "notes.h"
+static void footnotes(const char *path)
+{
+    static char md[16384];
+    static const uint32_t widths[] = { 120, 300, 700 };
+    FILE *f = fopen(path, "rb");
+    size_t n;
+    unsigned i;
+    CHECK(f); n = fread(md, 1, sizeof(md) - 1, f); fclose(f); md[n] = 0;
+    for (i = 0; i < 3; ++i) {
+        amdt_document *doc;
+        amdt_viewer *v;
+        const void *page = open_page(md, widths[i], &doc, &v);
+        follow_notes(doc, v, page, amdt_plain_ops.target);
+        amdt_viewer_free(v); amdt_free(doc);
+    }
+    expect("the mark of a note and the way back", "a[^x]\n\n[^x]: b\n", 560, "0.1:a\n0.3:[1]\n0.1:1.\n0.1:b \n0.3:^\n");
+    puts("PASS footnotes, there and back");
+}
+
 /* The pointer over a target, and a press on it. */
 static void pointer(void)
 {
@@ -465,6 +485,7 @@ int main(int argc, char **argv)
         keys("the sample", sample, strlen(sample), 560);
         keys("the narrow sample", sample, strlen(sample), 120);
     }
+    CHECK(argc > 1); footnotes(argv[argc - 1]);
     for (i = 1; i < argc; ++i) {
         FILE *f = fopen(argv[i], "rb");
         size_t n;

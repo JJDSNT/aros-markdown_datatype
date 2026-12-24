@@ -14,7 +14,7 @@ int main(int argc,char **argv)
         unsigned char *text=NULL; size_t n=0; amdt_document *d=NULL; amdt_options o; unsigned k;
         uint32_t hash=2166136261u,lines=0,missing=0; const char *name=strrchr(argv[i],'/');
         amdt_status s=read_bytes(argv[i],8u<<20,&text,&n);
-        amdt_options_init(&o); o.gfm=1;
+        amdt_options_init(&o); o.gfm=1; o.footnotes=1;
         if(s==AMDT_OK) s=amdt_parse((char *)text,n,&o,&d);
         for(k=0;k<3 && s==AMDT_OK;k++) {
             amdt_cairo_bidi_page *p=NULL; uint32_t y;

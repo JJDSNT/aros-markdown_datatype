@@ -518,12 +518,28 @@ static void extend_other_selections(void)
     OK(amdt_viewer_copy_selection(v,copy,sizeof(copy),&n)); CHECK(!strcmp(copy,"alpha beta gamma\nlas"));
     amdt_viewer_free(v); amdt_free(d);
 }
+static amdt_status note_target(const void *page,uint32_t node,amdt_page_rect *r,uint32_t capacity,uint32_t *count)
+{ return amdt_cairo_bidi_page_target(page,node,r,capacity,count); }
+#include "notes.h"
+static void footnotes(void)
+{
+    static char md[16384]; static const uint32_t widths[]={160,560,900};
+    FILE *f=fopen("tests/fixtures/footnotes.md","rb"); size_t n; unsigned i;
+    CHECK(f); n=fread(md,1,sizeof(md)-1,f); fclose(f); md[n]=0;
+    for(i=0;i<3;i++) {
+        amdt_options o; amdt_document *d; amdt_viewer *v;
+        amdt_options_init(&o); o.gfm=o.footnotes=1; OK(amdt_parse(md,n,&o,&d));
+        OK(amdt_viewer_create_bidi(d,&fonts.fonts,widths[i],300,NULL,&v));
+        follow_notes(d,v,amdt_viewer_bidi_page(v),note_target);
+        amdt_viewer_free(v); amdt_free(d);
+    }
+}
 int main(int argc,char **argv)
 {
     unsigned groups=0; CHECK(argc==3); png_path=argv[2]; OK(host_fonts_load(argv[1],&fonts));
     RUN(gestures_and_actions); RUN(word_selection); RUN(drag_reflow_and_render); RUN(history_and_atomic_resize);
     RUN(visual_keyboard_select_all); RUN(coexistence);
     RUN(vertical_geometry_oracle); RUN(vertical_preferred_x); RUN(drag_scroll_ticks); RUN(unicode_literal_keyboard);
-    RUN(focus_and_activation); RUN(extend_other_selections);
+    RUN(focus_and_activation); RUN(extend_other_selections); RUN(footnotes);
     host_fonts_free(&fonts); printf("%u bidi viewer groups passed\n",groups); return 0;
 }

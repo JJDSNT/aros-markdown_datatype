@@ -372,7 +372,9 @@ def check_documents(run, modes, profiles):
             "latin": "DOCS:l\xedngua x.md", "home": index, "above": no + "this is no name of a file here: ../../x.md",
             "volume": no + "this kind of address is not allowed: RAM:x.md", "copy": "Index", "closed": "1",
             "cd-start": "other.md", "cd-up": ".*:docs/index.md", "cd-copy": "Index", "cd-closed": "1",
-            "link-beside": ".*:docs/beside.md", "link-copy": "Beside the link", "link-closed": "1"}
+            "link-beside": ".*:docs/beside.md", "link-copy": "Beside the link", "link-closed": "1",
+            "note-start": "DOCS:notes.md", "note-mark": "Link: [^a]", "note-note": "Link: [^a]", "note-back": "Link: [^a]", "note-again": "Link: [^a]",
+            "note-way": "Link: [^a]", "note-up": "Link: [^a]", "note-copy": "mark[1]", "note-closed": "1"}
     for p in profiles:
         path = run / p / "upper" / "out" / "moves.txt"
         rows = [l.split("\t") for l in path.read_text(encoding="latin-1").splitlines()] if path.exists() else []
@@ -386,9 +388,11 @@ def check_documents(run, modes, profiles):
             for what, good in (("back is the same picture, of either document", look("tab") == look("back") and look("othertab") == look("top") and
                                 (got.get("text-first") == "Link: #part" if m == "text" else look("first") == look("start"))),
                                ("at the heading, and at the start without one", look("second") not in (look("none"), look("start"), look("tab")) and look("up") == look("start")),
+                               ("to a footnote, and back both ways", look("note-note") not in (look("note-mark"), look("note-start")) and look("note-back") == look("note-mark") and
+                                look("note-again") == look("note-note") and look("note-way") != look("note-note") and look("note-up") not in (look("note-way"), look("note-note"), "note-up")),
                                ("what fails leaves the document", len({look("missing"), look("tab"), look("second")}) == 3 and look("volume") not in (look("second"), look("start")))):
                 results.append(good)
-                print(f"{'PASS' if good else 'FAIL'} {p} {m}: {what}{'' if good else ': ' + str({k: look(k) for k in ('start', 'tab', 'second', 'othertab', 'up', 'top', 'back', 'missing', 'none', 'volume', 'first')})}")
+                print(f"{'PASS' if good else 'FAIL'} {p} {m}: {what}{'' if good else ': ' + str({k: look(k) for k in ('start', 'tab', 'second', 'othertab', 'up', 'top', 'back', 'missing', 'none', 'volume', 'first', 'note-start', 'note-mark', 'note-note', 'note-back', 'note-again', 'note-way', 'note-up')})}")
     print(f"{sum(results)}/{len(results)} document checks passed")
     return not results or not all(results)
 

@@ -8,7 +8,9 @@ HTML, no external viewer. The source bytes are never changed.
 
 ## Status
 
-**Experimental.** Qualified on Linux (the portable core) and on hosted AROS
+**The functions of the first version are complete. Qualification for production
+is still pending** ([A5](docs/native-next.md#what-a5-needs)), so this is experimental.
+Qualified on Linux (the portable core) and on hosted AROS
 x86-64. `native` also runs on m68k, in an emulator only
 ([figures](docs/renderer-comparison.md#on-m68k)). Nothing is claimed for real
 Amigas, native i386 or several processors. Not ready for
@@ -31,6 +33,8 @@ What works today, in MultiView on hosted AROS x86-64, with automatic tests
   back with Backspace.
 - The window title tells the target of a link, why one is not followed, what was
   copied, and how many characters have no glyph.
+- Footnotes: `[^name]` becomes a numbered mark that leads to the note at the end,
+  and the note leads back.
 - Links to other Markdown documents and their headings, in the same window, and
   back.
 - Links to web addresses and mail, through `openurl.library` if it is installed.
@@ -43,9 +47,7 @@ What works today, in MultiView on hosted AROS x86-64, with automatic tests
   document falls back to text: the mouse only, and ISO-8859-1.)
 - Scrolling, resizing, raw and IFF saving.
 
-Not there yet, and planned ([roadmap](docs/native-next.md#functional-work)):
-footnotes. Remote pictures will never be fetched by the class: their alternative
-text is shown.
+Remote pictures are never fetched by the class: their alternative text is shown.
 
 The [functional status](docs/native-next.md#functional-status-audit-of-2026-12-19)
 lists every feature by profile, with its evidence and limits.
@@ -56,7 +58,7 @@ One source; the profile is chosen when the class is built.
 
 | Profile | What it shows | Size, x86-64 |
 |---|---|---:|
-| `native` | a light view on `graphics.library` with the system's fonts, for classic Amigas: ISO-8859-1 | 232 KB |
+| `native` | a light view on `graphics.library` with the system's fonts, for classic Amigas: ISO-8859-1 | 273 KB |
 | `cairo` | the rich view, left-to-right scripts | 3.5 MB |
 | `bidi` (default) | the rich view, both directions | 3.6 MB |
 
@@ -68,7 +70,8 @@ fonts.
 ![native on an emulated A3000 with two fonts, beside md4a.datatype](docs/images/native-md4a-a3000.png)
 
 Left and middle: `native` on an emulated Amiga 3000, with `topaz` and `arial`.
-Right: [`md4a.datatype`](docs/comparison-md4a.md), another Markdown class.
+Right: [`md4a.datatype`](docs/comparison-md4a.md), another Markdown class
+([function by function, and measured](docs/comparison-md4a.md)).
 
 ## Installing
 

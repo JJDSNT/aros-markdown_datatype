@@ -147,6 +147,7 @@ static int heading_slug(const amdt_document *d,uint32_t id,char *out,size_t *len
         size_t i;
         if(n->kind==AMDT_SOFT_BREAK || n->kind==AMDT_HARD_BREAK) { gap=used!=0; continue; }
         if(n->kind!=AMDT_TEXT && n->kind!=AMDT_CODE_TEXT) continue;
+        if(amdt_get_node(d,n->parent)->footnote) continue; /* the mark of a note */
         v=amdt_string(d,n->text);
         for(i=0;i<v.length;++i) {
             unsigned char c=lower((unsigned char)v.data[i]);
@@ -180,6 +181,11 @@ static amdt_status navigation(const amdt_document *d,uint32_t node,amdt_navigati
     amdt_view v;
     size_t i;
     v=amdt_string(d,amdt_get_node(d,node)->target); out->target=v; out->document=d;
+    if(amdt_get_node(d,node)->footnote) {
+        out->anchor=amdt_get_node(d,node)->leads_to;
+        out->kind=out->anchor==AMDT_NONE?AMDT_NAV_MISSING_ANCHOR:AMDT_NAV_ANCHOR;
+        return AMDT_OK;
+    }
     if(!v.length || !target_chars(v)) return AMDT_OK;
     if(v.data[0]=='#') {
         out->anchor=amdt_action_heading(d,v);
@@ -348,8 +354,6 @@ int amdt_action_anchor_y(const amdt_layout *l,const amdt_navigation *nav,uint32_
     if(!l || !nav || !y || nav->kind!=AMDT_NAV_ANCHOR ||
        nav->document!=amdt_layout_document(l)) return 0;
     if(nav->anchor==0) { *y=0; return 1; }
-    { const amdt_node *n=amdt_get_node(nav->document,nav->anchor);
-      if(!n || n->kind!=AMDT_HEADING) return 0; }
     for(i=0;i<amdt_layout_line_count(l);++i) {
         const amdt_line *line=amdt_layout_line(l,i);
         if(line->block==nav->anchor) { *y=line->y; return 1; }

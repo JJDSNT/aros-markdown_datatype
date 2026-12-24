@@ -280,7 +280,26 @@ int main(int argc, char **argv)
         amdt_textrows_free(&rows); amdt_free(doc);
         puts("PASS links: order, wrapping, cells, pointer, anchors, new rows");
     }
+    {
+        static const char md[] = "Text[^a] and[^b]\n\n[^a]: first\n[^b]: second\n";
+        amdt_textrows rows;
+        amdt_navigation nav;
+        uint32_t link = AMDT_NONE, k, row, at[4];
+        amdt_textrows_options o;
+        uint16_t advance[256];
+        for (k = 0; k < 256; ++k) advance[k] = 8;
+        memset(&o, 0, sizeof(o)); o.width = 320; o.height = 8; o.baseline = 6; o.advance = advance;
+        CHECK(amdt_text_parse(md, sizeof(md) - 1, &doc) == AMDT_OK && amdt_textrows_build(doc, &o, &rows) == AMDT_OK);
+        for (k = 0; k < 4; ++k) {
+            CHECK(amdt_textrows_next_link(&rows, link, 1, 0, 0, &link));
+            CHECK(amdt_action_navigation(doc, amdt_action_for_node(doc, link), &nav) == AMDT_OK && nav.kind == AMDT_NAV_ANCHOR);
+            CHECK(amdt_textrows_anchor_row(&rows, nav.anchor, &row)); at[k] = row;
+        }
+        CHECK(at[0] > 0 && at[1] > at[0] && at[2] == 0 && at[3] == 0);
+        amdt_textrows_free(&rows); amdt_free(doc);
+        puts("PASS footnotes: to the note and back");
+    }
     if (failed) return 1;
-    puts("18 text row groups passed");
+    puts("19 text row groups passed");
     return 0;
 }

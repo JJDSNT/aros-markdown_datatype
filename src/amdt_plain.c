@@ -289,7 +289,7 @@ static int page_anchor(const void *page_, const amdt_navigation *nav, uint32_t *
     uint32_t lo = 0, hi = p->count, i;
     if (!nav || !y || nav->kind != AMDT_NAV_ANCHOR || nav->document != p->doc) return 0;
     if (!nav->anchor) { *y = 0; return 1; }
-    if (!node_of(p, nav->anchor) || node_of(p, nav->anchor)->kind != AMDT_HEADING) return 0;
+    if (!node_of(p, nav->anchor)) return 0;
     while (lo < hi) { /* nodes are numbered in the order of the document */
         uint32_t mid = lo + (hi - lo) / 2;
         if (p->blocks[mid].node <= nav->anchor) lo = mid + 1; else hi = mid;

@@ -10,6 +10,10 @@ The architecture, including which renderer ships, is settled in
 [architecture.md](architecture.md); the rules for all further work are in
 [engineering-guidelines.md](engineering-guidelines.md).
 
+**State on 2026-12-24: the functional scope of the first version is complete**
+([list](#functional-work)). **Qualification for production is still pending**: it is
+[A5](#what-a5-needs), not begun as a stage. No item under "Later" was begun.
+
 ## Order of work (revised 2026-12-19)
 
 This replaces the parts of the lists below that planned two renderers or a
@@ -23,7 +27,7 @@ cache per renderer. R0-R6 stay the acceptance criteria.
 | A2 | [Native integration](native-class.md): shared fonts, own stack, serialized rendering, results made without memory refused, text as contingency | done on hosted x86-64 |
 | A3 | [Comparison](renderer-comparison.md) under equal conditions (gate C5) and incorporation of the optimizations | done: text rows by block, left-to-right shortcut, guess of breaks, adding of words, rare cancellation questions |
 | A4 | Internal convergence, [build profiles](build-profiles.md), comparative qualification | done, for Linux and hosted AROS x86-64: [criteria and evidence](build-profiles.md#qualified-scope). Nothing is claimed for other systems |
-| A5 | Portability, robustness and final qualification for production | open: [what it needs](#what-a5-needs) |
+| A5 | Portability, robustness and final qualification for production | **pending**: [what it needs](#what-a5-needs) |
 
 ### Track B, the libraries
 
@@ -40,12 +44,14 @@ track B is qualified: see
 
 | Requirement | State |
 |---|---|
-| m68k: build, run, time, memory and stack of the three profiles | not compiled. There is a central m68k pair since 2026-12-22, and [`research/marked-text/run.sh`](../research/marked-text/run.sh) shows how to build with it and run in Amiberry |
-| Big-endian: pixels, clipboard, file sizes | not run; comes with m68k |
+| m68k: build, run, time, memory and stack of the three profiles | `native`: built, run and measured in an emulator ([figures](renderer-comparison.md#on-m68k)). `cairo` and `bidi`: built and run there with the smallest document, too slow to use; stack and larger documents not measured. No real machine |
+| Big-endian: pixels, clipboard, file sizes | what the tests of `native` on emulated m68k cover; the rich profiles and other processors not |
 | i386: run | our code compiles for the three profiles; never run |
 | Several processors | not run; blocked by the life cycle of the copy process |
 | FreeType without memory (F1) | corrected in a local branch; blocks production until it is in the SDK used |
-| Choice between the profiles for each system | after the figures of m68k |
+| Choice between the profiles for each system | `native` for classic Amigas; not settled for others |
+| Links with real browsers and mailers | tested with a program in their place |
+| Printing on a real printer | not run |
 
 ### Known weak points, not planned yet
 
@@ -74,9 +80,8 @@ track B is qualified: see
 |---|---|
 | FreeType when memory runs out | blocks production. Corrected and tested in a [local branch of AROS](upstream-contributions.md#evidence-and-state-of-the-first-items), not sent |
 | Life cycle of the copy process with several processors | blocks SMP qualification |
-| Opening external links | function: U3 of the [functional work](#functional-work) |
 | Run on native i386 | qualification |
-| Run on m68k and big-endian | qualification |
+| Run on a real m68k machine, and on other big-endian systems | qualification |
 | Minimal reproduction of the posixc defect | AROS infrastructure, outside the DataType |
 | Smaller stack reserve, if shown to be safe | later optimization; 128 KB until then |
 
@@ -116,7 +121,8 @@ The last column points to the [work list](#functional-work).
 | Inline code; blocks with backticks, tildes, indented (R2) | Q | Q | Q | Q | pictures; seen | `native`: no frame; lines cut at 65535 pixels | |
 | Language name; colours for C, C++, Java, JavaScript, TypeScript, Python, JSON (R2) | Q | x | Q | Q | pictures; seen | other names are shown without colours, shell and ARexx among them | U13 |
 | HTML, inline and blocks (R4) | Q | Q | Q | Q | seen: shown as text, on purpose | never interpreted | |
-| Footnotes, admonitions | - | - | - | - | seen: `[^1]` stays as written | neither CommonMark nor the GFM specification has them; MD4C 0.6.0 reads footnotes (`MD_FLAG_FOOTNOTES`), not admonitions | U14 (footnotes) |
+| Footnotes | Q | Q | Q | Q | `test_amdt`, `notes.h` in both viewers: every mark and way back, with a click and with keys; `documents.sh`: in MultiView, with Backspace and copy, view and text | text only, no blocks inside a note: MD4C 0.6.0 | |
+| Admonitions | - | - | - | - | shown as a quote | in neither specification; not read by MD4C 0.6.0 | |
 
 ### Selection and clipboard
 
@@ -185,7 +191,7 @@ Effort: S is one subject in one file, M several files and their tests, L a new
 part. "First release" is the smallest set with which the product does what
 research 0001 asked of it for a reader of documents.
 
-**For the first functionally complete release**
+**For the first functionally complete release: complete since 2026-12-24**
 
 | Id | Work | Effort | Depends on | Accepted when |
 |---|---|---|---|---|
@@ -199,7 +205,7 @@ research 0001 asked of it for a reader of documents.
 | U5 | Relative links to documents and parts of them, with the way back between documents | L | | **done 2026-12-24**, [how](native-class.md#links-to-other-documents): `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
 | U6 | Local pictures through the picture DataTypes, with a limit of size and alternative text in a frame | L | | **done 2026-12-24**, [how](native-class.md#local-pictures): drawn in their place, also after a new layout; missing, damaged and huge files show the alternative text; nothing is fetched from the network |
 | U7 | Search in the view, over the three commands MultiView already has | M | | **done 2026-12-24**, [how](native-class.md#search): finds across styles and lines, scrolls to it and selects it, next and previous, also when shown as text |
-| U14 | Footnotes, through `MD_FLAG_FOOTNOTES` of MD4C 0.6.0: the mark links to the note and the note back to the mark, also through the way back of U2 (Backspace), in the three profiles | M | U18 for `native` | `[^1]` is drawn as a mark and the notes at the end; both ways followed with mouse and keys; copies and saves keep the text; the conformance of the other examples does not change |
+| U14 | Footnotes, through `MD_FLAG_FOOTNOTES` of MD4C 0.6.0 | M | U18 for `native` | **done 2026-12-24**, [how](native-class.md#footnotes): `[^1]` is drawn as a mark and the notes at the end; both ways with mouse and keys, also Backspace; copies and saves keep the text; the examples of the specifications give the same model |
 
 **Later**
 
@@ -300,9 +306,9 @@ Five separate questions. None of them alone makes the product ready.
 | Question | Answer today |
 |---|---|
 | Architecture | settled: one DataType, three profiles, one compositor of the rich view (A1 to A4) |
-| Functions | not complete: U14 above |
-| Platforms | Linux and hosted AROS x86-64 only (A5) |
-| Robustness in production | blocked by FreeType without memory (F1 of the [upstream inventory](upstream-contributions.md#f-freetype-in-aros)) and by copying with several processors |
+| Functions | **complete for the first version** (2026-12-24); what is left is under "Later" above |
+| Platforms | Linux and hosted AROS x86-64; `native` also on emulated m68k. The rest is pending (A5) |
+| Robustness in production | **pending (A5)**, blocked by FreeType without memory (F1 of the [upstream inventory](upstream-contributions.md#f-freetype-in-aros)) and by copying with several processors |
 | Contributions upstream | X1 is open as 2900, the rest is not sent. No function of the first release is blocked by one; D6 and D12 limit search of other types and Select All |
 
 The gates, by the same evidence: R1 and R2 are met on hosted x86-64 but for the
@@ -534,7 +540,6 @@ of claiming safe concurrency. Maintain endian-neutral contracts throughout.
 A prototype native descriptor/class may precede the full rich renderer and
 port hardening. Nothing in this checklist marks any native stage accepted.
 Record concrete native commands, versions, logs, images and failures; mark
-each original R gate only when its acceptance conditions are met. Cross-
-document navigation, real clipboard/openers, complete Unicode layout and
-the concurrency qualification are explicitly not shipped in the current
-host implementation.
+each original R gate only when its acceptance conditions are met. The functions
+of the first version are there; the qualification for production, concurrency
+included, is not ([A5](#what-a5-needs)).

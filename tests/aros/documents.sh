@@ -1,6 +1,6 @@
 #!/bin/sh
 # Native check of links to other documents, in MultiView, with the keys: at a
-# heading, back to the document and place, what cannot be opened, through an
+# heading, back to the document and place, to a footnote and back, what cannot be opened, through an
 # assign, a drawer and a link of the file system, in the view and in the text,
 # on x86_64 or on m68k in Amiberry.
 #
@@ -39,6 +39,7 @@ fill = "".join(f"Paragraph {k} of the text between.\n\n" for k in range(40))
 (d / "index.md").write_text("# Index\n\n[inside](#part)\n\n" + fill + "## Part\n\n" + "\n".join(
     f"- [{t}](<{t}>)" for t in ("sub/other.md#second", "nowhere.md", "notes.txt", "sub/other.md#none", "sub/../l%C3%ADngua%20x.md", "../../x.md", "RAM:x.md")) + "\n\n" + fill)
 (d / "sub/other.md").write_text("# Other\n\n" + fill + "## Second\n\n[up](../index.md)\n\n" + fill)
+(d / "notes.md").write_text("mark[^a]\n\n" + fill + "[^a]: The note.\n")
 (d / "sub/far.md").write_text("# Far\n\n[beside](beside.md)\n")
 (d / "beside.md").write_text("# Beside the link\n")
 (d / "near.md").symlink_to("sub/far.md")
@@ -67,6 +68,9 @@ P
 			echo 'Run >NIL: SYS:Utilities/MultiView /near.md'
 			echo 'C:dtview window near.md'
 			echo "C:dtview >>SYS:out/moves.txt moves near.md $m-link beside=Tab,Return"
+			echo 'Run >NIL: SYS:Utilities/MultiView DOCS:notes.md'
+			echo 'C:dtview window notes.md'
+			echo "C:dtview >>SYS:out/moves.txt moves notes.md $m-note mark=Tab note=Return back=BackSpace again=Return way=Tab up=Return"
 		done
 		echo 'Echo done >SYS:out/done.log'
 		[ $cpu = m68k ] || echo 'Shutdown'

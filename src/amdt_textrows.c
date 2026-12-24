@@ -520,7 +520,7 @@ amdt_status amdt_text_parse(const void *bytes, size_t length, amdt_document **ou
     if (length && memchr(s, 0, length)) return AMDT_INVALID_UTF8;
     if (length >= 3 && s[0] == 0xef && s[1] == 0xbb && s[2] == 0xbf) { s += 3; length -= 3; }
     amdt_options_init(&opt);
-    opt.gfm = 1;
+    opt.gfm = 1; opt.footnotes = 1;
     status = amdt_parse(s, length, &opt, out);
     if (status != AMDT_INVALID_UTF8) return status;
     for (i = 0; i < length; ++i) {
