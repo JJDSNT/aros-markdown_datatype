@@ -54,7 +54,7 @@ no fonts: which ones are there is the system's matter.
 
 ## Keyboard
 
-In the rich view, with any client:
+With any client, in the rich view and, for links, when shown as text:
 
 | Trigger (`DTM_TRIGGER`) | Does | MultiView key |
 |---|---|---|
@@ -63,11 +63,20 @@ In the rich view, with any client:
 | `STM_RETRACE` | back to the place before the last link followed, outline included; with nothing to return to, a page up | Backspace |
 
 The class announces these four, and through `DTA_Methods` copy, clear,
-write, print and trigger. It no longer passes on the search triggers and
-`DTM_SELECT` of `text.datatype`, which do nothing here. In `native` both lists
-are those of `text.datatype`. A click takes the outline away.
+write, print and trigger, in the three profiles. It does not pass on the search
+triggers and `DTM_SELECT` of `text.datatype`, which do nothing here. A click
+takes the outline away.
 
-After a click in the view the object stays active, and keeps from the
+Shown as text (`native`, and the contingency of the others), a link is in the
+colours of a marked text instead of an outline, and code blocks have no button.
+The class draws it over what the superclass drew, as the pens of a line also
+fill the rest of its row. A click follows a link inside the document if the
+pointer moves less than 4 pixels; a drag selects, as before. Sixteen places are
+kept to go back to, and after a new layout they lead to the same block. In the
+order of Tab a link is one stop, also when it wraps in a table cell beside
+another. The places are lost when the display changes between view and text.
+
+After a click in the rich view the object stays active, and keeps from the
 keyboard only what changes the selection: Shift with a cursor key extends it
 (from the click or from a word or text selected with the mouse), Ctrl-A or
 right Amiga-A selects everything. Every other key ends the activity and goes

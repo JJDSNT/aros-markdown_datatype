@@ -56,22 +56,24 @@ amdt_status amdt_textrows_locate(const amdt_document *doc, const amdt_textrows_o
                                  const amdt_textrows *rows,
                                  uint32_t first_run, uint32_t first_at,
                                  uint32_t last_run, uint32_t last_at, amdt_selection *out);
-/* Links of the rows. A target is a stretch of runs, in order, of one link: a
- * link that wraps is one target. Each returns 1 and the first run of a target,
- * or 0.
- * next: the target after (dir > 0) or before (dir < 0) the one starting at run
- * `from`, round past the ends; with from == AMDT_NONE, the first one starting
- * at or below row `top`, or the last one starting at or above row `bottom`,
- * else round from the other end. */
+/* Links of the rows, by their node. Each returns 1, or 0 if there is none.
+ * next: the link after (dir > 0) or before (dir < 0) `from` in the order of the
+ * document, round past the ends; with from == AMDT_NONE, the first one with a
+ * part at or below row `top`, or the last one with a part at or above row
+ * `bottom`, else round from the other end. */
 int amdt_textrows_next_link(const amdt_textrows *rows, uint32_t from, int dir,
-                            uint32_t top, uint32_t bottom, uint32_t *run);
-/* The target under a point: row, and x in layout units. */
-int amdt_textrows_link_at(const amdt_textrows *rows, uint32_t row, uint32_t x, uint32_t *run);
-/* The first target of a link node, as found again after new rows. */
-int amdt_textrows_link_run(const amdt_textrows *rows, uint32_t link, uint32_t *run);
+                            uint32_t top, uint32_t bottom, uint32_t *link);
+/* The link under a point: row, and x in layout units. */
+int amdt_textrows_link_at(const amdt_textrows *rows, uint32_t row, uint32_t x, uint32_t *link);
+/* Where a link is: its first and last row, and what its parts span in x. */
+typedef struct { uint32_t first, last, x, width; } amdt_textbox;
+int amdt_textrows_link_box(const amdt_textrows *rows, uint32_t link, amdt_textbox *box);
 /* The row a heading starts on, for amdt_navigation.anchor; 0 for the
  * document itself. Returns 0 if the rows have no such heading. */
 int amdt_textrows_anchor_row(const amdt_textrows *rows, uint32_t anchor, uint32_t *row);
+/* The row of `after` that shows what `row` of `before` did, two sets of rows
+ * of one document: the same block, and in it the same row if it has so many. */
+uint32_t amdt_textrows_same_row(const amdt_textrows *before, uint32_t row, const amdt_textrows *after);
 
 /* The same conversion for plain text, keeping line feeds and tabs. The
  * output can have 4 bytes for 3 of the input: give it 2 * length. Returns

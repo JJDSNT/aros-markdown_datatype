@@ -14,7 +14,8 @@ tests/qualify.sh                                     # the matrix, all three
 | Libraries linked in | none | Cairo, Pixman, HarfBuzz, FreeType, libunibreak | the same and SheenBidi |
 | Code and data, hosted x86-64 | 165 KB | 3487 KB | 3568 KB |
 | Our own code, compiled for i386 | 48 KB | 144 KB | 145 KB |
-| Heading sizes, cells, code colours, active links | no | yes | yes |
+| Heading sizes, cells, code colours | no | yes | yes |
+| Links inside the document, with mouse and keys | yes | yes | yes |
 | Accented Latin, Greek, Cyrillic | ISO-8859-1 only, else an equivalent or `?` | yes | yes |
 | Hebrew, Arabic and the like | `?` | a visible mark for each grapheme | yes |
 | Character no font has | `?` | the same mark | the same mark |

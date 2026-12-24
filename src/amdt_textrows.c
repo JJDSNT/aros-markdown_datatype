@@ -454,52 +454,31 @@ amdt_status amdt_text_parse(const void *bytes, size_t length, amdt_document **ou
 
 /* ---- links ---- */
 
-/* The first run of the target that run i belongs to. */
-static uint32_t target_start(const amdt_textrows *rows, uint32_t i)
-{
-    while (i && rows->runs[i - 1].link == rows->runs[i].link) --i;
-    return i;
-}
-
-/* Run i starts a target. */
-static int starts(const amdt_textrows *rows, uint32_t i)
-{
-    return rows->runs[i].link != AMDT_NONE && (!i || rows->runs[i - 1].link != rows->runs[i].link);
-}
-
 int amdt_textrows_next_link(const amdt_textrows *rows, uint32_t from, int dir,
-                            uint32_t top, uint32_t bottom, uint32_t *run)
+                            uint32_t top, uint32_t bottom, uint32_t *link)
 {
-    uint32_t n, i, k;
-    if (!rows || !run || !dir || !rows->run_count) return 0;
-    n = rows->run_count;
-    if (from != AMDT_NONE && (from >= n || rows->runs[from].link == AMDT_NONE)) from = AMDT_NONE;
-    if (from == AMDT_NONE) {
-        /* From the visible part, then round. */
-        for (k = 0; k < n; ++k) {
-            i = dir > 0 ? k : n - 1 - k;
-            if (starts(rows, i) && (dir > 0 ? rows->runs[i].row >= top : rows->runs[i].row <= bottom)) {
-                *run = i; return 1;
-            }
-        }
-        for (k = 0; k < n; ++k) {
-            i = dir > 0 ? k : n - 1 - k;
-            if (starts(rows, i)) { *run = i; return 1; }
-        }
-        return 0;
+    /* The nearest link on the way, the nearest of those in view, and the
+     * first one from the other end. Nodes are numbered in document order;
+     * runs are not in it where links wrap inside table cells. */
+    uint32_t near = AMDT_NONE, end = AMDT_NONE, i;
+    if (!rows || !link || !dir) return 0;
+    for (i = 0; i < rows->run_count; ++i) {
+        const amdt_textrun *r = &rows->runs[i];
+        int on = from != AMDT_NONE ? (dir > 0 ? r->link > from : r->link < from)
+                                   : (dir > 0 ? r->row >= top : r->row <= bottom);
+        if (r->link == AMDT_NONE) continue;
+        if (end == AMDT_NONE || (dir > 0 ? r->link < end : r->link > end)) end = r->link;
+        if (on && (near == AMDT_NONE || (dir > 0 ? r->link < near : r->link > near))) near = r->link;
     }
-    from = target_start(rows, from);
-    for (k = 1; k <= n; ++k) {
-        i = dir > 0 ? (from + k) % n : (from + n - k % n) % n;
-        if (starts(rows, i)) { *run = i; return 1; }
-    }
-    return 0;
+    if (end == AMDT_NONE) return 0;
+    *link = near != AMDT_NONE ? near : end;
+    return 1;
 }
 
-int amdt_textrows_link_at(const amdt_textrows *rows, uint32_t row, uint32_t x, uint32_t *run)
+int amdt_textrows_link_at(const amdt_textrows *rows, uint32_t row, uint32_t x, uint32_t *link)
 {
     uint32_t lo = 0, hi, i;
-    if (!rows || !run) return 0;
+    if (!rows || !link) return 0;
     hi = rows->run_count;
     while (lo < hi) { /* the first run of the row: rows only grow */
         uint32_t mid = lo + (hi - lo) / 2;
@@ -507,18 +486,27 @@ int amdt_textrows_link_at(const amdt_textrows *rows, uint32_t row, uint32_t x, u
     }
     for (i = lo; i < rows->run_count && rows->runs[i].row == row; ++i) {
         const amdt_textrun *r = &rows->runs[i];
-        if (r->link != AMDT_NONE && x >= r->x && x - r->x < r->width) { *run = target_start(rows, i); return 1; }
+        if (r->link != AMDT_NONE && x >= r->x && x - r->x < r->width) { *link = r->link; return 1; }
     }
     return 0;
 }
 
-int amdt_textrows_link_run(const amdt_textrows *rows, uint32_t link, uint32_t *run)
+int amdt_textrows_link_box(const amdt_textrows *rows, uint32_t link, amdt_textbox *box)
 {
-    uint32_t i;
-    if (!rows || !run || link == AMDT_NONE) return 0;
-    for (i = 0; i < rows->run_count; ++i)
-        if (rows->runs[i].link == link) { *run = i; return 1; }
-    return 0;
+    uint32_t i, right = 0;
+    int found = 0;
+    if (!rows || !box || link == AMDT_NONE) return 0;
+    for (i = 0; i < rows->run_count; ++i) {
+        const amdt_textrun *r = &rows->runs[i];
+        if (r->link != link) continue;
+        if (!found) { box->first = r->row; box->x = r->x; }
+        if (r->x < box->x) box->x = r->x;
+        if (r->x + r->width > right) right = r->x + r->width;
+        box->last = r->row;
+        found = 1;
+    }
+    if (found) box->width = right - box->x;
+    return found;
 }
 
 int amdt_textrows_anchor_row(const amdt_textrows *rows, uint32_t anchor, uint32_t *row)
@@ -529,4 +517,22 @@ int amdt_textrows_anchor_row(const amdt_textrows *rows, uint32_t anchor, uint32_
     for (i = 0; i < rows->run_count; ++i)
         if (rows->runs[i].block == anchor) { *row = rows->runs[i].row; return 1; }
     return 0;
+}
+
+uint32_t amdt_textrows_same_row(const amdt_textrows *before, uint32_t row, const amdt_textrows *after)
+{
+    uint32_t i, block = AMDT_NONE, start = 0, first = 0, count = 0;
+    if (!before || !after) return 0;
+    for (i = 0; i < before->run_count && before->runs[i].row <= row; ++i)
+        if (before->runs[i].block != AMDT_NONE && before->runs[i].block != block) {
+            block = before->runs[i].block; start = before->runs[i].row;
+        }
+    if (block == AMDT_NONE) return 0;
+    for (i = 0; i < after->run_count; ++i)
+        if (after->runs[i].block == block) {
+            if (!count) first = after->runs[i].row;
+            count = after->runs[i].row - first + 1;
+        }
+    if (!count) return 0;
+    return first + (row - start < count ? row - start : count - 1);
 }

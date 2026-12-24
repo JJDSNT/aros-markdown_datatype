@@ -21,6 +21,8 @@
  *   dtview shot NAME         ask the host for a screenshot
  *   dtview keys TEXT N       keys typed at that window: N times Tab to a link, and
  *                           selections, to SYS:out/keys.log
+ *   dtview links FILE        links of the text: keys, clicks, going back, new layouts
+ *   dtview linkkeys TEXT N   the same keys and a click, typed at that window
  *   dtview window TEXT       wait for a window whose title contains TEXT
  * Results go to SYS:out/. */
 #include <stdio.h>
@@ -754,6 +756,121 @@ static void key(FILE *log, struct Window *w, const char *name, const char *input
     fflush(log);
 }
 
+/* ---- links when shown as text ---- */
+
+static void link_state(FILE *log, struct Window *w, Object *o, const char *name)
+{
+    int quiet = settle(w, o), x = 0, y = 0;
+    struct IBox *domain = (struct IBox *)get(o, DTA_Domain);
+    int seen = place(w, o, "meio", &x, &y);
+    y -= w->TopEdge + domain->Top;
+    fprintf(log, "%s\t%d\t%08lx\t%ld\t%ld\t%d\n", name, quiet, (unsigned long)quiet_pixels(w),
+            (long)get(o, DTA_TopVert), (long)get(o, DTA_TopHoriz), seen && y >= 0 && y < domain->Height);
+    fflush(log);
+}
+
+static void trigger(struct Window *w, Object *o, ULONG function, int times)
+{
+    struct dtTrigger msg = { DTM_TRIGGER, NULL, function, NULL };
+    while (times--) { DoDTMethodA(o, w, NULL, (Msg)&msg); messages(w, o); }
+}
+
+static int links(const char *file)
+{
+    struct Window *w = window();
+    FILE *log = fopen("SYS:out/links.log", "w");
+    Object *o;
+    char input[256];
+    int i, x, y, full;
+    static const char *const click[] = { "ir ao fim", "nada", "fora" };
+    if (!w || !log || !(o = show(w, file)) || !settle(w, o)) return 20;
+    full = w->Width;
+    ActivateWindow(w);
+    host("links-focus", "search --onlyvisible --name AROS windowfocus mousemove 700 550");
+    link_state(log, w, o, "start");
+    trigger(w, o, STM_NEXT_FIELD, 1); link_state(log, w, o, "tab1"); shot("links-tab1");
+    trigger(w, o, STM_NEXT_FIELD, 3); link_state(log, w, o, "tab4"); shot("links-tab4");
+    trigger(w, o, STM_ACTIVATE_FIELD, 1); link_state(log, w, o, "open");
+    trigger(w, o, STM_RETRACE, 1); link_state(log, w, o, "back");
+    trigger(w, o, STM_PREV_FIELD, 1); link_state(log, w, o, "previous");
+    trigger(w, o, STM_NEXT_FIELD, 1); link_state(log, w, o, "next");
+    /* from a place to the right, where the code block is wide */
+    SetDTAttrs(o, w, NULL, DTA_TopHoriz, 20, TAG_DONE); link_state(log, w, o, "right");
+    trigger(w, o, STM_ACTIVATE_FIELD, 1); link_state(log, w, o, "right-open");
+    trigger(w, o, STM_RETRACE, 1); link_state(log, w, o, "right-back");
+    /* two links in cells of one row, both wrapped, then one in a paragraph */
+    trigger(w, o, STM_NEXT_FIELD, 1); link_state(log, w, o, "cell1"); shot("links-cell");
+    trigger(w, o, STM_NEXT_FIELD, 1); link_state(log, w, o, "cell2");
+    trigger(w, o, STM_NEXT_FIELD, 1); link_state(log, w, o, "last"); shot("links-last");
+    trigger(w, o, STM_NEXT_FIELD, 1); link_state(log, w, o, "round");
+    /* the place to go back to survives a new layout */
+    trigger(w, o, STM_NEXT_FIELD, 3); link_state(log, w, o, "again");
+    trigger(w, o, STM_ACTIVATE_FIELD, 1);
+    resize(w, full - 300);
+    if (!resized(w, o, full - 300)) return 20;
+    trigger(w, o, STM_RETRACE, 1); link_state(log, w, o, "narrow-back"); shot("links-narrow");
+    i = place(w, o, "Par\xe1grafo 22", &x, &y); /* it was on the third row */
+    fprintf(log, "paragraph\t%d\t\t%d\t0\t0\n", i, y - w->TopEdge - (int)((struct IBox *)get(o, DTA_Domain))->Top);
+    resize(w, full);
+    if (!resized(w, o, full)) return 20;
+    link_state(log, w, o, "wide");
+    /* scrolled away from it: the next one is the first in view */
+    SetDTAttrs(o, w, NULL, DTA_TopVert, 0, DTA_TopHoriz, 0, TAG_DONE); settle(w, o);
+    trigger(w, o, STM_NEXT_FIELD, 1); link_state(log, w, o, "from-view");
+    /* the mouse */
+    for (i = 0; i < 3; ++i) {
+        char name[32];
+        if (!place(w, o, click[i], &x, &y)) return 20;
+        snprintf(input, sizeof(input), "mousemove %d %d " PAUSE "mousedown 1 " PAUSE "mouseup 1 " PAUSE "mousemove 700 550", x + 8, y);
+        snprintf(name, sizeof(name), "links-click%d", i);
+        host(name, input); link_state(log, w, o, name + 6);
+        if (!i) { trigger(w, o, STM_RETRACE, 1); link_state(log, w, o, "click-back"); }
+        Delay(60); /* not a double click */
+    }
+    if (!place(w, o, "ir ao fim", &x, &y)) return 20;
+    snprintf(input, sizeof(input), "mousemove %d %d " PAUSE "mousedown 1 " PAUSE "mousemove %d %d " PAUSE "mousemove %d %d "
+             PAUSE "mouseup 1 " PAUSE "mousemove 700 550", x, y, x + 30, y, x + 8, y);
+    host("links-drag", input); link_state(log, w, o, "drag");
+    /* more places than are kept */
+    trigger(w, o, STM_NEXT_FIELD, 1);
+    for (i = 0; i < 20; ++i) {
+        SetDTAttrs(o, w, NULL, DTA_TopVert, i % 3, TAG_DONE);
+        trigger(w, o, STM_ACTIVATE_FIELD, 1);
+    }
+    trigger(w, o, STM_RETRACE, 16); link_state(log, w, o, "back16");
+    trigger(w, o, STM_RETRACE, 1); link_state(log, w, o, "back17");
+    RemoveDTObject(w, o); DisposeDTObject(o); CloseWindow(w);
+    fputs("complete\n", log);
+    fclose(log);
+    return 0;
+}
+
+static int linkkeys(const char *title, const char *tabs)
+{
+    struct Window *w = window_of(title);
+    FILE *log = fopen("SYS:out/linkkeys.log", "w");
+    char input[1024];
+    int i, n = atoi(tabs);
+    if (!w || !log || n < 1 || n > 60) return 20;
+    ActivateWindow(w);
+    key(log, w, "keys-start", "search --onlyvisible --name AROS windowfocus mousemove 700 550");
+    strcpy(input, "key");
+    for (i = 0; i < n; ++i) strcat(input, " Tab");
+    key(log, w, "keys-tab", input); shot("linkkeys-tab");
+    key(log, w, "keys-return", "key Return"); shot("linkkeys-return");
+    key(log, w, "keys-back", "key BackSpace");
+    key(log, w, "keys-previous", "key shift+Tab");
+    key(log, w, "keys-next", "key Tab");
+    key(log, w, "keys-home", "key Home");
+    snprintf(input, sizeof(input), "mousemove %d %d sleep 0.06 mousedown 1 sleep 0.06 mouseup 1 mousemove 700 550",
+             w->LeftEdge + w->BorderLeft + 30, w->TopEdge + w->BorderTop + 8);
+    key(log, w, "keys-click", input); shot("linkkeys-click");
+    key(log, w, "keys-click-back", "key BackSpace");
+    fputs("complete\n", log);
+    fclose(log);
+    return 0;
+}
+
 static int keys(const char *title, const char *tabs)
 {
     struct Window *w = window_of(title);
@@ -1345,6 +1462,8 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "shot")) rc = shot(argv[2]) ? 0 : 10;
     else if (!strcmp(argv[1], "window")) rc = wait_window(argv[2]);
     else if (!strcmp(argv[1], "keys") && argc == 4) rc = keys(argv[2], argv[3]);
+    else if (!strcmp(argv[1], "links")) rc = links(argv[2]);
+    else if (!strcmp(argv[1], "linkkeys") && argc == 4) rc = linkkeys(argv[2], argv[3]);
     else if (!strcmp(argv[1], "rich") && argc == 4) rc = rich(argv[2], argv[3]);
     else if (!strcmp(argv[1], "cost")) rc = cost(argv[2]);
     else if (!strcmp(argv[1], "fonts")) rc = fonts(argv[2]);

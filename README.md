@@ -27,7 +27,7 @@ What works today, in MultiView on hosted AROS x86-64, with automatic tests
   already installed: the class brings none. A character no installed font
   has is shown as a visible mark †, never as a wrong glyph.
 - Links inside the document, with the mouse or the keyboard (Tab, Return), and
-  back with Backspace †.
+  back with Backspace.
 - Selection with the mouse; with the keyboard and select all †. Copy to the
   clipboard as IFF FTXT with the original UTF-8 (`native` copies a selection in
   ISO-8859-1); copy a code block with its button †.
@@ -35,8 +35,7 @@ What works today, in MultiView on hosted AROS x86-64, with automatic tests
 
 Not there yet, and planned ([roadmap](docs/native-next.md#functional-work)):
 links to other documents and to web addresses, pictures (their alternative text
-is shown), search, footnotes, links in the `native` profile. Remote pictures
-will never be fetched by the class.
+is shown), search, footnotes. Remote pictures will never be fetched by the class.
 
 The [functional status](docs/native-next.md#functional-status-audit-of-2026-12-19)
 lists every feature by profile, with its evidence and limits.

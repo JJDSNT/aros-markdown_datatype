@@ -11,6 +11,7 @@
 
 #include <exec/types.h>
 #include <exec/memory.h>
+#include <graphics/rpattr.h>
 #include <graphics/text.h>
 #include <intuition/gadgetclass.h>
 #include <intuition/cghooks.h>
@@ -25,6 +26,7 @@
 #include <proto/dos.h>
 #include <proto/intuition.h>
 #include <proto/graphics.h>
+#include <proto/layers.h>
 #include <proto/utility.h>
 #include <proto/datatypes.h>
 #ifndef AMDT_NO_VIEW
@@ -165,15 +167,9 @@ static amdt_status RebuildLines(Class *cl, Object *o, struct List *linelist,
         line->ln_Width   = run->width;
         line->ln_Height  = font->tf_YSize;
         line->ln_Flags   = run->last ? LNF_LF : 0;
-        /* Link colour and underline as in html.datatype; the link shown with
-         * the keys in the colours of a marked text. */
+        /* Link colour and underline as in html.datatype. */
         line->ln_FgPen   = (run->style & AMDT_RUN_LINK) ? 3 : 1;
         line->ln_BgPen   = 0;
-        if (run->link != AMDT_NONE && run->link == data->focus)
-        {
-            line->ln_FgPen = 2;
-            line->ln_BgPen = 3;
-        }
         line->ln_Style   = ((run->style & AMDT_RUN_BOLD)      ? FSF_BOLD       : 0) |
                            ((run->style & AMDT_RUN_ITALIC)    ? FSF_ITALIC     : 0) |
                            ((run->style & AMDT_RUN_UNDERLINE) ? FSF_UNDERLINED : 0);
@@ -181,6 +177,10 @@ static amdt_status RebuildLines(Class *cl, Object *o, struct List *linelist,
         if (run->last)
             row++;
     }
+
+    if (data->lines)
+        for (i = 0; i < data->backs; i++)
+            data->back[i].top = amdt_textrows_same_row(&data->lines->rows, data->back[i].top, &rows);
 
     /* The superclass copies, writes and prints without si_Lock. A reader
      * must find a complete list, and the lines it is on must stay: the last
@@ -349,6 +349,11 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
     /* A gesture belongs to the view that it began in. */
     if (data->view != before)
         data->pressed = FALSE;
+    if (data->view)
+    {
+        data->focus = data->linking = AMDT_NONE; /* of the text */
+        data->backs = 0;
+    }
 
     /* Cancelled means that a layout for a newer size follows. */
     if (status != AMDT_CANCELLED)
@@ -427,13 +432,268 @@ static void DrawView(Class *cl, Object *o, struct GadgetInfo *ginfo, struct Rast
         GiveUpView(cl, o, ginfo);
 }
 
+/* ---- links of the text ---- */
+
+static struct Region *Clip(struct Layer *layer, struct Region *region)
+{
+    BOOL           updating = (layer->Flags & LAYERUPDATING) != 0;
+    struct Region *old;
+
+    if (updating)
+        EndUpdate(layer, FALSE);
+    old = InstallClipRegion(layer, region);
+    if (updating)
+        BeginUpdate(layer);
+    return old;
+}
+
+/* The link shown with the keys, over what the superclass drew, in the colours
+ * of a marked text. Not by the pens of its lines: the superclass fills the rest
+ * of a row with the last one. The caller holds si_Lock. */
+static void DrawFocus(Class *cl, Object *o, struct GadgetInfo *ginfo, struct RastPort *rp)
+{
+    struct MarkdownData  *data  = INST_DATA(cl, o);
+    struct DTSpecialInfo *si    = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    struct MarkdownLines *lines = data->lines;
+    struct TextFont      *font = NULL, *oldfont;
+    struct IBox          *domain = NULL;
+    struct Region        *clip, *old;
+    struct Rectangle      box;
+    IPTR                  apen, bpen, mode, was;
+    ULONG                 i;
+
+    if (!lines || !ginfo || !ginfo->gi_DrInfo || !rp->Layer ||
+        GetDTAttrs(o, DTA_TextFont, (IPTR)&font, DTA_Domain, (IPTR)&domain, TAG_DONE) != 2 || !font || !domain ||
+        !(clip = NewRegion()))
+        return;
+    box.MinX = domain->Left;
+    box.MinY = domain->Top;
+    box.MaxX = domain->Left + domain->Width - 1;
+    box.MaxY = domain->Top + domain->Height - 1;
+    if (!OrRectRegion(clip, &box))
+    {
+        DisposeRegion(clip);
+        return;
+    }
+    GetRPAttrs(rp, RPTAG_APen, (IPTR)&apen, RPTAG_BPen, (IPTR)&bpen, RPTAG_DrMd, (IPTR)&mode,
+                   RPTAG_Font, (IPTR)&was, TAG_DONE);
+    oldfont = (struct TextFont *)was;
+    old = Clip(rp->Layer, clip);
+    SetFont(rp, font);
+    SetABPenDrMd(rp, ginfo->gi_DrInfo->dri_Pens[FILLTEXTPEN], ginfo->gi_DrInfo->dri_Pens[FILLPEN], JAM2);
+    for (i = 0; i < lines->rows.run_count; i++)
+    {
+        const amdt_textrun *run = &lines->rows.runs[i];
+        LONG                row = (LONG)run->row - si->si_TopVert;
+
+        if (run->link != data->focus || row < 0 || row >= si->si_VisVert)
+            continue;
+        SetSoftStyle(rp, lines->line[i].ln_Style, AskSoftStyle(rp));
+        Move(rp, domain->Left + (LONG)run->x - si->si_TopHoriz * si->si_HorizUnit,
+                 domain->Top + row * font->tf_YSize + font->tf_Baseline);
+        Text(rp, lines->line[i].ln_Text, run->length);
+    }
+    SetSoftStyle(rp, FS_NORMAL, AskSoftStyle(rp));
+    SetABPenDrMd(rp, apen, bpen, mode);
+    SetFont(rp, oldfont);
+    Clip(rp->Layer, old);
+    DisposeRegion(clip);
+}
+
+/* Shows the text from this row and column, all of it drawn again, as the link
+ * shown with the keys may be another. The caller holds si_Lock. */
+static void ShowText(Object *o, struct GadgetInfo *ginfo, LONG top, LONG left)
+{
+    struct TagItem tags[] =
+    {
+        { GA_ID,        G(o)->GadgetID },
+        { DTA_TopVert,  top            },
+        { DTA_TopHoriz, left           },
+        { DTA_Sync,     TRUE           },
+        { TAG_DONE,     0              }
+    };
+    struct opSet   set = { OM_SET, tags, ginfo };
+
+    DoMethodA(o, (Msg)&set);
+    tags[3].ti_Tag = TAG_IGNORE; /* drawn already */
+    Notify(o, ginfo, tags);
+}
+
+/* The caller holds si_Lock. Only links inside the document lead somewhere. */
+static void FollowText(Class *cl, Object *o, struct GadgetInfo *ginfo, ULONG link)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    const amdt_textrows  *rows = &data->lines->rows;
+    amdt_navigation       to;
+    uint32_t              row;
+    LONG                  last = (LONG)rows->rows > si->si_VisVert ? (LONG)rows->rows - si->si_VisVert : 0;
+
+    if (link == AMDT_NONE ||
+        amdt_action_navigation(data->doc, amdt_action_for_node(data->doc, link), &to) != AMDT_OK ||
+        to.kind != AMDT_NAV_ANCHOR || !amdt_textrows_anchor_row(rows, to.anchor, &row))
+        return;
+    if ((LONG)row > last)
+        row = last;
+    if ((LONG)row == si->si_TopVert && !si->si_TopHoriz)
+        return;
+    if (data->backs == TEXT_BACK)
+        memmove(data->back, data->back + 1, --data->backs * sizeof(data->back[0]));
+    data->back[data->backs].top   = si->si_TopVert;
+    data->back[data->backs].left  = si->si_TopHoriz;
+    data->back[data->backs].focus = data->focus;
+    data->backs++;
+    ShowText(o, ginfo, row, 0);
+}
+
+/* The first position from which `first` to `last` are seen, moving as little
+ * as possible; the start of them if there is no room for all. */
+static LONG Reveal(LONG from, LONG visible, LONG first, LONG last)
+{
+    if (last >= from + visible)
+        from = last - visible + 1;
+    return first < from ? first : from;
+}
+
+/* A key for the links of the text; the caller holds si_Lock. */
+static void HandleText(Class *cl, Object *o, struct GadgetInfo *ginfo, enum ViewInput input)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    LONG                  top = si->si_TopVert, left = si->si_TopHoriz;
+    LONG                  visible = si->si_VisVert > 0 ? si->si_VisVert : 1;
+    LONG                  columns = si->si_VisHoriz > 0 ? si->si_VisHoriz : 1;
+    LONG                  unit = si->si_HorizUnit > 0 ? si->si_HorizUnit : 1;
+    amdt_textbox          box;
+    uint32_t              link;
+
+    if (!data->lines)
+        return;
+    switch (input)
+    {
+    case VIEW_NEXT:
+    case VIEW_PREVIOUS:
+        link = data->focus;
+        if (!amdt_textrows_link_box(&data->lines->rows, link, &box) ||
+            (LONG)box.last < top || (LONG)box.first >= top + visible)
+            link = AMDT_NONE; /* scrolled away: from what is seen */
+        if (!amdt_textrows_next_link(&data->lines->rows, link, input == VIEW_NEXT ? 1 : -1, top, top + visible - 1, &link) ||
+            !amdt_textrows_link_box(&data->lines->rows, link, &box))
+            return;
+        data->focus = link;
+        ShowText(o, ginfo, Reveal(top, visible, box.first, box.last),
+                 Reveal(left, columns, box.x / unit, (box.x + (box.width ? box.width - 1 : 0)) / unit));
+        break;
+    case VIEW_OPEN:
+        FollowText(cl, o, ginfo, data->focus);
+        break;
+    case VIEW_BACK:
+        if (data->backs)
+        {
+            LONG last = si->si_TotVert > visible ? si->si_TotVert - visible : 0;
+
+            data->backs--;
+            top         = data->back[data->backs].top;
+            left        = data->back[data->backs].left;
+            data->focus = data->back[data->backs].focus;
+            if (top > last)
+                top = last;
+            last = si->si_TotHoriz > columns ? si->si_TotHoriz - columns : 0;
+            if (left > last)
+                left = last;
+        }
+        else
+            top = top > visible ? top - visible : 0; /* a page up, as the key does without this class */
+        ShowText(o, ginfo, top, left);
+        break;
+    default:
+        break;
+    }
+}
+
+/* After the superclass has had a mouse event: a click on a link follows it, and
+ * any press takes the link shown with the keys away. A drag is a selection. */
+static void ClickText(Class *cl, Object *o, struct gpInput *msg)
+{
+    struct MarkdownData  *data  = INST_DATA(cl, o);
+    struct DTSpecialInfo *si    = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    struct InputEvent    *event = msg->gpi_IEvent;
+    LONG                  x = msg->gpi_Mouse.X, y = msg->gpi_Mouse.Y;
+    BOOL                  button = event->ie_Class == IECLASS_RAWMOUSE;
+    ULONG                 pressed;
+    uint32_t              link = AMDT_NONE;
+
+    if (button && event->ie_Code == SELECTDOWN)
+        data->linking = AMDT_NONE;
+    else if (data->linking == AMDT_NONE)
+        return;
+    if (!AttemptSemaphore(&si->si_Lock))
+    {
+        data->linking = AMDT_NONE;
+        return;
+    }
+    if (data->view || !data->lines || (si->si_Flags & DTSIF_LAYOUT))
+        data->linking = AMDT_NONE;
+    else
+    {
+        if (x >= 0 && y >= 0 && x < msg->gpi_GInfo->gi_Domain.Width && si->si_VertUnit > 0 &&
+            y / si->si_VertUnit < si->si_VisVert)
+            amdt_textrows_link_at(&data->lines->rows, y / si->si_VertUnit + si->si_TopVert,
+                                  x + si->si_TopHoriz * si->si_HorizUnit, &link);
+        if (button && event->ie_Code == SELECTDOWN)
+        {
+            data->linking = link;
+            data->press_x = x;
+            data->press_y = y;
+            if (data->focus != AMDT_NONE)
+            {
+                data->focus = AMDT_NONE;
+                ShowText(o, msg->gpi_GInfo, si->si_TopVert, si->si_TopHoriz);
+            }
+        }
+        else if (x - data->press_x >= TEXT_DRAG || data->press_x - x >= TEXT_DRAG ||
+                 y - data->press_y >= TEXT_DRAG || data->press_y - y >= TEXT_DRAG)
+            data->linking = AMDT_NONE;
+        else if (button && event->ie_Code == SELECTUP)
+        {
+            pressed       = data->linking;
+            data->linking = AMDT_NONE;
+            if (pressed == link)
+                FollowText(cl, o, msg->gpi_GInfo, link);
+        }
+    }
+    Unlock(cl, o, msg->gpi_GInfo);
+}
+
+/* The drawing of the superclass, and the link shown with the keys. */
+static IPTR RenderText(Class *cl, Object *o, struct gpRender *msg)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    IPTR                  retval;
+
+    if (data->focus == AMDT_NONE || (si->si_Flags & DTSIF_LAYOUT))
+        return DoSuperMethodA(cl, o, (Msg)msg);
+    if (!AttemptSemaphore(&si->si_Lock))
+    {
+        /* The superclass will not get it either, and draws all the next time. */
+        AROS_ATOMIC_INC(data->missed); /* see Unlock() */
+        return DoSuperMethodA(cl, o, (Msg)msg);
+    }
+    retval = DoSuperMethodA(cl, o, (Msg)msg);
+    if (!data->view && !(si->si_Flags & DTSIF_LAYOUT))
+        DrawFocus(cl, o, msg->gpr_GInfo, msg->gpr_RPort);
+    Unlock(cl, o, msg->gpr_GInfo);
+    return retval;
+}
+
 IPTR Markdown__GM_RENDER(Class *cl, Object *o, struct gpRender *msg)
 {
     struct MarkdownData  *data = INST_DATA(cl, o);
     struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
 
     if (!data->rich)
-        return DoSuperMethodA(cl, o, (Msg)msg);
+        return RenderText(cl, o, msg);
     /* The end of the layout asks for a new drawing. */
     if (si->si_Flags & DTSIF_LAYOUT)
         return 0;
@@ -555,7 +815,12 @@ IPTR Markdown__GM_GOACTIVE(Class *cl, Object *o, struct gpInput *msg)
     if (data->active != data->rich)
         return GMR_NOREUSE;
     if (!data->active)
-        return DoSuperMethodA(cl, o, (Msg)msg);
+    {
+        retval = DoSuperMethodA(cl, o, (Msg)msg);
+        if (event && (event->ie_Class == IECLASS_RAWMOUSE || event->ie_Class == IECLASS_TIMER))
+            ClickText(cl, o, msg);
+        return retval;
+    }
     if (!event)
         return GMR_NOREUSE; /* activated without the mouse: nothing to do */
     if (!AttemptSemaphore(&si->si_Lock))
@@ -704,7 +969,6 @@ IPTR Markdown__OM_SET(Class *cl, Object *o, struct opSet *msg)
     return retval;
 }
 
-#ifndef AMDT_NO_VIEW
 /* Clients read both lists when they open the object. What only the superclass
  * knows is left out, as it does nothing here: searching, and selecting by a
  * rectangle. */
@@ -718,11 +982,9 @@ static const struct DTMethod triggers[] =
     { (STRPTR)"Back",          (STRPTR)"RETRACE",        STM_RETRACE        },
     { NULL,                    NULL,                     0                  }
 };
-#endif
 
 IPTR Markdown__OM_GET(Class *cl, Object *o, struct opGet *msg)
 {
-#ifndef AMDT_NO_VIEW
     switch (msg->opg_AttrID)
     {
     case DTA_Methods:
@@ -732,13 +994,11 @@ IPTR Markdown__OM_GET(Class *cl, Object *o, struct opGet *msg)
         *msg->opg_Storage = (IPTR)triggers;
         return TRUE;
     }
-#endif
     return DoSuperMethodA(cl, o, (Msg)msg);
 }
 
 IPTR Markdown__DTM_TRIGGER(Class *cl, Object *o, struct dtTrigger *msg)
 {
-#ifndef AMDT_NO_VIEW
     struct MarkdownData  *data = INST_DATA(cl, o);
     struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
     enum ViewInput        input;
@@ -751,27 +1011,13 @@ IPTR Markdown__DTM_TRIGGER(Class *cl, Object *o, struct dtTrigger *msg)
     case STM_RETRACE:        input = VIEW_BACK;     break;
     default:                 return FALSE;
     }
-    if (data->rich)
-    {
-        ObtainSemaphore(&si->si_Lock);
-        if (data->view)
-            Handle(cl, o, msg->dtt_GInfo, input, 0, 0);
-        Unlock(cl, o, msg->dtt_GInfo);
-    }
-    else if (input == VIEW_BACK)
-    {
-        /* Shown as text there are no links, but the key still scrolls. */
-        LONG           top = si->si_TopVert > si->si_VisVert ? si->si_TopVert - si->si_VisVert : 0;
-        struct TagItem tags[] = { { GA_ID, G(o)->GadgetID }, { DTA_TopVert, top }, { TAG_DONE, 0 } };
-        struct opSet   set = { OM_SET, tags, msg->dtt_GInfo };
-
-        DoMethodA(o, (Msg)&set);
-        Notify(o, msg->dtt_GInfo, tags);
-    }
+    ObtainSemaphore(&si->si_Lock);
+    if (data->view)
+        Handle(cl, o, msg->dtt_GInfo, input, 0, 0);
+    else
+        HandleText(cl, o, msg->dtt_GInfo, input);
+    Unlock(cl, o, msg->dtt_GInfo);
     return TRUE;
-#else
-    return DoSuperMethodA(cl, o, (Msg)msg);
-#endif
 }
 
 IPTR Markdown__GM_LAYOUT(Class *cl, Object *o, struct gpLayout *msg)

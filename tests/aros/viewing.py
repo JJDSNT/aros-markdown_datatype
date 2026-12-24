@@ -32,6 +32,51 @@ def make(inputs):
     (inputs / "short.md").write_bytes("# Topo\n\nfim α漢 aqui\n\n```make\nall:\n\tcc x\n```\n".encode())
     (inputs / "norows.md").write_bytes(b"\n\n")
     (inputs / "world.md").write_bytes(WORLD.encode())
+    (inputs / "links.md").write_bytes(LINKS.encode())
+
+
+# The first link leads to the end, the fourth, out of view, to the second line.
+LINKS = ("[ir ao fim](#fim) [nada](#falta) [fora](https://example.org)\n\n# Topo\n\n" +
+         "".join(f"Parágrafo {i} com texto que chega para quebrar quando a janela fica estreita de verdade.\n\n" for i in range(30)) +
+         "Aqui [meio](#topo) está.\n\n"
+         "| Um | Dois |\n|---|---|\n| [" + "alfa " * 12 + "a](#topo) | [" + "beta " * 12 + "b](#fim) |\n\n" +
+         "```\n" + "x" * 120 + "\n```\n\n[longe](#topo)\n\n" +
+         "".join(f"Linha {i}.\n\n" for i in range(30)) + "## Fim\n\núltima linha\n")
+
+
+def check_links(report, out):
+    """Links when shown as text. A step is: settled, picture, top, left, is `meio` in view."""
+    def steps(name):
+        path = out / name
+        log = path.read_text(encoding="latin-1") if path.exists() else ""
+        return "\ncomplete" in log, {f[0]: f[1:] for f in (line.split("\t") for line in log.splitlines()) if len(f) == 6}
+
+    done, s = steps("links.log")
+    report(done and all(f[0] == "1" for f in s.values()), "links: every step finished", f"{len(s)} steps")
+    if done:
+        pic, top, left, seen = ({k: f[i] for k, f in s.items()} for i in (1, 2, 3, 4))
+        end = top["click0"]
+        report(pic["tab1"] != pic["start"] and top["tab1"] == "0", "links: the first is shown without scrolling")
+        report(int(top["tab4"]) > 0 and seen["tab4"] == "1", "links: one out of view is scrolled to", f"top {top['tab4']}")
+        report(0 < int(top["open"]) < 5, "links: followed to a heading", f"top {top['open']}")
+        report(s["back"] == s["tab4"] == s["next"] and pic["previous"] != pic["back"], "links: back to the exact place, previous and next")
+        report(len({pic[k] for k in ("next", "cell1", "cell2", "last", "round")}) == 5, "links: in cells, wrapped, each is shown once")
+        report(left["right"] == "20" and left["right-open"] == "0" and int(left["cell1"]) < 5 and s["right-back"] == s["right"],
+               "links: scrolled to the right, followed, back and on", f"left {left['right']}, {left['right-open']}, {left['right-back']}, {left['cell1']}")
+        report(s["round"][1:] == s["tab1"][1:] == s["from-view"][1:] and s["again"] == s["tab4"], "links: round to the first, and from what is in view")
+        report(0 <= int(top["paragraph"]) < 80 and top["narrow-back"] != top["tab4"] and s["wide"][1:3] != s["narrow-back"][1:3],
+               "links: back to the same text after a new layout", f"top {top['tab4']} -> {top['narrow-back']}, paragraph at {top['paragraph']} px")
+        report(int(end) > int(top["tab4"]) and s["click-back"] == s["start"], "links: a click follows, back returns", f"top {end}")
+        report(s["click1"] == s["click2"] == s["start"], "links: a missing heading and an address outside do nothing")
+        report(s["drag"] == s["start"], "links: a drag over one is not a click")
+        report(top["back16"] == "1" and top["back17"] == "0", "links: 16 places are kept, then a page up", f"tops {top['back16']}, {top['back17']}")
+    done, k = steps("linkkeys.log")
+    pic = {name[5:]: f[1] for name, f in k.items()}
+    report(done and all(f[0] == "ok" for f in k.values()), "MultiView links: every step finished", " ".join(n for n, f in k.items() if f[0] != "ok"))
+    if done:
+        report(pic["start"] != pic["tab"] != pic["return"] != pic["start"], "MultiView links: Tab shows one, Return follows it")
+        report(pic["back"] == pic["tab"] == pic["next"] != pic["previous"], "MultiView links: Backspace, Shift-Tab and Tab")
+        report(pic["click"] not in (pic["home"], pic["start"]) and pic["click-back"] == pic["start"], "MultiView links: a click follows, Backspace returns")
 
 
 # Text on the clipboard after each selection
@@ -150,6 +195,8 @@ def check(inputs, out, tool, ftxt):
     for step in MOUSE_SURVIVE:
         got = mouse.get(step, ["missing", ""])
         report(got[0] == "ok", f"mouse {step} survives", repr(got[1]))
+
+    check_links(report, out)
 
     got = (out / "clip.txt").read_text().strip()
     report(got.startswith("ok "), "Markdown text from the clipboard opens", got)

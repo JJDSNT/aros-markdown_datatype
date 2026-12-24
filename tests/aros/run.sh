@@ -79,6 +79,10 @@ cp $obj/$profile/markdown/markdown.datatype $obj/$profile/mdfault/mdfault.dataty
 	# "Standard output lost" in docs/aros-bugs-and-limitations.md.
 	echo 'C:dtview view SYS:wide.md wide "Vera Sans.font" 16'
 	echo 'C:dtview mouse SYS:view.md SYS:short.md SYS:norows.md'
+	echo 'C:dtview links SYS:links.md'
+	echo 'Run >NIL: SYS:Utilities/MultiView SYS:links.md'
+	echo 'C:dtview window links.md'
+	echo 'C:dtview linkkeys links.md 4'
 	echo 'Run >NIL: SYS:Utilities/MultiView SYS:view.md'
 	echo 'C:dtview window view.md'
 	echo 'Echo >SYS:out/multiview.rc $RC'

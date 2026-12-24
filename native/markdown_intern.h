@@ -36,6 +36,7 @@ struct MarkdownLines
 };
 
 #define TEXT_BACK 16 /* places kept for going back; the oldest is dropped */
+#define TEXT_DRAG 4  /* pixels that make a press a drag, as in the view */
 
 struct MarkdownData
 {
@@ -54,9 +55,11 @@ struct MarkdownData
     BOOL                  active;  /* GM_GOACTIVE was for the view, not for the superclass */
     ULONG                 secs, micros; /* last press, for double clicks */
     /* Links when shown as text; held by si_Lock. */
-    ULONG                 focus;   /* link node shown with the keys, AMDT_NONE = none */
-    ULONG                 linking; /* link node a press began on, AMDT_NONE = none */
-    struct { LONG top; ULONG focus; } back[TEXT_BACK];
+    volatile ULONG        focus;   /* link node shown with the keys, AMDT_NONE = none; also
+                                    * read without the lock, to choose the path of a drawing */
+    ULONG                 linking; /* link node a press began on, AMDT_NONE = none or dragged */
+    WORD                  press_x, press_y;
+    struct { LONG top, left; ULONG focus; } back[TEXT_BACK];
     ULONG                 backs;   /* places to go back to */
 };
 
