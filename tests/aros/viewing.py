@@ -5,7 +5,7 @@ viewing.py check INPUTS OUT TEST_TEXTROWS compare guest results with the host
 viewing.py rich INPUTS                    write the documents of rich.sh
 viewing.py checkrich RUN HOST_VIEW        compare the view with the host
 """
-import os, pathlib, re, subprocess, sys
+import os, pathlib, re, struct, subprocess, sys, zlib
 
 FIXTURES = pathlib.Path(__file__).parent.parent / "fixtures"
 # Opened without a window: (content, must open)
@@ -393,6 +393,68 @@ def check_documents(run, modes, profiles):
     return not results or not all(results)
 
 
+def make_pictures(docs):
+    """What tests/fixtures/pictures.md shows, beside its square.png."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    def png(width, height, rows):
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) +
+                chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+    clear, magenta = b"\0\0\0\0", b"\xff\0\xff\xff"
+    (docs / "glass.png").write_bytes(png(20, 20, b"".join(
+        b"\0" + (clear * 5 + magenta * 10 + clear * 5 if 5 <= y < 15 else clear * 20) for y in range(20))))
+    (docs / "huge.png").write_bytes(png(30000, 30000, b"\0" * 1000))
+    good = png(64, 64, b"".join(b"\0" + bytes((x * y) & 255 for x in range(256)) for y in range(64)))
+    (docs / "damaged.png").write_bytes(good[:60] + bytes(b ^ 0x5a for b in good[60:200]))
+    subprocess.run(["convert", "-size", "30x30", "xc:#0000ff", str(docs / "img" / "blue one.gif")], check=True)
+    subprocess.run(["convert", "-size", "1200x60", "xc:#00ff00", "-type", "TrueColor", "BMP3:" + str(docs / "wide.bmp")], check=True)
+    (docs / "sub" / "other.md").write_text("# Other\n\n![up](../square.png)\n")
+
+
+def check_pictures(run, profiles):
+    results = []
+
+    def report(ok, what, detail=""):
+        results.append(ok)
+        print(f"{'PASS' if ok else 'FAIL'} {what}{'' if ok else ': ' + str(detail)}")
+
+    for p in profiles:
+        out = run / p / "upper" / "out"
+        path = out / "pictures.txt"
+        rows = {}
+        for line in path.read_text().splitlines() if path.exists() else []:
+            name, quiet, rich, width, top, pixels, *patches = line.split("\t")
+            found = [tuple(int(n) for n in re.split("[:x]", patch)) for patch in patches]
+            rows[name.split("-", 1)[1]] = dict(quiet=quiet, rich=rich, width=int(width), top=int(top), pixels=pixels,
+                                               **dict(zip(("red", "green", "blue", "magenta"), found)))
+        if len(rows) != 7 or any(r["quiet"] != "1" or r["rich"] != "1" for r in rows.values()):
+            report(False, f"{p}: seven steps in the view", rows)
+            continue
+        r = rows["open"]
+        report(r["red"][0] == 3200 and r["red"][1] < 60, f"{p}: a PNG in its size, in a paragraph and in a cell", r)
+        report(r["blue"] == (900, 30, 30), f"{p}: a GIF as a link, its name with a space", r)
+        report(r["magenta"] == (100, 10, 10), f"{p}: what is transparent shows the page", r)
+        count, wide, high = r["green"]
+        report(r["width"] - 60 <= wide <= r["width"] and abs(high - wide / 20) <= 1 and count == wide * high,
+               f"{p}: a BMP wider than the window is made smaller", r)
+        n = rows["narrow"]
+        count, thin, high = n["green"]
+        report(thin == wide - 200 and abs(high - thin / 20) <= 1 and count == thin * high and n["red"][0] == 3200,
+               f"{p}: smaller still in a narrow window", n)
+        report(rows["again"]["pixels"] == r["pixels"], f"{p}: the same after a new layout", rows)
+        report(rows["link"]["top"] > 0 and rows["back"]["top"] == 0, f"{p}: a click on the picture follows its link", rows)
+        report(rows["other"]["red"] == (1600, 40, 40) and not rows["other"]["green"][0], f"{p}: the picture of another document", rows["other"])
+        report(all(rows["home"][k] == r[k] for k in ("red", "green", "blue", "magenta")), f"{p}: and those of this one again, on the way back", rows["home"])
+        text = (out / "stress.txt").read_text() if (out / "stress.txt").exists() else "missing"
+        lost = re.search(r"lost=(-?\d+)", text)
+        report(bool(lost) and int(lost[1]) < 20000, f"{p}: opened and closed 22 times, also while they load", text)
+        print("    " + text.strip())
+    print(f"{sum(results)}/{len(results)} picture checks passed")
+    return not results or not all(results)
+
+
 def check_drawn(run, ftxt):
     """The view of the native profile: the guest compares its own pictures."""
     out, results = run / "upper" / "out", []
@@ -577,6 +639,10 @@ if __name__ == "__main__":
         sys.exit(check_answers(pathlib.Path(sys.argv[2]), sys.argv[3:]))
     if len(sys.argv) >= 5 and sys.argv[1] == "checkdocuments":
         sys.exit(check_documents(pathlib.Path(sys.argv[2]), sys.argv[3], sys.argv[4:]))
+    if len(sys.argv) == 3 and sys.argv[1] == "pictures":
+        sys.exit(make_pictures(pathlib.Path(sys.argv[2])))
+    if len(sys.argv) >= 4 and sys.argv[1] == "checkpictures":
+        sys.exit(check_pictures(pathlib.Path(sys.argv[2]), sys.argv[3:]))
     if len(sys.argv) >= 4 and sys.argv[1] == "checksearch":
         sys.exit(check_search(pathlib.Path(sys.argv[2]), sys.argv[3:]))
     if len(sys.argv) >= 4 and sys.argv[1] == "checklinks":

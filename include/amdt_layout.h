@@ -57,6 +57,9 @@ typedef amdt_status (*amdt_break_fn)(void *context,const char *utf8,
  * block_gap. `previous` is the block of the last line, which for a table is a
  * row; `block` that of the next one, or a table. */
 typedef uint32_t (*amdt_gap_fn)(void *context,const amdt_document *document,uint32_t previous,uint32_t block);
+/* Optional: the size of the picture of an IMAGE node in a line with this room.
+ * 0 = none: its alternative text. */
+typedef int (*amdt_picture_fn)(void *context,uint32_t image,uint32_t room,uint32_t *width,uint32_t *height);
 #define AMDT_LAYOUT_BREAK_LIMIT (64u*1024u)
 #define AMDT_DEFAULT_TAB_COLUMNS 4u
 
@@ -75,12 +78,15 @@ typedef struct {
     void *break_context;
     amdt_gap_fn gap;
     void *gap_context;
+    amdt_picture_fn picture;
+    void *picture_context;
     int (*cancel)(void *context);
     void *cancel_context;
     amdt_allocator allocator;
 } amdt_layout_options;
 
-enum { AMDT_FRAGMENT_SPACE = 1u, AMDT_FRAGMENT_TAB = 2u }; /* tab: blank advance, original byte retained */
+enum { AMDT_FRAGMENT_SPACE = 1u, AMDT_FRAGMENT_TAB = 2u, /* tab: blank advance, original byte retained */
+       AMDT_FRAGMENT_PICTURE = 4u }; /* advance * ascent large, for amdt_picture_range(); node, offset: its start */
 enum { AMDT_LINE_OVERFLOW = 1u, AMDT_LINE_TABLE = 2u, AMDT_LINE_CODE_HEADER = 4u }; /* table band may overflow */
 enum { AMDT_CELL_HEADER = 1u };
 

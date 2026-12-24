@@ -104,7 +104,7 @@ be taken back.
 | 4, **done** | Selection, copying, keyboard, going back; the contingency; becomes what `native` shows | the checks `run.sh` and `rich.sh` make of these, for `native`; refused memory and leaks |
 | 5, **done** | Measured on the A3000 with `dtview cost` against `md4a` and `ascii.datatype`; screens of 4, 16 and 256 colours | the goals above, or the difference explained to the owner |
 
-Not in this scope: pictures (U6), footnotes (U14), colours in code, scripts
+Not in this scope: pictures (U6, done later), footnotes (U14), colours in code, scripts
 outside ISO-8859-1.
 
 ## Conditions of the owner

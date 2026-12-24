@@ -10,16 +10,20 @@ static uint32_t leaf_length(const amdt_node *n)
     switch (n->kind) {
     case AMDT_TEXT: case AMDT_CODE_TEXT: case AMDT_HTML_TEXT: return n->text.length;
     case AMDT_SOFT_BREAK: case AMDT_HARD_BREAK: return 1;
+    /* Without alternative text the picture itself is all there is to select. */
+    case AMDT_IMAGE: return n->first_child==AMDT_NONE;
     default: return 0;
     }
 }
+uint32_t amdt_selection_length(const amdt_document *d, uint32_t node)
+{ return leaf_length(amdt_get_node(d,node)); }
 static int valid_caret(const amdt_document *d, amdt_caret p)
 {
     const amdt_node *n=amdt_get_node(d,p.node);
     uint32_t len=leaf_length(n);
     amdt_view v;
     if (!len || p.offset>len) return 0;
-    if (n->kind==AMDT_SOFT_BREAK || n->kind==AMDT_HARD_BREAK || p.offset==len) return 1;
+    if (n->kind==AMDT_SOFT_BREAK || n->kind==AMDT_HARD_BREAK || n->kind==AMDT_IMAGE || p.offset==len) return 1;
     v=amdt_string(d,n->text);
     return v.data && ((unsigned char)v.data[p.offset]&0xc0u)!=0x80u;
 }
@@ -42,7 +46,7 @@ amdt_status amdt_selection_all(const amdt_document *d, amdt_selection *out)
     if (!d || !out) return AMDT_INVALID_ARGUMENT;
     memset(out,0,sizeof(*out));
     for (i=0;(n=amdt_get_node(d,i))!=NULL;++i) {
-        if (!(len=leaf_length(n))) continue;
+        if (!(len=leaf_length(n)) || n->kind==AMDT_IMAGE) continue;
         if (first.node==AMDT_NONE) first.node=i;
         last.node=i; last.offset=len;
     }
@@ -113,6 +117,7 @@ static int copy_range(const amdt_document *d,const amdt_selection *r,writer *w)
                 if (n->kind==AMDT_HARD_BREAK) {
                     w->gap=0; if (!put(w,"\n",1)) return 0;
                 } else if (n->kind==AMDT_SOFT_BREAK) w->gap=1;
+                else if (n->kind==AMDT_IMAGE) {} /* no text */
                 else {
                     amdt_view v=amdt_string(d,n->text);
                     if (n->kind==AMDT_CODE_TEXT || (owner && owner->kind==AMDT_HTML_BLOCK)) {
@@ -232,6 +237,7 @@ static uint32_t next_character(const amdt_document *d,uint32_t block,amdt_caret 
         if (leaf_length(n) && enclosing(d,at->node)!=block) return 0;
     }
     if (n->kind==AMDT_SOFT_BREAK || n->kind==AMDT_HARD_BREAK) { at->offset=1; return ' '; }
+    if (n->kind==AMDT_IMAGE) { at->offset=1; return 0xfffc; } /* no text, but not nothing */
     v=amdt_string(d,n->text);
     c=fold(scalar(v.data+at->offset,v.length-at->offset,&used));
     at->offset+=used; return c?c:' ';

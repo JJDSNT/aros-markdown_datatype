@@ -30,6 +30,7 @@ typedef struct {
     uint32_t leading;             /* rows between lines of text */
     uint32_t kept, clock;
     amdt_pool pool;               /* of the layouts */
+    const amdt_pictures *pictures;
 } page;
 
 /* ---- measuring ---- */
@@ -80,6 +81,9 @@ static int span(void *context, const char *s, size_t n, amdt_style style, amdt_m
     m->ascent = face->ascent; m->descent = face->descent + p->leading;
     return 1;
 }
+
+static int fit(void *context, uint32_t image, uint32_t room, uint32_t *width, uint32_t *height)
+{ return amdt_picture_fit(context, image, room, width, height); }
 
 /* ---- the document's structure ---- */
 
@@ -189,7 +193,8 @@ static amdt_status page_build(void *context, const amdt_document *doc, uint32_t 
         if (!opt->face[id] || !(opt->face[id]->ascent + opt->face[id]->descent) || !opt->face[id]->advance[' '])
             return AMDT_INVALID_ARGUMENT;
     if (!(p = calloc(1, sizeof(*p)))) return AMDT_OUT_OF_MEMORY;
-    p->doc = doc; p->opt = opt;
+    p->doc = doc; p->opt = opt; p->pictures = opt->pictures;
+    if (before && before->pictures != p->pictures) before = NULL;
     body = opt->face[AMDT_FACE_BODY];
     p->digit = body->advance['0'] ? body->advance['0'] : body->advance[' '];
     p->line = (uint32_t)body->ascent + body->descent;
@@ -206,6 +211,7 @@ static amdt_status page_build(void *context, const amdt_document *doc, uint32_t 
     o->merge = 1;
     o->measure = measure; o->span = span; o->measure_context = p;
     o->gap = gap; o->gap_context = p;
+    if (p->pictures) { o->picture = fit; o->picture_context = (void *)p->pictures; }
     o->cancel = opt->cancel; o->cancel_context = opt->cancel_context;
 
     for (id = node_of(p, 0)->first_child; id != AMDT_NONE; id = node_of(p, id)->next_sibling) ++n;
@@ -305,6 +311,15 @@ static int page_anchor(const void *page_, const amdt_navigation *nav, uint32_t *
 static uint32_t end_of(const amdt_fragment *f)
 { return f->offset + (f->length || !f->flags ? f->length : 1); }
 
+/* A picture takes the place of a text that can be of several nodes. */
+static amdt_caret start_of(const amdt_fragment *f) { return (amdt_caret){ f->node, f->offset }; }
+static amdt_caret finish_of(const page *p, const amdt_fragment *f)
+{
+    amdt_caret start, end = { f->node, end_of(f) };
+    if (f->flags == AMDT_FRAGMENT_PICTURE) amdt_picture_range(p->doc, f->image, &start, &end);
+    return end;
+}
+
 static const char *text_of(const page *p, const amdt_fragment *f)
 { return amdt_string(p->doc, node_of(p, f->node)->text).data + f->offset; }
 
@@ -371,15 +386,15 @@ static amdt_status nearest_line(page *p, uint32_t i, int64_t y, const amdt_line 
     return AMDT_OK;
 }
 
-static uint32_t offset_at(const page *p, const amdt_fragment *f, int64_t x)
+static amdt_caret caret_at(const page *p, const amdt_fragment *f, int64_t x)
 {
     const amdt_plain_face *face = p->opt->face[face_of(f->style)];
     const char *s;
     uint32_t at = 0;
     size_t used;
-    if (x <= f->x) return f->offset;
-    if (x >= (int64_t)f->x + f->advance) return end_of(f);
-    if (f->flags) return (x - f->x) * 2 < f->advance ? f->offset : end_of(f);
+    if (x <= f->x) return start_of(f);
+    if (x >= (int64_t)f->x + f->advance) return finish_of(p, f);
+    if (f->flags) return (x - f->x) * 2 < f->advance ? start_of(f) : finish_of(p, f);
     x -= f->x; s = text_of(p, f);
     while (at < f->length) {
         uint32_t advance = unit(face, s + at, f->length - at, &used);
@@ -387,8 +402,13 @@ static uint32_t offset_at(const page *p, const amdt_fragment *f, int64_t x)
         x -= advance; at += (uint32_t)used;
         if (x < 0) break;
     }
-    return f->offset + at;
+    return (amdt_caret){ f->node, f->offset + at };
 }
+
+static int same(amdt_caret a, amdt_caret b) { return a.node == b.node && a.offset == b.offset; }
+
+static amdt_page_position position(amdt_caret at, int end)
+{ return (amdt_page_position){ at.node, { at.offset, end ? AMDT_DISPLAY_BEFORE : AMDT_DISPLAY_AFTER } }; }
 
 static amdt_status page_caret(const void *page_, int32_t x, int32_t y, uint32_t scroll_x, uint32_t scroll_y,
                               amdt_page_position *out)
@@ -399,6 +419,7 @@ static amdt_status page_caret(const void *page_, int32_t x, int32_t y, uint32_t 
     const amdt_layout *layout;
     int64_t at_x = (int64_t)x + scroll_x - p->margin, at_y = (int64_t)y + scroll_y;
     uint32_t i, start, block_ = 0, far = 0, d;
+    amdt_caret at;
     amdt_status s;
     if (!p->count) return AMDT_INVALID_ARGUMENT;
     ++p->clock;
@@ -424,8 +445,8 @@ static amdt_status page_caret(const void *page_, int32_t x, int32_t y, uint32_t 
         if (!f || d < far) { f = g; far = d; }
         if (!d) break;
     }
-    i = offset_at(p, f, at_x);
-    *out = (amdt_page_position){ f->node, { i, i == end_of(f) ? AMDT_DISPLAY_BEFORE : AMDT_DISPLAY_AFTER } };
+    at = caret_at(p, f, at_x);
+    *out = position(at, same(at, finish_of(p, f)));
     return AMDT_OK;
 }
 
@@ -446,8 +467,8 @@ typedef struct {
     const amdt_fragment *f;
 } place;
 
-static int after(uint32_t node, uint32_t offset, uint32_t than, uint32_t than_offset)
-{ return node > than || (node == than && offset > than_offset); }
+static int after(amdt_caret at, amdt_caret than)
+{ return at.node > than.node || (at.node == than.node && at.offset > than.offset); }
 
 /* The block that holds a node. */
 static uint32_t block_of(const page *p, uint32_t node)
@@ -464,7 +485,7 @@ typedef enum { STARTS, ENDS, FIRST_AFTER, LAST_BEFORE } search;
 
 /* The fragment of a block that has the position at or after its start, or
  * before or at its end; or the first after it, or the last before it. */
-static amdt_status find(page *p, uint32_t block_, uint32_t node, uint32_t offset, search what, place *out)
+static amdt_status find(page *p, uint32_t block_, amdt_caret at, search what, place *out)
 {
     uint32_t i, k;
     amdt_status s = layout_of(p, block_, &out->layout);
@@ -474,15 +495,13 @@ static amdt_status find(page *p, uint32_t block_, uint32_t node, uint32_t offset
         const amdt_line *line = amdt_layout_line(out->layout, i);
         for (k = 0; k < line->fragment_count; ++k) {
             const amdt_fragment *f = amdt_layout_fragment(out->layout, line->first_fragment + k);
-            uint32_t end = end_of(f);
+            amdt_caret start = start_of(f), end = finish_of(p, f);
             int good;
             switch (what) {
-            case STARTS: good = f->node == node && f->offset <= offset && offset < end; break;
-            case ENDS: good = f->node == node && f->offset < offset && offset <= end; break;
-            case FIRST_AFTER: good = !after(node, offset, f->node, f->offset) &&
-                              (!out->f || after(out->f->node, out->f->offset, f->node, f->offset)); break;
-            default: good = !after(f->node, end, node, offset) &&
-                     (!out->f || after(f->node, end, out->f->node, end_of(out->f))); break;
+            case STARTS: good = !after(start, at) && after(end, at); break;
+            case ENDS: good = after(at, start) && !after(at, end); break;
+            case FIRST_AFTER: good = !after(at, start) && (!out->f || after(start_of(out->f), start)); break;
+            default: good = !after(end, at) && (!out->f || after(end, finish_of(p, out->f))); break;
             }
             if (good) { out->f = f; out->line = line; if (what < FIRST_AFTER) return AMDT_OK; }
         }
@@ -497,23 +516,20 @@ static amdt_status where(page *p, amdt_page_position at, place *out)
     amdt_status s;
     if (b == AMDT_NONE) return AMDT_INVALID_ARGUMENT;
     ++p->clock;
-    s = find(p, b, at.scope, at.position.stop, early ? STARTS : ENDS, out);
-    if (s == AMDT_OK && !out->f) s = find(p, b, at.scope, at.position.stop, early ? ENDS : STARTS, out);
+    s = find(p, b, (amdt_caret){ at.scope, at.position.stop }, early ? STARTS : ENDS, out);
+    if (s == AMDT_OK && !out->f) s = find(p, b, (amdt_caret){ at.scope, at.position.stop }, early ? ENDS : STARTS, out);
     return s != AMDT_OK ? s : out->f ? AMDT_OK : AMDT_INVALID_ARGUMENT;
 }
 
-static amdt_page_position position(uint32_t node, uint32_t offset, int end)
-{ return (amdt_page_position){ node, { offset, end ? AMDT_DISPLAY_BEFORE : AMDT_DISPLAY_AFTER } }; }
-
 /* The next or the former stop inside a fragment. Characters without a width go
  * with the one before them. */
-static uint32_t stop_in(const page *p, const amdt_fragment *f, uint32_t offset, int direction)
+static amdt_caret stop_in(const page *p, const amdt_fragment *f, uint32_t offset, int direction)
 {
     const amdt_plain_face *face = p->opt->face[face_of(f->style)];
     uint32_t at = 0, stop = 0, next;
     const char *s;
     size_t used;
-    if (f->flags) return direction > 0 ? end_of(f) : f->offset;
+    if (f->flags) return direction > 0 ? finish_of(p, f) : start_of(f);
     s = text_of(p, f);
     while (at < f->length) { /* stop: where the character that is at `at` begins */
         next = at;
@@ -525,7 +541,7 @@ static uint32_t stop_in(const page *p, const amdt_fragment *f, uint32_t offset, 
         at = next;
         if (at == f->length) stop = at;
     }
-    return f->offset + stop;
+    return (amdt_caret){ f->node, f->offset + stop };
 }
 
 static amdt_status page_semantic(const void *page_, amdt_page_position at, amdt_caret *out)
@@ -547,11 +563,11 @@ static amdt_status end_from(page *p, uint32_t b, int direction, amdt_page_positi
 {
     for (; b < p->count; b += (uint32_t)direction) {
         place found;
-        amdt_status s = direction > 0 ? find(p, b, 0, 0, FIRST_AFTER, &found) :
-                                        find(p, b, UINT32_MAX, UINT32_MAX, LAST_BEFORE, &found);
+        amdt_status s = direction > 0 ? find(p, b, (amdt_caret){ 0, 0 }, FIRST_AFTER, &found) :
+                                        find(p, b, (amdt_caret){ UINT32_MAX, UINT32_MAX }, LAST_BEFORE, &found);
         if (s != AMDT_OK) return s;
         if (!found.f) continue;
-        *out = position(found.f->node, direction > 0 ? found.f->offset : end_of(found.f), direction < 0);
+        *out = position(direction > 0 ? start_of(found.f) : finish_of(p, found.f), direction < 0);
         return AMDT_OK;
     }
     return AMDT_INVALID_ARGUMENT;
@@ -567,30 +583,32 @@ static amdt_status page_edge(const void *page_, int end, amdt_page_position *out
 static amdt_status page_step(const void *page_, amdt_page_position from, int direction, amdt_page_position *out)
 {
     page *p = (page *)page_;
-    uint32_t b, node = from.scope, offset = from.position.stop;
+    amdt_caret at = { from.scope, from.position.stop };
+    uint32_t b;
     place in, side, next;
     amdt_status s;
     if ((direction != 1 && direction != -1) || (s = where(p, from, &in)) != AMDT_OK) return AMDT_INVALID_ARGUMENT;
     b = in.block;
-    if ((s = find(p, b, node, offset, direction > 0 ? STARTS : ENDS, &in)) != AMDT_OK) return s;
-    if (in.f) { *out = position(node, stop_in(p, in.f, offset, direction), direction > 0); return AMDT_OK; }
-    if ((s = find(p, b, node, offset, direction > 0 ? ENDS : STARTS, &side)) != AMDT_OK ||
-        (s = find(p, b, node, offset, direction > 0 ? FIRST_AFTER : LAST_BEFORE, &next)) != AMDT_OK) return s;
+    if ((s = find(p, b, at, direction > 0 ? STARTS : ENDS, &in)) != AMDT_OK) return s;
+    if (in.f) { *out = position(stop_in(p, in.f, at.offset, direction), direction > 0); return AMDT_OK; }
+    if ((s = find(p, b, at, direction > 0 ? ENDS : STARTS, &side)) != AMDT_OK ||
+        (s = find(p, b, at, direction > 0 ? FIRST_AFTER : LAST_BEFORE, &next)) != AMDT_OK) return s;
     if (!next.f) return end_from(p, b + (uint32_t)direction, direction, out);
     /* The other side of a change of style is the same place on the screen. */
     if (side.f && side.line == next.line && side.f->cell == next.f->cell &&
         (direction > 0 ? side.f->x + side.f->advance == next.f->x : next.f->x + next.f->advance == side.f->x))
-        *out = position(next.f->node, stop_in(p, next.f, direction > 0 ? next.f->offset : end_of(next.f), direction), direction > 0);
-    else *out = position(next.f->node, direction > 0 ? next.f->offset : end_of(next.f), direction < 0);
+        *out = position(stop_in(p, next.f, direction > 0 ? next.f->offset : end_of(next.f), direction), direction > 0);
+    else *out = position(direction > 0 ? start_of(next.f) : finish_of(p, next.f), direction < 0);
     return AMDT_OK;
 }
 
-static uint32_t x_in(const page *p, const place *at, uint32_t offset)
+static uint32_t x_in(const page *p, const place *at, amdt_caret c)
 {
     const amdt_fragment *f = at->f;
     uint32_t x = p->margin + shift_of(p, at->line) + f->x;
-    if (offset >= end_of(f)) return x + f->advance;
-    return f->flags || offset <= f->offset ? x : x + text_width(p->opt->face[face_of(f->style)], text_of(p, f), offset - f->offset);
+    if (!after(finish_of(p, f), c)) return x + f->advance;
+    return f->flags || !after(c, start_of(f)) ? x :
+           x + text_width(p->opt->face[face_of(f->style)], text_of(p, f), c.offset - f->offset);
 }
 
 static amdt_status page_rect(const void *page_, amdt_page_position at, amdt_page_rect *out)
@@ -599,7 +617,7 @@ static amdt_status page_rect(const void *page_, amdt_page_position at, amdt_page
     place in;
     amdt_status s = where(p, at, &in);
     if (s != AMDT_OK) return s;
-    *out = (amdt_page_rect){ x_in(p, &in, at.position.stop), p->blocks[in.block].y + in.line->y, 1, in.line->ascent + in.line->descent };
+    *out = (amdt_page_rect){ x_in(p, &in, (amdt_caret){ at.scope, at.position.stop }), p->blocks[in.block].y + in.line->y, 1, in.line->ascent + in.line->descent };
     return AMDT_OK;
 }
 
@@ -639,6 +657,7 @@ static amdt_status page_vertical(const void *page_, amdt_page_position from, int
         const amdt_fragment *best = NULL;
         const amdt_line *line;
         uint32_t cell = AMDT_NONE, far = 0;
+        amdt_caret c;
         int64_t at;
         if ((s = layout_of(p, b, &layout)) != AMDT_OK) return s;
         i += (uint32_t)direction;
@@ -657,8 +676,8 @@ static amdt_status page_vertical(const void *page_, amdt_page_position from, int
             if (f->cell == cell && (!best || d < far)) { best = f; far = d; }
         }
         if (!best) continue;
-        k = offset_at(p, best, at);
-        *out = position(best->node, k, k == end_of(best));
+        c = caret_at(p, best, at);
+        *out = position(c, same(c, finish_of(p, best)));
         return AMDT_OK;
     }
 }
@@ -763,7 +782,7 @@ amdt_status amdt_plain_rows(const void *page_, amdt_caret at, uint32_t *top, uin
     for (side = 0; side < 2; ++side) {
         place in;
         uint32_t y, end;
-        amdt_status s = where(p, position(at.node, at.offset, (int)side), &in);
+        amdt_status s = where(p, position(at, (int)side), &in);
         if (s != AMDT_OK) return s;
         y = in.line->y; end = bottom(in.line);
         if (in.f->cell != AMDT_NONE) {
@@ -865,6 +884,12 @@ static void paint_fragment(painter *d, const amdt_line *line, const amdt_fragmen
     uint32_t from = f->offset, to = end_of(f), a = to, b = to;
     const amdt_selection *s = d->selection;
     if (x >= d->right || x + f->advance <= d->left) return;
+    if (f->flags == AMDT_FRAGMENT_PICTURE) {
+        flush(d);
+        d->to->picture(d->to->context, f->image, (int32_t)x + d->dx, (int32_t)(line->y + line->ascent - f->ascent) + d->dy,
+                       f->advance, f->ascent, s && after(finish_of(d->page, f), s->start) && after(s->end, start_of(f)));
+        return;
+    }
     if (s && amdt_selection_intersects(s, f->node, from, to)) {
         a = s->start.node == f->node && s->start.offset > from ? s->start.offset : from;
         if (s->end.node == f->node && s->end.offset < to) b = s->end.offset;
@@ -959,6 +984,23 @@ static void paint_sign(painter *d, uint32_t y)
     frame(d, x, y + off, sheet, sheet, AMDT_COLOUR_LINK);
 }
 
+/* The text in the place of a picture, in a frame. Returns what follows it. */
+static uint32_t paint_alternative(painter *d, const amdt_layout *layout, const amdt_line *line, uint32_t k)
+{
+    const amdt_fragment *f = amdt_layout_fragment(layout, line->first_fragment + k), *g = f, *next;
+    uint32_t ascent = f->ascent, height = line->ascent + line->descent;
+    while (++k < line->fragment_count &&
+           (next = amdt_layout_fragment(layout, line->first_fragment + k))->image == f->image && next->cell == f->cell) {
+        g = next;
+        if (ascent < g->ascent) ascent = g->ascent;
+    }
+    if (f->image == AMDT_NONE || f->flags == AMDT_FRAGMENT_PICTURE) return k;
+    ascent = line->ascent - ascent;
+    if (f->x < d->right + 2 && g->x + g->advance + 2 > d->left)
+        frame(d, f->x > 1 ? f->x - 2 : 0, line->y + ascent, g->x + g->advance + 2 - (f->x > 1 ? f->x - 2 : 0), height - ascent, AMDT_COLOUR_LINE);
+    return k;
+}
+
 static void paint_block(painter *d, const amdt_layout *layout)
 {
     page *p = d->page;
@@ -989,6 +1031,7 @@ static void paint_block(painter *d, const amdt_layout *layout)
             paint_fragment(d, line, f, f->x + shift);
         }
         flush(d);
+        for (k = 0; k < line->fragment_count;) k = paint_alternative(d, layout, line, k);
         if (has_sign(p, line, before)) paint_sign(d, line->y);
     }
 }

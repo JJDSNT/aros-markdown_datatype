@@ -94,6 +94,7 @@ struct MarkdownView
     const amdt_document *doc;
     struct FontSet      *set;
     amdt_viewer         *viewer;
+    const amdt_pictures *pictures;
     ULONG                width, height;
     amdt_cairo_fonts     fonts; /* those of the set, with substitutes for this document */
     LONG                 top, left; /* the units last seen or given */
@@ -110,6 +111,7 @@ struct Operation
     struct FontSet      *set;
     LONG                 top, left, x, y;
     ULONG                width, height;
+    const amdt_pictures *pictures;
     enum ViewInput       input;
     amdt_selection      *place;
     ULONG                heading;
@@ -692,6 +694,12 @@ static void Publish(struct MarkdownView *view)
     view->left = range.left;
 }
 
+static void SetPictures(struct MarkdownView *view, const amdt_pictures *pictures)
+{
+    view->pictures = pictures;
+    amdt_viewer_bidi_pictures(view->viewer, pictures);
+}
+
 static amdt_status DoLayout(struct Operation *op)
 {
     struct MarkdownView *view = op->view;
@@ -699,8 +707,22 @@ static amdt_status DoLayout(struct Operation *op)
 
     if (view->viewer)
     {
+        const amdt_pictures *before = view->pictures;
+
         MoveTo(view, op->top, op->left);
-        status = amdt_viewer_resize(view->viewer, op->width, op->height);
+        SetPictures(view, op->pictures);
+        status = AMDT_OK;
+        if (before != op->pictures && op->width == view->width)
+        {
+            status = amdt_viewer_refresh(view->viewer);
+            /* What the caller asked for is now where the page has it. */
+            if (status == AMDT_OK)
+                Publish(view);
+        }
+        if (status == AMDT_OK)
+            status = amdt_viewer_resize(view->viewer, op->width, op->height);
+        if (status != AMDT_OK)
+            SetPictures(view, before);
     }
     else
     {
@@ -709,6 +731,7 @@ static amdt_status DoLayout(struct Operation *op)
         amdt_bidi_page_options_init(&options);
         options.cancel         = Pause;
         options.cancel_context = view;
+        options.pictures       = view->pictures = op->pictures;
         status = amdt_viewer_create_bidi(view->doc, &view->fonts, op->width, op->height, &options, &view->viewer);
         if (status == AMDT_OK)
             MoveTo(view, op->top, op->left);
@@ -722,8 +745,8 @@ static amdt_status DoLayout(struct Operation *op)
     return status;
 }
 
-amdt_status ViewLayout(struct MarkdownView **place, const amdt_document *doc, struct Screen *screen, struct TextFont *font,
-                       LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable)
+amdt_status ViewLayout(struct MarkdownView **place, const amdt_document *doc, const amdt_pictures *pictures, struct Screen *screen,
+                       struct TextFont *font, LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable)
 {
     struct MarkdownView *view = *place;
     struct Operation     op;
@@ -762,6 +785,7 @@ amdt_status ViewLayout(struct MarkdownView **place, const amdt_document *doc, st
     op.left   = left;
     op.width  = width;
     op.height = height;
+    op.pictures = pictures;
     view->cancellable = cancellable;
     status = Run(&op);
     view->cancellable = FALSE;

@@ -146,6 +146,41 @@ amdt_status amdt_viewer_resize(amdt_viewer *v,uint32_t width,uint32_t height)
     limits(v); restore(v); return AMDT_OK;
 }
 
+/* How far below the first line of the view its text begins. */
+typedef struct { amdt_caret at; int64_t below; int known; } place;
+static place top_of(const amdt_viewer *v,const location *l)
+{
+    place p={{AMDT_NONE,0},0,0};
+    amdt_page_position pos;
+    amdt_page_rect r;
+    if(l->anchor!=AMDT_NONE || !l->y || !keyboard(v)) return p;
+    if(v->ops->caret_at(v->page,0,0,0,l->y,&pos)!=AMDT_OK || v->ops->semantic(v->page,pos,&p.at)!=AMDT_OK ||
+       v->ops->caret_rect(v->page,pos,&r)!=AMDT_OK) return p;
+    p.below=(int64_t)l->y-r.y; p.known=1; return p;
+}
+void *amdt_viewer_context_of(const amdt_viewer *v,const amdt_page_ops *ops)
+{ return v && v->ops==ops ? v->context : NULL; }
+
+amdt_status amdt_viewer_refresh(amdt_viewer *v)
+{
+    place top[AMDT_VIEWER_HISTORY_LIMIT];
+    amdt_status status;
+    unsigned i;
+    if(!v) return AMDT_INVALID_ARGUMENT;
+    for(i=0;i<v->count;++i) top[i]=top_of(v,&v->history[i]);
+    status=rebuild(v,v->width);
+    if(status!=AMDT_OK) return status;
+    for(i=0;i<v->count;++i) {
+        amdt_page_position pos;
+        amdt_page_rect r;
+        if(!top[i].known || v->ops->find_semantic(v->page,top[i].at,AMDT_DISPLAY_AFTER,&pos)!=AMDT_OK ||
+           v->ops->caret_rect(v->page,pos,&r)!=AMDT_OK) continue;
+        v->history[i].y=r.y+top[i].below>0?(uint32_t)(r.y+top[i].below):0;
+    }
+    amdt_viewer_cancel(v); v->hover=0;
+    limits(v); restore(v); return AMDT_OK;
+}
+
 amdt_status amdt_viewer_scroll(amdt_viewer *v,uint32_t x,uint32_t y)
 {
     location *p;

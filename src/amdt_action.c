@@ -1,5 +1,5 @@
 #include "amdt_action.h"
-#include "amdt_textrows.h"
+#include "amdt_picture.h"
 #include "amdt_textrows.h"
 #include <string.h>
 
@@ -175,14 +175,11 @@ uint32_t amdt_action_heading(const amdt_document *d,amdt_view v)
            m==n && !memcmp(target,slug,n)) return j;
     return AMDT_NONE;
 }
-amdt_status amdt_action_navigation(const amdt_document *d,amdt_action a,amdt_navigation *out)
+static amdt_status navigation(const amdt_document *d,uint32_t node,amdt_navigation *out)
 {
     amdt_view v;
     size_t i;
-    if(!out) return AMDT_INVALID_ARGUMENT;
-    memset(out,0,sizeof(*out)); out->anchor=AMDT_NONE;
-    if(!d || a.document!=d || a.kind!=AMDT_ACTION_LINK || !valid(a)) return AMDT_INVALID_ARGUMENT;
-    v=amdt_string(d,amdt_get_node(d,a.node)->target); out->target=v; out->document=d;
+    v=amdt_string(d,amdt_get_node(d,node)->target); out->target=v; out->document=d;
     if(!v.length || !target_chars(v)) return AMDT_OK;
     if(v.data[0]=='#') {
         out->anchor=amdt_action_heading(d,v);
@@ -205,6 +202,21 @@ amdt_status amdt_action_navigation(const amdt_document *d,amdt_action a,amdt_nav
     }
     out->kind=AMDT_NAV_RELATIVE;
     return AMDT_OK;
+}
+amdt_status amdt_action_navigation(const amdt_document *d,amdt_action a,amdt_navigation *out)
+{
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    memset(out,0,sizeof(*out)); out->anchor=AMDT_NONE;
+    if(!d || a.document!=d || a.kind!=AMDT_ACTION_LINK || !valid(a)) return AMDT_INVALID_ARGUMENT;
+    return navigation(d,a.node,out);
+}
+amdt_status amdt_picture_navigation(const amdt_document *d,uint32_t image,amdt_navigation *out)
+{
+    const amdt_node *n=amdt_get_node(d,image);
+    if(!out) return AMDT_INVALID_ARGUMENT;
+    memset(out,0,sizeof(*out)); out->anchor=AMDT_NONE;
+    if(!n || n->kind!=AMDT_IMAGE) return AMDT_INVALID_ARGUMENT;
+    return navigation(d,image,out);
 }
 /* A name being made: `root` is behind the ':', `n` at the end. */
 typedef struct { char *out; size_t capacity,root,n; } path;

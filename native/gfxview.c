@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <exec/memory.h>
+#include <cybergraphx/cybergraphics.h>
 #include <diskfont/diskfont.h>
 #include <dos/var.h>
 #include <graphics/gfxmacros.h>
@@ -14,6 +15,7 @@
 
 #include <proto/exec.h>
 #include <proto/dos.h>
+#include <proto/cybergraphics.h>
 #include <proto/diskfont.h>
 #include <proto/graphics.h>
 #include <proto/layers.h>
@@ -31,6 +33,15 @@
 #include "viewpress.h"
 
 ADD2LIBS("diskfont.library", 0, struct Library *, DiskfontBase)
+/* Only for pictures on screens of true colour: without it, NULL, they go the
+ * way of the other screens. */
+struct Library *CyberGfxBase;
+
+#if AROS_BIG_ENDIAN
+#define PIXELS RECTFMT_ARGB32
+#else
+#define PIXELS RECTFMT_BGRA32
+#endif
 
 /* Layout is recursive, and GM_RENDER can come on the small stack of
  * input.device. */
@@ -61,6 +72,8 @@ struct MarkdownView
     amdt_viewer         *viewer;
     struct FaceSet      *set;
     amdt_plain_options   options;
+    const amdt_pictures *pictures;
+    struct Palette      *palette; /* for pictures, NULL = none drawn yet or not needed */
     BOOL                 cancellable;
     struct ColorMap     *cm;
     LONG                 pen[AMDT_COLOURS];
@@ -352,6 +365,62 @@ static void ReleasePens(struct MarkdownView *view)
             ReleasePen(view->cm, view->pen[i]);
 }
 
+/* The colours of pictures on a screen that shows pens: a cube of the primaries
+ * in few levels, and an ordered pattern for what is between. */
+struct Palette
+{
+    ULONG levels, depth;
+    LONG  pen[216]; /* -1 = not obtained yet */
+    UBYTE level[16][256];
+};
+
+static const UBYTE pattern[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+
+static void FreePalette(struct MarkdownView *view)
+{
+    ULONG i;
+
+    if (!view->palette)
+        return;
+    for (i = 0; i < 216; i++)
+        if (view->palette->pen[i] != -1)
+            ReleasePen(view->cm, view->palette->pen[i]);
+    free(view->palette);
+}
+
+static struct Palette *GetPalette(struct MarkdownView *view, struct BitMap *bitmap)
+{
+    struct Palette *p = view->palette;
+    ULONG           depth, i, v;
+
+    if (p || !(p = malloc(sizeof(*p))))
+        return p;
+    depth     = GetBitMapAttr(bitmap, BMA_DEPTH);
+    p->levels = depth >= 8 ? 6 : depth >= 6 ? 4 : depth >= 4 ? 3 : 2;
+    for (i = 0; i < 216; i++)
+        p->pen[i] = -1;
+    for (i = 0; i < 16; i++)
+        for (v = 0; v < 256; v++)
+            p->level[i][v] = (v * (p->levels - 1) * 16 + pattern[i] * 255 + 127) / (255 * 16);
+    return view->palette = p;
+}
+
+static UBYTE PicturePen(struct MarkdownView *view, struct Palette *p, ULONG r, ULONG g, ULONG b)
+{
+    LONG *pen = &p->pen[(r * p->levels + g) * p->levels + b];
+
+    if (*pen == -1)
+    {
+        struct TagItem tags[] = { { OBP_Precision, PRECISION_IMAGE }, { OBP_FailIfBad, FALSE }, { TAG_DONE, 0 } };
+        ULONG          unit = 0xffffffffUL / (p->levels - 1);
+
+        *pen = ObtainBestPenA(view->cm, r * unit, g * unit, b * unit, tags);
+        if (*pen == -1)
+            return view->pen[AMDT_COLOUR_BACK];
+    }
+    return *pen;
+}
+
 /* ---- one operation, on its own stack ---- */
 
 struct Operation
@@ -362,6 +431,7 @@ struct Operation
     LONG                 top, left, x, y;
     ULONG                width, height;
     BOOL                 update;
+    const amdt_pictures *pictures;
     enum ViewInput       input;
     amdt_selection      *place;
     ULONG                heading;
@@ -432,6 +502,11 @@ static void Publish(struct MarkdownView *view)
     view->left = range.left;
 }
 
+static void SetPictures(struct MarkdownView *view, const amdt_pictures *pictures)
+{
+    view->pictures = view->options.pictures = pictures;
+}
+
 static amdt_status DoLayout(struct Operation *op)
 {
     struct MarkdownView *view = op->view;
@@ -439,11 +514,26 @@ static amdt_status DoLayout(struct Operation *op)
 
     if (view->viewer)
     {
+        const amdt_pictures *before = view->pictures;
+
         MoveTo(view, op->top, op->left);
-        status = amdt_viewer_resize(view->viewer, op->width, op->height);
+        SetPictures(view, op->pictures);
+        status = AMDT_OK;
+        if (before != op->pictures && op->width == view->width)
+        {
+            status = amdt_viewer_refresh(view->viewer);
+            /* What the caller asked for is now where the page has it. */
+            if (status == AMDT_OK)
+                Publish(view);
+        }
+        if (status == AMDT_OK)
+            status = amdt_viewer_resize(view->viewer, op->width, op->height);
+        if (status != AMDT_OK)
+            SetPictures(view, before);
     }
     else
     {
+        SetPictures(view, op->pictures);
         status = amdt_viewer_create_page(view->doc, &amdt_plain_ops, &view->options, op->width, op->height, &view->viewer);
         if (status == AMDT_OK)
             MoveTo(view, op->top, op->left);
@@ -466,8 +556,8 @@ static BOOL Refused(void)
     return GetVar("MarkdownFonts", value, sizeof(value), 0) == 4 && !memcmp(value, "none", 4);
 }
 
-amdt_status ViewLayout(struct MarkdownView **place, const amdt_document *doc, struct Screen *screen, struct TextFont *font,
-                       LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable)
+amdt_status ViewLayout(struct MarkdownView **place, const amdt_document *doc, const amdt_pictures *pictures, struct Screen *screen,
+                       struct TextFont *font, LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable)
 {
     struct MarkdownView *view = *place;
     struct Operation     op;
@@ -506,6 +596,7 @@ amdt_status ViewLayout(struct MarkdownView **place, const amdt_document *doc, st
     op.left   = left;
     op.width  = width;
     op.height = height;
+    op.pictures = pictures;
     view->cancellable = cancellable;
     status = Run(&op);
     view->cancellable = FALSE;
@@ -526,6 +617,7 @@ void ViewFree(struct MarkdownView *view)
     amdt_viewer_free(view->viewer);
     if (view->set)
         ReleaseFaces(view->set);
+    FreePalette(view);
     ReleasePens(view);
     free(view);
 }
@@ -568,6 +660,7 @@ struct Canvas
     LONG                 left, top, right, bottom; /* inclusive */
     const struct Face   *face;
     LONG                 pen;
+    BOOL                 failed; /* no memory for a picture */
 };
 
 static void SetPen(struct Canvas *c, unsigned colour)
@@ -628,6 +721,79 @@ static void DrawText(void *context, int32_t x, int32_t baseline, const char *byt
     }
 }
 
+#define BAND 16 /* rows of a picture drawn at a time */
+
+static ULONG Over(ULONG pixel, BOOL marked)
+{
+    ULONG rest = 255 - (pixel >> 24);
+
+    pixel += rest << 16 | rest << 8 | rest; /* premultiplied, over white */
+    if (marked)
+        pixel = ((pixel & 0xfefefe) >> 1) + ((colours[AMDT_COLOUR_MARK] & 0xfefefe) >> 1);
+    return pixel | 0xff000000UL;
+}
+
+static void DrawPicture(void *context, uint32_t image, int32_t x, int32_t y, uint32_t width, uint32_t height, int marked)
+{
+    struct Canvas       *c = context;
+    struct MarkdownView *view = c->view;
+    const amdt_pictures *from = view->pictures;
+    struct BitMap       *bitmap = c->rp->BitMap;
+    LONG                 x1 = x < c->left ? c->left : x, x2 = x + (LONG)width - 1;
+    LONG                 y1 = y < c->top ? c->top : y, y2 = y + (LONG)height - 1;
+    struct Palette      *palette = NULL;
+    uint32_t            *row;
+    UBYTE               *band;
+    ULONG                wide, i, n = 0;
+
+    if (x2 > c->right)
+        x2 = c->right;
+    if (y2 > c->bottom)
+        y2 = c->bottom;
+    if (x1 > x2 || y1 > y2)
+        return;
+    if (!CyberGfxBase || !GetCyberMapAttr(bitmap, CYBRMATTR_ISCYBERGFX) || GetCyberMapAttr(bitmap, CYBRMATTR_DEPTH) < 15)
+        palette = GetPalette(view, bitmap);
+    wide = palette ? (x2 - x1 + 16) & ~15UL : (ULONG)(x2 - x1 + 1) * 4;
+    row  = malloc(width * 4);
+    band = malloc(wide * BAND);
+    if (!row || !band || (!palette && !CyberGfxBase))
+        c->failed = TRUE;
+    else
+        for (; y1 <= y2; y1++)
+        {
+            from->row(from->context, image, width, height, y1 - y, row);
+            if (palette)
+            {
+                UBYTE *out = band + n * wide;
+
+                for (i = x1 - x; i <= (ULONG)(x2 - x); i++)
+                {
+                    ULONG        pixel = Over(row[i], marked);
+                    const UBYTE *level = palette->level[((y1 - y) & 3) * 4 + (i & 3)];
+
+                    *out++ = PicturePen(view, palette, level[pixel >> 16 & 255], level[pixel >> 8 & 255], level[pixel & 255]);
+                }
+            }
+            else
+            {
+                ULONG *out = (ULONG *)(band + n * wide);
+
+                for (i = x1 - x; i <= (ULONG)(x2 - x); i++)
+                    *out++ = Over(row[i], marked);
+            }
+            if (++n < BAND && y1 < y2)
+                continue;
+            if (palette)
+                WriteChunkyPixels(c->rp, x1, y1 - n + 1, x2, y1, band, wide);
+            else
+                WritePixelArray(band, 0, 0, wide, c->rp, x1, y1 - n + 1, x2 - x1 + 1, n, PIXELS);
+            n = 0;
+        }
+    free(band);
+    free(row);
+}
+
 static struct Region *Clip(struct Layer *layer, struct Region *region)
 {
     BOOL           updating = (layer->Flags & LAYERUPDATING) != 0;
@@ -644,7 +810,7 @@ static struct Region *Clip(struct Layer *layer, struct Region *region)
 static amdt_status Paint(struct Operation *op, const amdt_viewer_state *at, struct Canvas *canvas, LONG from, LONG rows)
 {
     struct MarkdownView *view    = op->view;
-    amdt_plain_painter   painter = { canvas, DrawFill, DrawText };
+    amdt_plain_painter   painter = { canvas, DrawFill, DrawText, DrawPicture };
     amdt_page_rect       part    = { at->scroll_x, at->scroll_y + from, view->width, rows };
     struct Rectangle     box     = { op->x, op->y + from, op->x + view->width - 1, op->y + from + rows - 1 };
     struct Region       *clip    = NewRegion(), *old;
@@ -664,6 +830,8 @@ static amdt_status Paint(struct Operation *op, const amdt_viewer_state *at, stru
     status = amdt_plain_paint(amdt_viewer_page_of(view->viewer, &amdt_plain_ops), &painter, &part,
                               op->x - (LONG)at->scroll_x, op->y - (LONG)at->scroll_y,
                               amdt_viewer_selection(view->viewer), view->look.focus);
+    if (status == AMDT_OK && canvas->failed)
+        status = AMDT_OUT_OF_MEMORY;
     if (status == AMDT_OK && view->look.caret)
     {
         amdt_page_rect r;
@@ -786,7 +954,7 @@ static amdt_status DoDraw(struct Operation *op)
     struct MarkdownView *view = op->view;
     struct Rows          rows;
     struct RastPort     *rp   = op->rp;
-    struct Canvas        canvas = { view, rp, 0, 0, 0, 0, NULL, -1 };
+    struct Canvas        canvas = { view, rp, 0, 0, 0, 0, NULL, -1, FALSE };
     amdt_viewer_state    at;
     IPTR                 apen, bpen, mode, font;
     LONG                 moved, height = view->height;
@@ -861,6 +1029,7 @@ amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LON
 static int ViewInit(struct Library *base)
 {
     InitSemaphore(&face_lock);
+    CyberGfxBase = OpenLibrary("cybergraphics.library", 0);
     return TRUE;
 }
 
@@ -869,6 +1038,8 @@ static int ViewExpunge(struct Library *base)
 {
     FreeSet(current);
     current = NULL;
+    if (CyberGfxBase)
+        CloseLibrary(CyberGfxBase);
     return TRUE;
 }
 

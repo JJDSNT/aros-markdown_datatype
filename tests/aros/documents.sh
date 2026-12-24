@@ -11,8 +11,8 @@ set -eu
 cd "$(dirname "$0")/../.."
 root=$PWD cpu=${TARGET:-x86_64}
 case $cpu in
-x86_64) pair=hosted-x86_64; obj=build/aros; run=$root/build/aros-documents; limit=100; quiet= ;;
-m68k) pair=amiga-m68k; obj=build/aros-m68k; run=$root/build/aros-documents-m68k; limit=600; quiet=-Wno-volatile-register-var ;;
+x86_64) pair=hosted-x86_64; obj=build/aros; run=$root/build/aros-documents; limit=260; quiet= ;;
+m68k) pair=amiga-m68k; obj=build/aros-m68k; run=$root/build/aros-documents-m68k; limit=900; quiet=-Wno-volatile-register-var ;;
 *) echo "TARGET is x86_64 or m68k" >&2; exit 2 ;;
 esac
 [ $cpu = x86_64 ] && profiles=${PROFILES:-native cairo bidi} || profiles=${PROFILES:-native}

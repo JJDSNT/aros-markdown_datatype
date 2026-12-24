@@ -149,7 +149,17 @@ static int walk(builder *b,uint32_t id,attributes a,unsigned depth)
     case AMDT_STRONG: a.style.flags|=AMDT_STYLE_STRONG; break;
     case AMDT_STRIKE: a.style.flags|=AMDT_STYLE_STRIKE; break;
     case AMDT_LINK: a.style.flags|=AMDT_STYLE_LINK; a.link=id; break;
-    case AMDT_IMAGE: a.style.flags|=AMDT_STYLE_IMAGE_ALT; a.image=id; break;
+    case AMDT_IMAGE: {
+        uint32_t width,height;
+        a.style.flags|=AMDT_STYLE_IMAGE_ALT; a.image=id;
+        if(amdt_picture_fit(b->opt.pictures,id,AMDT_PICTURE_SIDE,&width,&height)) {
+            amdt_caret start,end;
+            amdt_picture_range(b->display->doc,id,&start,&end);
+            if(!flush_gap(b) || !append(b,"\xef\xbf\xbc",3,run(a,start,end,AMDT_DISPLAY_PICTURE))) return 0;
+            b->line_has_text=1; return 1;
+        }
+        break;
+    }
     case AMDT_INLINE_CODE: a.style.flags|=AMDT_STYLE_CODE; break;
     case AMDT_HTML_TEXT:
         a.style.flags|=AMDT_STYLE_LITERAL_HTML;
@@ -338,8 +348,8 @@ amdt_status amdt_display_from_semantic(const amdt_display *d,amdt_caret caret,
     r=&d->runs[lo];
     if(!before(r->start,caret)) *out=r->offset;
     else if(equal(r->end,caret)) *out=r->offset+r->length;
-    else if(r->flags&AMDT_DISPLAY_SPACE)
-        *out=r->offset+(affinity==AMDT_DISPLAY_AFTER?1u:0u);
+    else if(r->flags&(AMDT_DISPLAY_SPACE|AMDT_DISPLAY_PICTURE))
+        *out=r->offset+(affinity==AMDT_DISPLAY_AFTER?r->length:0u);
     else *out=r->offset+caret.offset-r->start.offset;
     return AMDT_OK;
 }

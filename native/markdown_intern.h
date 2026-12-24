@@ -6,6 +6,7 @@
 #include "amdt_textrows.h"
 #include "view.h"
 #include "document.h"
+#include "picture.h"
 
 /* For headers from before text.datatype 50.3. An older text.datatype does not
  * send it, and then copies the text of its lines, in ISO-8859-1. */
@@ -107,6 +108,12 @@ struct MarkdownData
     struct Visit         *visit[VISITS];
     ULONG                 visits;
     struct Document      *left;      /* replaced while being read */
+    /* Local pictures of doc, shown by the layouts that follow their loading. */
+    struct Pictures      *pictures;  /* NULL = none, or not looked for yet */
+    BOOL                  looked;    /* for them */
+    const amdt_pictures  *depicted;  /* those that the view shows */
+    volatile BOOL         loading;   /* the process that loads them runs */
+    volatile LONG         loaders;   /* it, and those of documents that went */
     /* What the window title tells; see Say(). */
     ULONG                 told;    /* the target it names, 0 = none */
     volatile BOOL         message; /* it tells what happened, until the user goes on */

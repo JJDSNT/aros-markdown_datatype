@@ -140,6 +140,11 @@ amdt_status amdt_viewer_create_bidi(const amdt_document *doc,const amdt_cairo_fo
 }
 const amdt_cairo_bidi_page *amdt_viewer_bidi_page(const amdt_viewer *v)
 { return amdt_viewer_page_of(v,&bidi_ops); }
+void amdt_viewer_bidi_pictures(amdt_viewer *v,const amdt_pictures *pictures)
+{
+    page_context *c=amdt_viewer_context_of(v,&bidi_ops);
+    if(c) c->options.pictures=pictures;
+}
 #endif
 
 amdt_status amdt_viewer_render(const amdt_viewer *v,int syntax_highlight,amdt_cairo_bitmap **out)

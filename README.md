@@ -34,6 +34,9 @@ What works today, in MultiView on hosted AROS x86-64, with automatic tests
 - Links to other Markdown documents and their headings, in the same window, and
   back.
 - Links to web addresses and mail, through `openurl.library` if it is installed.
+- Local pictures, in every format that has a picture DataType, made smaller where
+  the window is narrow. What cannot be shown leaves its alternative text in a
+  frame.
 - Search from MultiView's Text menu, across styles and lines, forward and back.
 - Selection with the mouse and the keyboard, select all. Copy to the clipboard as
   IFF FTXT with the original UTF-8; copy a code block with its button. (Where a
@@ -41,8 +44,8 @@ What works today, in MultiView on hosted AROS x86-64, with automatic tests
 - Scrolling, resizing, raw and IFF saving.
 
 Not there yet, and planned ([roadmap](docs/native-next.md#functional-work)):
-pictures (their alternative text is shown) and footnotes. Remote pictures will
-never be fetched by the class.
+footnotes. Remote pictures will never be fetched by the class: their alternative
+text is shown.
 
 The [functional status](docs/native-next.md#functional-status-audit-of-2026-12-19)
 lists every feature by profile, with its evidence and limits.

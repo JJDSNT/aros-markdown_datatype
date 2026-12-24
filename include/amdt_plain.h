@@ -1,6 +1,7 @@
 #ifndef AMDT_PLAIN_H
 #define AMDT_PLAIN_H
 #include "amdt_page.h"
+#include "amdt_picture.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -22,6 +23,9 @@ typedef struct {
     const amdt_plain_face *face[AMDT_FACES]; /* several can be the same */
     int (*cancel)(void *context);
     void *cancel_context;
+    /* NULL: alternative texts. Another pointer than for the last page tells that
+     * every block is to be laid out again. */
+    const amdt_pictures *pictures;
 } amdt_plain_options;
 
 /* x and y can be outside of what is visible: the host clips. */
@@ -30,6 +34,8 @@ typedef struct {
     void (*fill)(void *context, int32_t x, int32_t y, uint32_t width, uint32_t height, unsigned colour);
     void (*text)(void *context, int32_t x, int32_t baseline, const char *bytes, uint32_t count,
                  unsigned face, unsigned colour);
+    /* marked: selected. Only called with the pictures of the options. */
+    void (*picture)(void *context, uint32_t image, int32_t x, int32_t y, uint32_t width, uint32_t height, int marked);
 } amdt_plain_painter;
 
 /* The pages for amdt_viewer_create_page(), with an amdt_plain_options as the

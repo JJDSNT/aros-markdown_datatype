@@ -19,6 +19,9 @@ amdt_status amdt_selection_init(const amdt_document *doc, amdt_caret a,
 /* From the first to the last selectable position of the document. AMDT_OK and
  * out->document == NULL if there is none. */
 amdt_status amdt_selection_all(const amdt_document *doc, amdt_selection *out);
+/* Positions behind the first in a node: bytes of text, 1 for a break or an image
+ * without alternative text, 0 for what holds other nodes. */
+uint32_t amdt_selection_length(const amdt_document *doc, uint32_t node);
 /* Validate document identity and ordered endpoints, even for caller-built ranges. */
 int amdt_selection_valid(const amdt_document *doc, const amdt_selection *range);
 /* Selected interval in a leaf (including virtual break offsets). */

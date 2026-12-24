@@ -373,6 +373,114 @@ static void Arrive(Class *cl, Object *o, struct GadgetInfo *ginfo)
     Unlock(cl, o, ginfo);
 }
 
+/* ---- pictures ---- */
+
+struct PictureJob
+{
+    Class           *cl;
+    Object          *object;
+    struct Window   *window;
+    struct Pictures *pictures;
+};
+
+#define PICTURES_WAIT (3 * TICKS_PER_SECOND) /* between two layouts with more of them */
+
+static LONG Ticks(void)
+{
+    struct DateStamp now;
+
+    DateStamp(&now);
+    return now.ds_Minute * 60 * TICKS_PER_SECOND + now.ds_Tick;
+}
+
+/* Loads them while the document can already be read. Each time that there is
+ * something new for a while, and at the end, a layout takes it in. When the
+ * object got another document, the pictures of the one that went are freed here. */
+static void PicturesProcess(const char *text, ULONG length)
+{
+    struct PictureJob   *job  = (struct PictureJob *)text;
+    struct MarkdownData *data = INST_DATA(job->cl, job->object);
+    struct Pictures     *all  = job->pictures;
+    ULONG                shown = PicturesReady(all);
+    LONG                 since = Ticks();
+    BOOL                 gone = FALSE;
+
+    while (!data->leaving && !gone && PicturesLeft(all))
+    {
+        LoadPicture(all, &data->leaving);
+        if (!data->leaving && PicturesReady(all) != shown && (!PicturesLeft(all) || Ticks() - since > PICTURES_WAIT || Ticks() < since))
+        {
+            struct gpLayout layout;
+
+            layout.MethodID    = GM_LAYOUT;
+            layout.gpl_GInfo   = NULL;
+            layout.gpl_Initial = FALSE;
+            if (data->pictures == all)
+                DoDTMethodA(job->object, job->window, NULL, (Msg)&layout);
+            shown = PicturesReady(all);
+            since = Ticks();
+        }
+        gone = data->pictures != all;
+    }
+    Forbid();
+    if ((gone = data->pictures != all))
+        Permit();
+    else
+    {
+        data->loading = FALSE;
+        Permit();
+    }
+    if (gone)
+        FreePictures(all);
+    AROS_ATOMIC_DEC(data->loaders);
+}
+
+/* After a layout that made a view. The caller holds si_Lock. */
+static void StartPictures(Class *cl, Object *o, struct GadgetInfo *ginfo)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+    struct PictureJob   *job;
+
+    if (!ginfo || !ginfo->gi_Window || data->leaving || data->loading)
+        return;
+    if (!data->looked)
+    {
+        data->looked   = TRUE;
+        data->pictures = NewPictures(data->doc, data->path, ginfo->gi_Screen->Width);
+    }
+    if (!data->pictures || !PicturesLeft(data->pictures) || !(job = calloc(1, sizeof(*job))))
+        return;
+    job->cl       = cl;
+    job->object   = o;
+    job->window   = ginfo->gi_Window;
+    job->pictures = data->pictures;
+    data->loading = TRUE;
+    AROS_ATOMIC_INC(data->loaders);
+    if (!RunLater(PicturesProcess, "Markdown pictures", (char *)job, sizeof(*job)))
+    {
+        AROS_ATOMIC_DEC(data->loaders);
+        data->loading = FALSE;
+        free(job);
+    }
+}
+
+/* The view that shows them is gone. The caller holds si_Lock. */
+static void DropPictures(struct MarkdownData *data)
+{
+    struct Pictures *all = data->pictures;
+    BOOL             loading;
+
+    Forbid();
+    loading        = data->loading;
+    data->loading  = FALSE;
+    data->pictures = NULL;
+    Permit();
+    data->looked   = FALSE;
+    data->depicted = NULL;
+    if (!loading) /* else its process sees that they went */
+        FreePictures(all);
+}
+
 /* A followed link that leads out of the document, or nowhere: opened, or the
  * user is told why not. FALSE: nothing was said. */
 static BOOL Leave(Class *cl, Object *o, struct GadgetInfo *ginfo, const amdt_navigation *link)
@@ -654,7 +762,7 @@ static amdt_status Exchange(Class *cl, Object *o, struct GadgetInfo *ginfo, stru
     if (!to && !(from = Remember(data, si)))
         return AMDT_OUT_OF_MEMORY;
     if (!data->failed)
-        status = ViewLayout(&view, next->doc, ginfo ? ginfo->gi_Screen : NULL, font, 0, 0, width, height, cancellable);
+        status = ViewLayout(&view, next->doc, NULL, ginfo ? ginfo->gi_Screen : NULL, font, 0, 0, width, height, cancellable);
     if (status == AMDT_OK)
     {
         amdt_viewer_history place;
@@ -688,6 +796,7 @@ static amdt_status Exchange(Class *cl, Object *o, struct GadgetInfo *ginfo, stru
     }
 
     ViewFree(data->view);
+    DropPictures(data);
     data->view   = view;
     data->failed = FALSE;
     data->focus  = data->linking = AMDT_NONE;
@@ -826,6 +935,8 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
     struct MarkdownView  *before;
     amdt_status           exchanged = AMDT_LIMIT;
     const char           *news = NULL;
+    const amdt_pictures  *pictures;
+    BOOL                  quiet = FALSE;
 
     if (GetDTAttrs(o, DTA_TextFont,  (IPTR)&font,
                       DTA_Domain,    (IPTR)&domain,
@@ -864,10 +975,17 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
     else if (data->failed)
         data->failed = FALSE;
     else
-        status = ViewLayout(&data->view, data->doc, msg->gpl_GInfo ? msg->gpl_GInfo->gi_Screen : NULL, font,
+    {
+        pictures = data->pictures ? PicturesFor(data->pictures, data->depicted) : NULL;
+        /* What the title tells stays when only pictures have come. */
+        quiet  = data->view && data->message && pictures != data->depicted;
+        status = ViewLayout(&data->view, data->doc, pictures, msg->gpl_GInfo ? msg->gpl_GInfo->gi_Screen : NULL, font,
                             data->view ? si->si_TopVert  : (LONG)(si->si_TopVert  * si->si_VertUnit  / VIEW_VERT_UNIT),
                             data->view ? si->si_TopHoriz : (LONG)(si->si_TopHoriz * si->si_HorizUnit / VIEW_HORIZ_UNIT),
                             width, height, cancellable);
+        if (status == AMDT_OK)
+            data->depicted = pictures;
+    }
     if (status == AMDT_OK)
     {
         ViewGetRange(data->view, &range);
@@ -883,8 +1001,9 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
         if (data->view)
         {
             ViewFree(data->view);
-            data->view   = NULL;
-            data->width  = 0;
+            data->view     = NULL;
+            data->depicted = NULL;
+            data->width    = 0;
         }
         status = AMDT_OK;
         if (data->width != width)
@@ -945,10 +1064,15 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
         ULONG i;
 
         data->missing = data->view ? ViewMissing(data->view) : amdt_text_missing(data->doc);
-        data->told    = 0;
-        data->message = news != NULL;
         for (i = 0; tags[i].ti_Tag != DTA_Title; i++);
-        tags[i].ti_Data = (IPTR)(news ? SetTitle(data, news) : PlainTitle(cl, o));
+        if (quiet)
+            tags[i].ti_Tag = TAG_IGNORE;
+        else
+        {
+            data->told      = 0;
+            data->message   = news != NULL;
+            tags[i].ti_Data = (IPTR)(news ? SetTitle(data, news) : PlainTitle(cl, o));
+        }
         if (!data->view && si->si_VertUnit != (LONG)vunit)
             SetAttrs(o, DTA_TopVert, range.top, DTA_TopHoriz, range.left, TAG_DONE); /* was in the view's unit */
         si->si_VertUnit  = vunit;
@@ -961,6 +1085,7 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
         {
             si->si_TopVert  = range.top;
             si->si_TopHoriz = range.left;
+            StartPictures(cl, o, msg->gpl_GInfo);
         }
         data->rich = data->view != NULL;
         ReleaseSemaphore(&si->si_Lock);
@@ -1565,7 +1690,7 @@ static void StopProcesses(Class *cl, Object *o)
     struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
 
     data->leaving = TRUE;
-    while (data->searching || data->opening || data->beeping)
+    while (data->searching || data->opening || data->beeping || data->loaders)
     {
         Forbid();
         if (data->searcher)
@@ -1573,7 +1698,7 @@ static void StopProcesses(Class *cl, Object *o)
         Permit();
         Delay(2);
     }
-    while (si->si_Flags & DTSIF_LAYOUTPROC) /* of the document that arrived last */
+    while ((si->si_Flags & DTSIF_LAYOUTPROC) || data->loaders) /* of the document that arrived last */
         Delay(2);
     data->leaving = FALSE;
 }
@@ -1763,6 +1888,7 @@ IPTR Markdown__OM_DISPOSE(Class *cl, Object *o, Msg msg)
     if (GetDTAttrs(o, TDTA_LineList, (IPTR)&linelist, TAG_DONE) && linelist)
         NewList(linelist);
     ViewFree(data->view);
+    FreePictures(data->pictures);
     FreeLines(data->lines);
     FreeLines(data->retired);
     amdt_free(data->doc);

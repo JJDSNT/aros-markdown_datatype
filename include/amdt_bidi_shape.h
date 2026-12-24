@@ -20,9 +20,14 @@ typedef struct {
      * Font/cookie objects must outlive the shaped line and drawing. */
     const amdt_hb_font *(*select)(void *context,amdt_style style,uint32_t candidate,
                                  const void **face_cookie);
+    /* The host's pictures or NULL, as given to the projection, and the room of
+     * a line in 26.6 pixels, to which a wider one is reduced. */
+    const amdt_pictures *pictures;
+    uint32_t room;
 } amdt_bidi_shape_fonts;
 /* What an item draws instead of its text. */
-typedef enum { AMDT_SHAPED_TEXT, AMDT_SHAPED_MISSING, AMDT_SHAPED_BLANK } amdt_shaped_substitute;
+typedef enum { AMDT_SHAPED_TEXT, AMDT_SHAPED_MISSING, AMDT_SHAPED_BLANK,
+               AMDT_SHAPED_PICTURE /* as wide as its advance, as high as its ascent; no face */ } amdt_shaped_substitute;
 typedef struct {
     uint32_t offset,length,x; /* display UTF-8 bytes; x in 26.6 pixels */
     uint32_t script_tag,link,image;

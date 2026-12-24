@@ -144,6 +144,37 @@ made with keys goes to the clipboard only by an explicit copy.
 
 Only the Shift and Ctrl forms were run in MultiView; right Amiga-A was not.
 
+### Local pictures
+
+`![text](drawer/picture.png)` shows the file in its place, in the three
+profiles, in paragraphs, lists and table cells. A picture wider than its room is
+made smaller, and again after a new layout; it is never made larger. A click on
+one that is in a link follows the link. A selection over it copies its
+alternative text.
+
+![Local pictures in native, on 16 colours too, and in bidi](images/pictures.png)
+
+- **Names** are made as for [links to other documents](#links-to-other-documents):
+  from the drawer of the document, never on another volume. Nothing is fetched
+  from the network.
+- **What cannot be shown** has its alternative text in a frame: no such file, no
+  picture DataType for it, damaged, remote, or too large.
+- **Limits**: a file of 16 MB, a picture of 16 million pixels and 16384 on a side,
+  and in both cases a third of the free memory. The size is read from the first
+  bytes of PNG, GIF, BMP, ILBM and JPEG files, before their DataType takes any
+  memory. For other formats only the limit of the file holds before that.
+- **Loading** is done by a process, one picture after another (`picture.c`), when
+  the document is already on the window. A layout takes in what has come, every
+  three seconds and at the end; the text at the top of the window stays there. A
+  copy no wider than the screen is kept, in ARGB, and each row is made in the
+  size asked for when it is drawn. When shown as text nothing is loaded.
+- **`native` on screens of less than 15 bits** draws with 8 to 216 colours, by the
+  depth of the screen, that it asks the system for, and an ordered pattern for
+  what is between.
+- **Not done**: animations (the first picture), a title over the picture, and
+  transparency over another background than that of the page: in `native` the
+  part of a table head behind it is white.
+
 ### What the user is told
 
 In the window title, which a DataType sets with `DTA_Title`, and the same in the

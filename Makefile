@@ -9,7 +9,7 @@ CPPFLAGS += -Iinclude -I$(MD4C_DIR) -DMD4C_USE_UTF8
 CFLAGS ?= -O2 -g
 CORE_WARN = -std=c99 -Wall -Wextra -Wpedantic -Werror
 DEP_WARN = -std=c99
-OBJS = $(BUILD)/amdt.o $(BUILD)/amdt_layout.o $(BUILD)/amdt_selection.o $(BUILD)/amdt_display.o $(BUILD)/amdt_action.o $(BUILD)/amdt_viewer.o $(BUILD)/amdt_syntax.o $(BUILD)/amdt_textrows.o $(BUILD)/amdt_fontinfo.o $(BUILD)/amdt_plain.o $(BUILD)/amdt_pool.o $(BUILD)/md4c.o $(BUILD)/entity.o
+OBJS = $(BUILD)/amdt.o $(BUILD)/amdt_layout.o $(BUILD)/amdt_selection.o $(BUILD)/amdt_display.o $(BUILD)/amdt_action.o $(BUILD)/amdt_viewer.o $(BUILD)/amdt_syntax.o $(BUILD)/amdt_textrows.o $(BUILD)/amdt_fontinfo.o $(BUILD)/amdt_plain.o $(BUILD)/amdt_pool.o $(BUILD)/amdt_picture.o $(BUILD)/md4c.o $(BUILD)/entity.o
 
 .PHONY: all deps check-deps test sanitize clean
 all: $(BUILD)/libamdt.a $(BUILD)/amdt-dump
@@ -50,6 +50,11 @@ $(BUILD)/amdt_textrows.o: src/amdt_textrows.c include/amdt_textrows.h include/am
 $(BUILD)/amdt_pool.o: src/amdt_pool.c include/amdt_pool.h include/amdt.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
+$(BUILD)/amdt_picture.o: src/amdt_picture.c include/amdt_picture.h include/amdt_action.h include/amdt_selection.h include/amdt_layout.h include/amdt.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+
+$(BUILD)/amdt_layout.o $(BUILD)/amdt_display.o $(BUILD)/amdt_action.o $(BUILD)/amdt_viewer.o: include/amdt_picture.h
+$(BUILD)/amdt_plain.o: include/amdt_picture.h include/amdt_action.h
 $(BUILD)/amdt_plain.o: src/amdt_plain.c include/amdt_plain.h include/amdt_pool.h include/amdt_page.h include/amdt_textrows.h include/amdt_display.h include/amdt_action.h include/amdt_selection.h include/amdt_layout.h include/amdt.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
@@ -432,6 +437,7 @@ $(BUILD)/test-bidi-viewer: tests/test_bidi_viewer.c tools/host_fonts.h $(BUILD)/
 test-bidi-viewer: $(BUILD)/test-bidi-viewer
 	$(BUILD)/test-bidi-viewer "$(CAIRO_FONT_DIR)" "$(BUILD)/markdown-bidi-viewer.png"
 
+$(BUILD)/amdt_viewer_bidi.o $(BUILD)/amdt_cairo_bidi_page.o $(BUILD)/amdt_cairo_bidi.o $(BIDI_SHAPE_OBJS): include/amdt_picture.h include/amdt_display.h
 RICH_OBJS = $(BUILD)/amdt_viewer_bidi.o $(BUILD)/amdt_cairo_bidi_page.o $(BUILD)/amdt_cairo_bidi.o $(BIDI_SHAPE_OBJS) $(BUILD)/amdt_hb.o
 $(BUILD)/page-hash: tests/page_hash.c tools/host_fonts.h $(RICH_OBJS) $(BUILD)/libamdt.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) $< $(RICH_OBJS) $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@

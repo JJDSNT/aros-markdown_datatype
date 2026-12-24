@@ -66,6 +66,20 @@ static void text(void *context, int32_t x, int32_t baseline, const char *bytes, 
     }
 }
 
+static void picture(void *context, uint32_t image, int32_t x, int32_t y, uint32_t w, uint32_t h, int marked)
+{
+    canvas *c = context;
+    uint32_t *row, i, k;
+    CHECK(options.pictures && w && h && (row = malloc(w * sizeof(*row))) != NULL);
+    CHECK(c->length + 64 < sizeof(c->text));
+    c->length += (size_t)sprintf(c->text + c->length, "%u*%u%s\n", (unsigned)w, (unsigned)h, marked ? " marked" : "");
+    for (k = 0; k < h; ++k) {
+        options.pictures->row(options.pictures->context, image, w, h, k, row);
+        for (i = 0; i < w; ++i) dot(c, (int64_t)x + i, (int64_t)y + k, (unsigned char)(128 + row[i] % 64 + (marked ? 64 : 0)));
+    }
+    free(row);
+}
+
 static void canvas_new(canvas *c, uint32_t width, uint32_t height)
 {
     memset(c, 0, sizeof(*c));
@@ -76,16 +90,17 @@ static void canvas_new(canvas *c, uint32_t width, uint32_t height)
 
 static void draw(canvas *c, const void *page, const amdt_page_rect *part, const amdt_selection *s, uint32_t focus)
 {
-    amdt_plain_painter to = { c, fill, text };
+    amdt_plain_painter to = { c, fill, text, picture };
     c->clip = *part;
     CHECK(amdt_plain_paint(page, &to, part, 0, 0, s, focus) == AMDT_OK);
 }
 
+static const amdt_document *shown_doc; /* the last one parsed */
 static amdt_document *parse(const char *md, size_t n)
 {
     amdt_document *doc;
     CHECK(amdt_text_parse(md, n, &doc) == AMDT_OK);
-    return doc;
+    shown_doc = doc; return doc;
 }
 
 static const void *open_page(const char *md, uint32_t width, amdt_document **doc, amdt_viewer **v)
@@ -321,6 +336,101 @@ static void limits(void)
     puts("PASS empty and odd documents, cancelling, a missing font");
 }
 
+/* Pictures whose address is their size, as "40x30". */
+static int shown_size(void *context, uint32_t image, uint32_t *w, uint32_t *h)
+{
+    const amdt_document *doc = *(const amdt_document **)context;
+    amdt_view v = amdt_string(doc, amdt_get_node(doc, image)->target);
+    unsigned a, b;
+    char s[32];
+    CHECK(amdt_get_node(doc, image)->kind == AMDT_IMAGE);
+    if (v.length >= sizeof(s)) return 0;
+    memcpy(s, v.data, v.length); s[v.length] = 0;
+    if (sscanf(s, "%ux%u", &a, &b) != 2) return 0;
+    *w = a; *h = b; return 1;
+}
+static void shown_row(void *context, uint32_t image, uint32_t w, uint32_t h, uint32_t y, uint32_t *out)
+{
+    uint32_t x;
+    (void)context; CHECK(y < h);
+    for (x = 0; x < w; ++x) out[x] = image * 5 + x / 3 + y / 2;
+}
+static const amdt_pictures shown = { &shown_doc, shown_size, shown_row };
+
+static void picture_parts(void)
+{
+    static const uint32_t pixels[] = { 0xff000000, 0xff000004, 0xff000008, 0xff00000c, 0xff000010, 0xff000014 };
+    const amdt_pixels small = { 3, 2, pixels };
+    static const struct { const char *bytes; size_t n; uint32_t w, h; } heads[] = {
+        { "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\1\2\0\0\0\x40", 24, 258, 64 }, { "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\1\2\0\0\0\x40", 23, 0, 0 },
+        { "GIF89a\x10\1\x20\0", 10, 272, 32 }, { "GIF88a\x10\1\x20\0", 10, 0, 0 },
+        { "BM............\x28\0\0\0\5\0\0\0\xfa\xff\xff\xff", 26, 5, 6 }, { "BM............\x0c\0\0\0\5\0\7\0....", 26, 5, 7 },
+        { "FORM....ILBMANNO\0\0\0\3abc.BMHD\0\0\0\x14\1\0\0\x10", 36, 256, 16 }, { "FORM....ILBMANNO\xff\xff\xff\xff....BMHD........", 36, 0, 0 },
+        { "\xff\xd8\xff\xe0\0\4ab\xff\xff\xc2\0\x11\x08\0\x30\0\x40", 18, 64, 48 }, { "\xff\xd8\xff\xe0\0\0ab\xff\xc2\0\x11\x08\0\x30\0\x40", 17, 0, 0 },
+        { "RIFF....WEBP", 12, 0, 0 }, { "", 0, 0, 0 } };
+    uint32_t out[8], w, h, i;
+    amdt_document *doc;
+    amdt_caret a, b;
+    amdt_navigation nav;
+    amdt_view fragment;
+    amdt_selection s;
+    char name[64], copy[64];
+    size_t n;
+    for (i = 0; i < sizeof(heads) / sizeof(heads[0]); ++i) {
+        CHECK(amdt_picture_peek((const unsigned char *)heads[i].bytes, heads[i].n, &w, &h) == (heads[i].w != 0));
+        if (heads[i].w) CHECK(w == heads[i].w && h == heads[i].h);
+    }
+    amdt_picture_row(&small, 3, 2, 1, out); CHECK(!memcmp(out, pixels + 3, 12));
+    amdt_picture_row(&small, 1, 1, 0, out); CHECK(out[0] == 0xff00000a);
+    amdt_picture_row(&small, 6, 4, 3, out); CHECK(out[0] == pixels[3] && out[1] == pixels[3] && out[5] == pixels[5]);
+    doc = parse("![a *b* c](400x100) ![](p.png) ![x](40000x9) ![y](1x90000) ![z](http://h/p.png) [l](#a)", 87);
+    CHECK(amdt_get_node(doc, 2)->kind == AMDT_IMAGE && amdt_picture_fit(&shown, 2, 100, &w, &h) && w == 100 && h == 25);
+    CHECK(amdt_picture_fit(&shown, 2, 1, &w, &h) && w == 32 && h == 8 && amdt_picture_fit(&shown, 2, 900, &w, &h) && w == 400 && h == 100);
+    CHECK(!amdt_picture_fit(NULL, 2, 100, &w, &h));
+    amdt_picture_range(doc, 2, &a, &b); CHECK(a.node == 3 && !a.offset && b.node == 6 && b.offset == 2);
+    CHECK(amdt_get_node(doc, 8)->kind == AMDT_IMAGE && !amdt_picture_fit(&shown, 8, 100, &w, &h));
+    amdt_picture_range(doc, 8, &a, &b); CHECK(a.node == 8 && !a.offset && b.node == 8 && b.offset == 1);
+    CHECK(amdt_picture_navigation(doc, 8, &nav) == AMDT_OK && nav.kind == AMDT_NAV_RELATIVE);
+    CHECK(amdt_action_path(&nav, "Work:a/b.md", 0, name, sizeof(name), &fragment) == AMDT_OK && !strcmp(name, "Work:a/p.png"));
+    CHECK(amdt_picture_navigation(doc, 3, &nav) == AMDT_INVALID_ARGUMENT);
+    for (i = w = 0; i < amdt_node_count(doc); ++i) if (amdt_get_node(doc, i)->kind == AMDT_IMAGE) {
+        CHECK(amdt_picture_navigation(doc, i, &nav) == AMDT_OK); if (nav.kind == AMDT_NAV_EXTERNAL) ++w;
+        if (amdt_picture_fit(&shown, i, 50000, &out[0], &h)) CHECK(out[0] <= AMDT_PICTURE_SIDE && h <= AMDT_PICTURE_SIDE && out[0] && h);
+    }
+    CHECK(w == 1);
+    CHECK(amdt_selection_all(doc, &s) == AMDT_OK && amdt_selection_copy(doc, &s, copy, sizeof(copy), &n) == AMDT_OK && !strcmp(copy, "a b c x y z l"));
+    amdt_free(doc); puts("PASS sizes, rows and places of pictures");
+}
+
+/* Pictures that come after the text: what was at the top of the view stays. */
+static void pictures_come(void)
+{
+    char md[4096] = "";
+    amdt_document *doc;
+    amdt_viewer *v;
+    amdt_viewer_state before, now;
+    amdt_page_position at;
+    amdt_page_rect r;
+    amdt_caret top;
+    int i;
+    int32_t below;
+    for (i = 0; i < 40; ++i) sprintf(md + strlen(md), "Paragraph %d ![alt](%dx%d)\n\n", i, 20 + i * 9, 30 + i);
+    options.pictures = NULL;
+    (void)open_page(md, 200, &doc, &v);
+    CHECK(amdt_viewer_scroll(v, 0, 300) == AMDT_OK && amdt_viewer_state_get(v, &before) == AMDT_OK);
+    CHECK(amdt_plain_ops.caret_at(amdt_viewer_page_of(v, &amdt_plain_ops), 0, 0, 0, before.scroll_y, &at) == AMDT_OK);
+    CHECK(amdt_plain_ops.caret_rect(amdt_viewer_page_of(v, &amdt_plain_ops), at, &r) == AMDT_OK);
+    top = (amdt_caret){ at.scope, at.position.stop }; below = (int32_t)(before.scroll_y - r.y);
+    options.pictures = &shown;
+    CHECK(amdt_viewer_refresh(v) == AMDT_OK && amdt_viewer_state_get(v, &now) == AMDT_OK);
+    CHECK(now.max_y > before.max_y + 300 && now.scroll_y > before.scroll_y);
+    CHECK(amdt_plain_ops.find_semantic(amdt_viewer_page_of(v, &amdt_plain_ops), top, AMDT_DISPLAY_AFTER, &at) == AMDT_OK);
+    CHECK(amdt_plain_ops.caret_rect(amdt_viewer_page_of(v, &amdt_plain_ops), at, &r) == AMDT_OK);
+    CHECK((int32_t)(now.scroll_y - r.y) == below);
+    amdt_viewer_free(v); amdt_free(doc); options.pictures = NULL;
+    puts("PASS pictures that come later");
+}
+
 int main(int argc, char **argv)
 {
     static char source[1u << 20];
@@ -337,7 +447,18 @@ int main(int argc, char **argv)
     expect("columns keep their words", "|Alignment|text|\n|-|-|\n|Alignment|one two three four five|\n", 180,
            "1.1:Alignment\n1.1:text\n0.1:Alignment\n0.1:one two\n0.1:three four\n0.1:five\n");
     expect("characters of other sets", "a\xe2\x80\x94" "b \xc3\xa9 \xe2\x82\xac \xe6\xbc\xa2\n", 560, "0.1:a-b \xe9 EUR ?\n");
-    targets(); pointer(); limits();
+    targets(); pointer(); limits(); picture_parts(); pictures_come();
+    {
+        static const char some[] =
+            "a ![alt](20x30) b ![](10x10)c ![wide *one* here](600x200) d\n\n![none](x) [![in a link](50x20) more](u) ![](y)\n\n"
+            "|a|![w](300x40)|\n|-|-|\n|text ![t](30x30)|x|\n|![](9x9)|![no *picture* here](z)|\n\n- ![item](40x40)\n\n> ![quote](500x5)\n";
+        for (i = 0; i < 2; ++i) { fonts(i); options.pictures = &shown; parts("pictures", some, strlen(some)); }
+        fonts(0); options.pictures = &shown;
+        keys("pictures", some, strlen(some), 560); keys("narrow pictures", some, strlen(some), 100);
+        expect("a picture in a line", "a ![alt](20x30) b\n\n![wide](1000x100)", 220, "0.1:a \n20*30\n0.1: b\n206*21\n");
+        expect("a link and a missing picture", "[![q](8x9)](u)![no](x)", 220, "8*9\n2.1:no\n");
+        options.pictures = NULL;
+    }
     for (i = 0; i < 2; ++i) {
         fonts(i);
         parts("the sample", sample, strlen(sample));

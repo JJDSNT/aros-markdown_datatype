@@ -149,10 +149,10 @@ The last column points to the [work list](#functional-work).
 
 | Feature (gate) | Engine | native | cairo | bidi | Evidence and tests | Limits | Work |
 |---|---|---|---|---|---|---|---|
-| Alternative text (R4) | Q | Q | Q | Q | seen | not told apart from ordinary text in the rich view | U6 |
-| Local and relative pictures (R4) | - | - | - | - | seen: an existing `square.png` is not drawn | the model keeps the address; nothing decodes it | U6 |
+| Alternative text (R4) | Q | Q | Q | Q | `local.sh`, `test_plain`, `test_bidi_page`: in a frame, where there is no picture | not framed in the text contingency | |
+| Local and relative pictures (R4) | Q | Q | Q | Q | `local.sh`: PNG, GIF and BMP counted pixel by pixel, in a cell, as a link, transparent, narrower after a new layout, in a second document and back; opened and closed 22 times; `native` also on m68k with 16 colours | not when shown as text; no animation; [limits](native-class.md#local-pictures) | |
 | Remote pictures (R4) | x | x | x | x | seen | never fetched by itself: the privacy rule of research 0001 | |
-| Missing picture | P | P | P | P | seen: alternative text | same look as a picture that exists | U6 |
+| Missing, damaged or huge picture | Q | Q | Q | Q | `local.sh`: alternative text in a frame, the huge one refused by its header | | |
 
 ### Presentation and use
 
@@ -197,7 +197,7 @@ research 0001 asked of it for a reader of documents.
 | U3 | External links through `openurl.library` | M | | **done 2026-12-24**, [how](native-class.md#links-to-the-web-and-to-mail): only after a click or Return; `http`, `https`, `mailto`; address checked; without the library the user is told and nothing else changes |
 | U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | **done 2026-12-24**, [how](native-class.md#what-the-user-is-told): each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
 | U5 | Relative links to documents and parts of them, with the way back between documents | L | | **done 2026-12-24**, [how](native-class.md#links-to-other-documents): `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
-| U6 | Local pictures through the picture DataTypes, with a limit of size and alternative text in a frame | L | | `square.png` is drawn in its place, also after a new layout; missing, damaged and huge files show the alternative text; nothing is fetched from the network |
+| U6 | Local pictures through the picture DataTypes, with a limit of size and alternative text in a frame | L | | **done 2026-12-24**, [how](native-class.md#local-pictures): drawn in their place, also after a new layout; missing, damaged and huge files show the alternative text; nothing is fetched from the network |
 | U7 | Search in the view, over the three commands MultiView already has | M | | **done 2026-12-24**, [how](native-class.md#search): finds across styles and lines, scrolls to it and selects it, next and previous, also when shown as text |
 | U14 | Footnotes, through `MD_FLAG_FOOTNOTES` of MD4C 0.6.0: the mark links to the note and the note back to the mark, also through the way back of U2 (Backspace), in the three profiles | M | U18 for `native` | `[^1]` is drawn as a mark and the notes at the end; both ways followed with mouse and keys; copies and saves keep the text; the conformance of the other examples does not change |
 
@@ -213,6 +213,7 @@ research 0001 asked of it for a reader of documents.
 | U15 | The gaps of MD4C in GFM | M | upstream, first in MD4C. The loss of table content is the first of them |
 | U16 | Source in memory, text added to an open document | L | no client has asked; `datatypes.library` would have to change |
 | | Ideas noted while the above was made, not planned: a relative link to a file that is no Markdown, opened by the program for its type; a link to a name with a volume | | refused for now, and the user is told why |
+| | Ideas noted with the pictures, not planned: transparency over the background of a table head in `native`; animated GIF | | seldom seen |
 
 Not planned, on purpose: running or interpreting HTML, fetching anything by
 itself, editing.
@@ -299,14 +300,14 @@ Five separate questions. None of them alone makes the product ready.
 | Question | Answer today |
 |---|---|
 | Architecture | settled: one DataType, three profiles, one compositor of the rich view (A1 to A4) |
-| Functions | not complete: U6 and U14 above |
+| Functions | not complete: U14 above |
 | Platforms | Linux and hosted AROS x86-64 only (A5) |
 | Robustness in production | blocked by FreeType without memory (F1 of the [upstream inventory](upstream-contributions.md#f-freetype-in-aros)) and by copying with several processors |
 | Contributions upstream | X1 is open as 2900, the rest is not sent. No function of the first release is blocked by one; D6 and D12 limit search of other types and Select All |
 
 The gates, by the same evidence: R1 and R2 are met on hosted x86-64 but for the
-m68k build and the empty file; R3 is met; R4 lacks pictures and external
-links; R5 lacks big-endian, and the rest is in the tables; R6 is not begun.
+m68k build and the empty file; R3 and R4 are met;
+R5 lacks big-endian, and the rest is in the tables; R6 is not begun.
 
 ## What can be advanced before AROS access
 

@@ -36,9 +36,15 @@ amdt_status amdt_viewer_state_get(const amdt_viewer *viewer,amdt_viewer_state *o
 /* The page now shown, if `ops` made it, else NULL. Borrowed; invalidated by a
  * successful width change/free. */
 const void *amdt_viewer_page_of(const amdt_viewer *viewer,const amdt_page_ops *ops);
+/* The context that it was made with, if its pages come from `ops`, else NULL. */
+void *amdt_viewer_context_of(const amdt_viewer *viewer,const amdt_page_ops *ops);
 /* Rebuild on width change only. On failure retain page, selection, gesture,
  * scroll and history. On changed geometry cancel an active gesture, re-resolve the
  * current history anchor on the new layout and clamp both axes. */
+/* The same page made again, because what its context gives has changed, as when
+ * pictures have come: the text at the top of the view stays there, also for the
+ * locations to go back to. On failure nothing changes. */
+amdt_status amdt_viewer_refresh(amdt_viewer *);
 amdt_status amdt_viewer_resize(amdt_viewer *viewer,uint32_t width,uint32_t height);
 /* Absolute scroll, clamped. Moving cancels a pending gesture; contrast
  * the explicit selection-preserving drag-scroll tick below. */

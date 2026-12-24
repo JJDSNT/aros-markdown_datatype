@@ -30,6 +30,9 @@ typedef struct {
     const struct amdt_cairo_bidi_page *previous;
     int (*cancel)(void *context);
     void *cancel_context;
+    /* NULL: alternative texts. Must outlive the page. Another pointer than that
+     * of `previous` tells that every block is to be measured again. */
+    const amdt_pictures *pictures;
 } amdt_bidi_page_options;
 /* Origins and extents in whole document pixels. Scope geometry uses
  * local 26.6 pixels relative to x/y. Cell rectangle includes padding.

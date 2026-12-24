@@ -1,4 +1,4 @@
-#include "amdt_layout.h"
+#include "amdt_picture.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -306,13 +306,21 @@ static int emit(builder *b, amdt_fragment f)
     return 1;
 }
 
+/* How narrow a column can make it: a picture gives way. */
+static uint32_t least(const amdt_fragment *f)
+{
+    return f->flags == AMDT_FRAGMENT_PICTURE && f->advance > AMDT_PICTURE_LEAST ? AMDT_PICTURE_LEAST : f->advance;
+}
+
 static APART int flush_word(builder *b)
 {
     size_t i;
     uint32_t available = b->opt.width - b->line.x;
     uint64_t gap = b->line_started && b->has_gap ? b->gap.advance : 0;
     if (!b->word_count) return 1;
-    if (b->layout->word < b->word_width)
+    if (b->word_count == 1 && b->word->flags == AMDT_FRAGMENT_PICTURE) {
+        if (b->layout->word < least(b->word)) b->layout->word = least(b->word);
+    } else if (b->layout->word < b->word_width)
         b->layout->word = b->word_width < b->opt.max_extent ? (uint32_t)b->word_width : b->opt.max_extent;
     if (b->line_started && (uint64_t)b->right + gap + b->word_width > b->opt.width) {
         if (!wrap_line(b)) return 0;
@@ -409,6 +417,26 @@ static int append_word(builder *b, amdt_fragment f)
     b->word[b->word_count++] = f;
     b->word_width += f.advance;
     return 1;
+}
+
+/* A picture is a word of its own. -1: there is none, but a text. */
+static APART int picture(builder *b, uint32_t id, uint32_t owner, context ctx)
+{
+    amdt_fragment f;
+    amdt_caret start, end;
+    uint32_t width, height;
+    if (!b->opt.picture || !b->opt.picture(b->opt.picture_context, id, b->opt.max_extent, &width, &height)) return -1;
+    if ((!b->active && !begin(b, owner, ctx, 0)) || !flush_word(b)) return 0;
+    memset(&f, 0, sizeof(f));
+    amdt_picture_range(b->doc, id, &start, &end);
+    f.node = start.node; f.offset = start.offset;
+    if (!b->opt.picture(b->opt.picture_context, id, b->opt.width - b->line.x, &f.advance, &f.ascent))
+        return fail(b, AMDT_INVALID_ARGUMENT);
+    if (f.advance < width) b->layout->squeezed = 1;
+    if (f.advance > b->opt.max_extent || f.ascent > b->opt.max_extent) return fail(b, AMDT_LIMIT);
+    f.style = ctx.style; f.link = ctx.link; f.image = id; f.flags = AMDT_FRAGMENT_PICTURE;
+    f.cell = AMDT_NONE;
+    return append_word(b, f) && flush_word(b);
 }
 
 /* Tabs in literal blocks advance to a measured-space stop relative to the
@@ -611,7 +639,7 @@ static int table_measure(builder *b,uint32_t table,table_column *cols,uint32_t n
                 if (b->opt.span) { if (cols[j].min<l->word) cols[j].min=l->word; }
                 else for(k=0;k<l->fragment_count;++k) {
                     if (!(k&4095u) && !poll(b)) { amdt_layout_free(l); return 0; }
-                    if (cols[j].min<l->fragments[k].advance) cols[j].min=l->fragments[k].advance;
+                    if (cols[j].min<least(&l->fragments[k])) cols[j].min=least(&l->fragments[k]);
                 }
                 if (keep) {
                     void *p=keep->cell;
@@ -869,7 +897,9 @@ static int walk(builder *b, uint32_t id, const context *outer, uint32_t owner, u
     case AMDT_STRONG: ctx.style.flags |= AMDT_STYLE_STRONG; break;
     case AMDT_STRIKE: ctx.style.flags |= AMDT_STYLE_STRIKE; break;
     case AMDT_LINK: ctx.style.flags |= AMDT_STYLE_LINK; ctx.link = id; break;
-    case AMDT_IMAGE: ctx.style.flags |= AMDT_STYLE_IMAGE_ALT; ctx.image = id; break;
+    case AMDT_IMAGE: ctx.style.flags |= AMDT_STYLE_IMAGE_ALT; ctx.image = id;
+        switch (picture(b, id, owner, ctx)) { case 0: return 0; case 1: return 1; default: break; }
+        break;
     case AMDT_INLINE_CODE: ctx.style.flags |= AMDT_STYLE_CODE; break;
     case AMDT_TEXT: case AMDT_CODE_TEXT: case AMDT_HTML_TEXT:
         if (n->kind == AMDT_HTML_TEXT) ctx.style.flags |= AMDT_STYLE_LITERAL_HTML;

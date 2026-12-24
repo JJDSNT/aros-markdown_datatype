@@ -66,13 +66,13 @@ $(OUT)/.generated: native/markdown.conf $(GENMODULE)
 $(OUT)/start.o $(OUT)/end.o: $(OUT)/%.o: $(OUT)/.generated $(wildcard native/*.h include/*.h)
 	$(CC) $(NATIVE_CFLAGS) -Wno-unused -include $(MODULE)_libdefs.h -c $(OUT)/$(MODULE)_$*.c -o $@
 
-$(OUT)/markdownclass.o $(OUT)/view.o $(OUT)/gfxview.o $(OUT)/clip.o $(OUT)/link.o $(OUT)/search.o $(OUT)/document.o $(OUT)/libc.o $(OUT)/atomics.o: $(OUT)/%.o: native/%.c $(wildcard native/*.h include/*.h) $(OUT)/.generated
+$(OUT)/markdownclass.o $(OUT)/view.o $(OUT)/gfxview.o $(OUT)/clip.o $(OUT)/link.o $(OUT)/search.o $(OUT)/document.o $(OUT)/picture.o $(OUT)/libc.o $(OUT)/atomics.o: $(OUT)/%.o: native/%.c $(wildcard native/*.h include/*.h) $(OUT)/.generated
 	$(CC) $(NATIVE_CFLAGS) $(PROFILE_CFLAGS) -Werror -c $< -o $@
 
 $(OUT)/memory.o: native/memory.c native/memory_faults.h | $(OUT)/.generated
 	$(CC) $(NATIVE_CFLAGS) -fno-builtin -Werror -c $< -o $@
 
-OBJECTS = $(OUT)/start.o $(OUT)/markdownclass.o $(OUT)/clip.o $(OUT)/link.o $(OUT)/search.o $(OUT)/document.o $(VIEW_OBJECTS) $(OUT)/memory.o
+OBJECTS = $(OUT)/start.o $(OUT)/markdownclass.o $(OUT)/clip.o $(OUT)/link.o $(OUT)/search.o $(OUT)/document.o $(OUT)/picture.o $(VIEW_OBJECTS) $(OUT)/memory.o
 $(OUT)/$(MODULE).datatype: $(OBJECTS) $(VIEW) $(CORE) $(OUT)/end.o
 	$(CC) -nostartfiles -static $(OBJECTS) $(VIEW) $(CORE) $(PROFILE_LIBS) $(OUT)/end.o -Wl,-Map,$@.map -o $@.debug
 	@! grep -E 'lib(posixc|stdcio|stdc\+\+|png|z)\.a\(' $@.map || { echo "$@: see native/libc.c" >&2; rm $@.debug; exit 1; }

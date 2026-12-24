@@ -13,6 +13,9 @@ amdt_status amdt_viewer_create_bidi(const amdt_document *,const amdt_cairo_fonts
                                     uint32_t width,uint32_t height,const amdt_bidi_page_options *,
                                     amdt_viewer **);
 const amdt_cairo_bidi_page *amdt_viewer_bidi_page(const amdt_viewer *);
+/* Other pictures than those of the options, for the pages made from now on:
+ * amdt_viewer_refresh() makes one. What was there before must live until then. */
+void amdt_viewer_bidi_pictures(amdt_viewer *,const amdt_pictures *);
 /* The caret and the keyboard are the controller's: amdt_controller.h. */
 #define amdt_viewer_bidi_caret_get amdt_viewer_caret_get
 #define amdt_viewer_bidi_caret_set amdt_viewer_caret_set

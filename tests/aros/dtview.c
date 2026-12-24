@@ -1702,6 +1702,93 @@ static int is_open(struct Window *wanted)
     return w != NULL;
 }
 
+/* ---- pictures ---- */
+
+/* Where the pure colours of the test pictures are in the view: how many pixels,
+ * and the box round them. */
+struct Patch { int count, x1, y1, x2, y2; };
+enum { RED, GREEN, BLUE, MAGENTA, PATCHES };
+
+static int patches(struct Window *w, Object *o, struct Patch *patch)
+{
+    static const UBYTE pure[PATCHES][3] = { { 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 }, { 255, 0, 255 } };
+    struct IBox d = on_screen(w, o);
+    UBYTE *p = AllocVec(d.Width * d.Height * 3, MEMF_ANY), *q = p;
+    int x, y, k;
+    for (k = 0; k < PATCHES; ++k) patch[k] = (struct Patch){ 0, 9999, 9999, -1, -1 };
+    if (!p) return 0;
+    ReadPixelArray(p, 0, 0, d.Width * 3, w->RPort, d.Left, d.Top, d.Width, d.Height, RECTFMT_RGB);
+    for (y = 0; y < d.Height; ++y) for (x = 0; x < d.Width; ++x, q += 3)
+        for (k = 0; k < PATCHES; ++k)
+            if (abs(q[0] - pure[k][0]) + abs(q[1] - pure[k][1]) + abs(q[2] - pure[k][2]) < 48) {
+                struct Patch *a = &patch[k];
+                ++a->count;
+                if (x < a->x1) a->x1 = x;
+                if (x > a->x2) a->x2 = x;
+                if (y < a->y1) a->y1 = y;
+                if (y > a->y2) a->y2 = y;
+            }
+    FreeVec(p);
+    return 1;
+}
+
+static void picture_state(FILE *log, struct Window *w, Object *o, const char *part, const char *name, struct Patch *patch)
+{
+    struct IBox *d = (struct IBox *)get(o, DTA_Domain);
+    char file[64];
+    int k, quiet = settle(w, o);
+    patches(w, o, patch);
+    fprintf(log, "%s-%s\t%d\t%d\t%d\t%ld\t%08lx", name, part, quiet, is_rich(o), d->Width, (long)get(o, DTA_TopVert), (unsigned long)window_pixels(w, o));
+    for (k = 0; k < PATCHES; ++k) {
+        struct Patch *a = &patch[k];
+        fprintf(log, "\t%d:%dx%d", a->count, a->count ? a->x2 - a->x1 + 1 : 0, a->count ? a->y2 - a->y1 + 1 : 0);
+    }
+    fputc('\n', log); fflush(log);
+    snprintf(file, sizeof(file), "%s-%s", name, part);
+    shot(file);
+}
+
+/* Pictures are loaded while the document is shown already. */
+static void await(struct Window *w, Object *o, int colour, struct Patch *patch)
+{
+    int i;
+    for (i = 0; i < PATIENCE; i += 10) {
+        settle(w, o);
+        if (!patches(w, o, patch) || patch[colour].count) return;
+    }
+}
+
+static int depicted(const char *file, const char *name)
+{
+    struct Window *w = window();
+    FILE *log = fopen("SYS:out/pictures.txt", "a");
+    struct Patch at[PATCHES];
+    char input[256];
+    Object *o;
+    int full;
+    if (!w || !log || !(o = show(w, file))) return 20;
+    full = w->Width;
+    ActivateWindow(w);
+    host("focus", "search --onlyvisible --name AROS windowfocus mousemove 700 550");
+    await(w, o, GREEN, at); picture_state(log, w, o, "open", name, at);
+    resize(w, full - 200); resized(w, o, full - 200); picture_state(log, w, o, "narrow", name, at);
+    resize(w, full); resized(w, o, full); picture_state(log, w, o, "again", name, at);
+    snprintf(input, sizeof(input), "mousemove %d %d sleep 0.06 mousedown 1 sleep 0.06 mouseup 1 sleep 0.06 mousemove 700 550",
+             on_screen(w, o).Left + w->LeftEdge + (at[BLUE].x1 + at[BLUE].x2) / 2, on_screen(w, o).Top + w->TopEdge + (at[BLUE].y1 + at[BLUE].y2) / 2);
+    host("click", input); Delay(25); picture_state(log, w, o, "link", name, at);
+    trigger(w, o, STM_RETRACE, 1); picture_state(log, w, o, "back", name, at);
+    /* to another document with a picture, and back */
+    trigger(w, o, STM_NEXT_FIELD, 2);
+    trigger(w, o, STM_ACTIVATE_FIELD, 1);
+    { int i; for (i = 0; i < 100 && at[GREEN].count; ++i) { Delay(2); settle(w, o); patches(w, o, at); } }
+    await(w, o, RED, at); picture_state(log, w, o, "other", name, at);
+    trigger(w, o, STM_RETRACE, 1);
+    await(w, o, GREEN, at); picture_state(log, w, o, "home", name, at);
+    RemoveDTObject(w, o); DisposeDTObject(o); CloseWindow(w);
+    fclose(log);
+    return 0;
+}
+
 /* An own screen for the windows of the others, where the desktop has fewer
  * than 15 bits, as on the chipset of an Amiga. It stays until Ctrl-C. */
 static int screen(int depth)
@@ -2020,6 +2107,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "weblinks") && argc == 5) rc = weblinks(argv[2], argv[3], !strcmp(argv[4], "open"));
     else if (!strcmp(argv[1], "answers") && argc == 4) rc = answers(argv[2], argv[3], !strcmp(argv[3], "text"));
     else if (!strcmp(argv[1], "moves") && argc > 4) rc = moves(argv[2], argv[3], argc - 4, argv + 4);
+    else if (!strcmp(argv[1], "depicted") && argc == 4) rc = depicted(argv[2], argv[3]);
     else if (!strcmp(argv[1], "finds") && argc == 4) rc = finds(argv[2], argv[3]);
     else if (!strcmp(argv[1], "gotlink")) rc = gotlink(argv[2]);
     else if (!strcmp(argv[1], "links")) rc = links(argv[2]);

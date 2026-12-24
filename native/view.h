@@ -8,6 +8,7 @@
 #include "amdt.h"
 #include "amdt_controller.h"
 #include "amdt_action.h"
+#include "amdt_picture.h"
 
 /* The view of one object: the portable viewer, drawn by Cairo (view.c) or by
  * graphics.library (gfxview.c, which needs no semaphore but for its fonts).
@@ -53,9 +54,11 @@ struct ViewResult
 /* On a process: it can load fonts. Creates *view or changes its size, and
  * moves it to top/left first. AMDT_CANCELLED keeps the former state. Any
  * other failure means that this document, screen or system has no rich view
- * now: free the view and show text. */
-amdt_status ViewLayout(struct MarkdownView **view, const amdt_document *doc, struct Screen *screen, struct TextFont *font,
-                       LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable);
+ * now: free the view and show text. pictures: what there is of them, or NULL;
+ * another address than before has them all measured again. It must live until a
+ * later layout is done with another one, or the view is freed. */
+amdt_status ViewLayout(struct MarkdownView **view, const amdt_document *doc, const amdt_pictures *pictures, struct Screen *screen,
+                       struct TextFont *font, LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable);
 void        ViewFree(struct MarkdownView *view);
 void        ViewGetRange(struct MarkdownView *view, struct ViewRange *range);
 /* update: the window still shows what the last call drew. */

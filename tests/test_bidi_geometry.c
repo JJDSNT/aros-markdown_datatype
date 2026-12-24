@@ -25,7 +25,7 @@ static const amdt_hb_font *select_hb(void *ctx,amdt_style style,uint32_t candida
     if(candidate==1) f=cjk;
     *cookie=f; return f;
 }
-static const amdt_bidi_shape_fonts fonts={NULL,select_hb};
+static const amdt_bidi_shape_fonts fonts={NULL,select_hb,NULL,0};
 typedef struct {
     amdt_document *doc;
     amdt_display *display;

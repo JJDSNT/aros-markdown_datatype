@@ -1,19 +1,20 @@
 #ifndef AMDT_DISPLAY_H
 #define AMDT_DISPLAY_H
-#include "amdt_selection.h"
+#include "amdt_picture.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* Width-independent logical display projection of one prose block.
  * Valid scopes: paragraph, heading, table cell/header, or one explicit
- * direct inline group of a tight list item. One cell is its own scope. Code/HTML blocks, markers, images (except alt text), geometry
+ * direct inline group of a tight list item. One cell is its own scope. Code/HTML blocks, markers, geometry
  * and generated decorations are not projected. No reordered visual text.
  * Offsets are semantic UTF-8, NOT raw Markdown source offsets. */
 enum {
     AMDT_DISPLAY_SPACE=1u,   /* collapsed whitespace; possibly many leaves */
     AMDT_DISPLAY_HARD=2u,    /* structural Markdown hard break -> LF */
-    AMDT_DISPLAY_LITERAL=4u  /* inline code bytes, including literal tabs */
+    AMDT_DISPLAY_LITERAL=4u, /* inline code bytes, including literal tabs */
+    AMDT_DISPLAY_PICTURE=8u  /* U+FFFC in the place of all of an alternative text */
 };
 typedef enum { AMDT_DISPLAY_BEFORE, AMDT_DISPLAY_AFTER } amdt_display_affinity;
 
@@ -30,6 +31,7 @@ typedef struct {
     int (*cancel)(void *context); /* cooperative during projection construction */
     void *cancel_context;
     amdt_allocator allocator; /* context must outlive the projection */
+    const amdt_pictures *pictures; /* NULL: alternative texts */
 } amdt_display_options;
 
 typedef struct amdt_display amdt_display;
