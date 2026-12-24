@@ -1,7 +1,9 @@
 # The native profile, drawn by itself
 
-Date: 2026-12-24. State: **approved by the owner on 2026-12-24**, under the
-[conditions](#conditions-of-the-owner) below. The decision it answers is in
+Date: 2026-12-24. State: **done; results accepted and U19
+closed by the owner on 2026-12-24**, under the [conditions](#conditions-of-the-owner)
+below. What is left to qualify on m68k is in the
+[roadmap](native-next.md#functional-work) and holds nothing up. The decision it answers is in
 [native-next.md](native-next.md#decided-by-the-owner-on-2026-12-24).
 
 ## Goal
@@ -17,6 +19,23 @@ or FreeType linked in. The text of `text.datatype` stays as the contingency.
 - Memory: what `native` uses now is the measure.
 - Nothing is lost: selection, copying (`CHRS` and `UTF8`), links, going back,
   keyboard, printing, saving.
+
+## What it looks like
+
+An emulated A3000, 800x600 in 16 bits, `tests/fixtures/render.md`, the same window
+and the same place of the document. `native` draws the text in the font the user
+set, here `topaz` 8 and then `arial` 13; `md4a.datatype` (`34f1049a15`) chose a
+proportional font by itself.
+
+![native with topaz, native with arial, md4a.datatype](images/native-md4a-a3000.png)
+
+With 4 and 16 colours, 640x400, and part of the document selected:
+
+![native with 4 and with 16 colours](images/native-few-colours.png)
+
+Hosted AROS x86-64, `arial` 13:
+
+![native on x86-64](images/native-x86_64.png)
 
 ## What is there already
 

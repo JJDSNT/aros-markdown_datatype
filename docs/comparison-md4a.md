@@ -7,6 +7,10 @@ built here, outside the AROS tree and with a descriptor that takes files by
 name, and run in the same guest, window and documents as our class. Nothing of
 it is used here.
 
+**Since 2026-12-24 `native` draws by itself**: what the tables below say of it is
+of the text it showed until then. [Pictures side by side](native-graphics.md#what-it-looks-like)
+and [figures on m68k](renderer-comparison.md#on-m68k).
+
 **In short.** They are two answers to different questions. `md4a` is a small
 class for ISO-8859-1 documents, with only AROS beneath it, and it is proposed
 for AROS itself. This project is for documents in any script, with graphics

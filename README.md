@@ -56,6 +56,11 @@ memory and, in the rich profiles, a screen of fewer than 15 bits or no TrueType
 fonts.
 [Details](docs/build-profiles.md).
 
+![native on an emulated A3000 with two fonts, beside md4a.datatype](docs/images/native-md4a-a3000.png)
+
+Left and middle: `native` on an emulated Amiga 3000, with `topaz` and `arial`.
+Right: [`md4a.datatype`](docs/comparison-md4a.md), another Markdown class.
+
 ## Installing
 
 No release is published yet; build the class as below.
