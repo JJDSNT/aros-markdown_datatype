@@ -52,7 +52,7 @@ track B is qualified: see
 | Choice between the profiles for each system | `native` for classic Amigas; not settled for others |
 | Links with real browsers and mailers | tested with a program in their place |
 | Printing on a real printer | not run |
-| AutoDoc coverage and generator compatibility | **pending**: [documentation qualification](#autodoc-qualification) |
+| AutoDoc coverage and generator compatibility | **pending**, X1 corrected: [documentation qualification](#autodoc-qualification) |
 
 ### AutoDoc qualification
 
@@ -77,6 +77,17 @@ the INPUT and RETURN headings were not recognized; their content appeared
 under preceding headings. The recognized forms are INPUTS and RESULT.
 Record this for X1 follow-up; no change to that branch or PR without the
 owner's specific authorization.
+
+**X1 follow-up, corrected 2026-12-24**, authorized by the owner. The patches of X1
+now live here, in [`upstream/text-marked-text`](../upstream/README.md), and the third one
+corrects the two headings and the end of the comment, which `gendoc.py` did not
+find either: the comment after it came into SEE ALSO. Only the comment
+changes. [`research/marked-text/autodoc.py`](../research/marked-text/autodoc.py) runs
+the unmodified `gendoc.py` on the patched source: the six sections are recognized, and each has
+all of its text and nothing else; without the third patch the same check
+finds the defects. The local branch `text-marked-text` has the correction.
+**Pending:** PR 2900 does not have it, and waits for the owner's word. The rest
+of this qualification, the class's own interface, is not begun.
 
 The shared [aros-sdk AutoDoc guideline](https://github.com/JJDSNT/aros-sdk/blob/main/AUTODOCS.md)
 records the generator's exact scope and the qualification method. The examined

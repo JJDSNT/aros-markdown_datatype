@@ -1,0 +1,652 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jaime Dias <jaimejosediasnt@gmail.com>
+Date: Thu, 24 Dec 2026 03:37:39 -0300
+Subject: [PATCH 1/2] crosstools: correct the atomic functions of libgcc for
+ m68k
+
+aros-atomic.c, which all our GCC patches add to libgcc, takes a CAS that
+succeeded for one that failed: it compares what CAS gives back with the new
+value instead of the old one, and tries again. The next turn reads the value
+just stored, returns it as the previous one, and the caller begins once more.
+Every __sync_ operation that changes the value therefore never returns.
+
+The file was also compiled with -mcpu=68020 into the libgcc for the 68000,
+which has no CAS.
+
+Exchange with interrupts disabled instead, as compiler/pthread does on m68k,
+and compile the file for the processor of its multilib. Only code for the
+68000 and 68010 calls these functions: for a 68020 or later GCC uses CAS
+itself, as before. The file is the same in the nine patches.
+---
+ tools/crosstools/gnu/gcc-10.5.0-aros.diff | 40 +++++++++++++----------
+ tools/crosstools/gnu/gcc-11.2.0-aros.diff | 40 +++++++++++++----------
+ tools/crosstools/gnu/gcc-12.2.0-aros.diff | 40 +++++++++++++----------
+ tools/crosstools/gnu/gcc-13.5.0-aros.diff | 40 +++++++++++++----------
+ tools/crosstools/gnu/gcc-15.2.0-aros.diff | 40 +++++++++++++----------
+ tools/crosstools/gnu/gcc-16.2.0-aros.diff | 40 +++++++++++++----------
+ tools/crosstools/gnu/gcc-6.5.0-aros.diff  | 40 +++++++++++++----------
+ tools/crosstools/gnu/gcc-8.3.0-aros.diff  | 40 +++++++++++++----------
+ tools/crosstools/gnu/gcc-9.5.0-aros.diff  | 40 +++++++++++++----------
+ 9 files changed, 207 insertions(+), 153 deletions(-)
+
+diff --git a/tools/crosstools/gnu/gcc-10.5.0-aros.diff b/tools/crosstools/gnu/gcc-10.5.0-aros.diff
+index bdd83e7434b5224d87c45d82159c7f9853d1ad18..161084f8a782b8412eed949374a754807674d5c8 100644
+--- a/tools/crosstools/gnu/gcc-10.5.0-aros.diff
++++ b/tools/crosstools/gnu/gcc-10.5.0-aros.diff
+@@ -1631,7 +1631,7 @@ diff -ruN gcc-10.5.0/libgcc/config/arm/t-aros gcc-10.5.0.aros/libgcc/config/arm/
+ diff -ruN gcc-10.5.0/libgcc/config/m68k/aros-atomic.c gcc-10.5.0.aros/libgcc/config/m68k/aros-atomic.c
+ --- gcc-10.5.0/libgcc/config/m68k/aros-atomic.c	1970-01-01 00:00:00.000000000 +0000
+ +++ gcc-10.5.0.aros/libgcc/config/m68k/aros-atomic.c	2020-12-27 16:58:14.310000000 +0000
+-@@ -0,0 +1,204 @@
++@@ -0,0 +1,210 @@
+ +/* AROS-specific atomic operations for m68k AROS.
+ +   Copyright (C) 2019 Free Software Foundation, Inc.
+ +   Based on code contributed by CodeSourcery for ARM EABI Linux.
+@@ -1663,25 +1663,31 @@ diff -ruN gcc-10.5.0/libgcc/config/m68k/aros-atomic.c gcc-10.5.0.aros/libgcc/con
+ +
+ +#include <stdbool.h>
+ +
+-+/* Helper to compare-and-exchange a 32-bit value.  */
+-+#define __aros_atomic_m68k_cmpxchg(mem, oldval, newval, result)			\
+-+	__asm__ __volatile__("casl %0,%2,%1"			\
+-+			     : "=d" (result), "=m" (*mem)		\
+-+			     : "d" (newval), "0" (oldval), "m" (*mem))
+++/* Compare and exchange of a 32-bit value; returns the previous value.
+ +
+++   With interrupts disabled, because CAS does not exist on a 68000 or 68010
+++   and its locked bus cycle is not to be used on the memory of an Amiga. This
+++   file is also in the libgcc for those processors. There is one processor, so
+++   nothing else can run in between, and it works in interrupts as well.
+++   ExecBase is at address 4; Disable() and Enable() are at -120 and -126. They
+++   nest and keep all registers. Not for code that runs before ExecBase is set.
+++   For a 68020 or later GCC uses CAS itself and does not call this.  */
+ +static inline unsigned
+ +__aros_atomic_cmpxchg (unsigned *mem, unsigned oldval, unsigned newval)
+ +{
+-+  unsigned curval, result;
+-+
+-+  for (;;) {
+-+    curval = *mem;
+-+    if (curval != oldval)
+-+      return curval;
+-+    __aros_atomic_m68k_cmpxchg(mem, curval, newval, result);
+-+    if (result == newval)
+-+      return curval;
+-+  }
+++  unsigned curval;
+++
+++  __asm__ __volatile__ ("movel 4.w,%%a6\n\t"
+++			"jsr %%a6@(-120)\n\t"
+++			"movel %1,%0\n\t"
+++			"cmpl %2,%0\n\t"
+++			"bne 1f\n\t"
+++			"movel %3,%1\n"
+++			"1:\tjsr %%a6@(-126)"
+++			: "=&d" (curval), "+m" (*mem)
+++			: "d" (oldval), "d" (newval)
+++			: "d0", "d1", "a0", "a1", "a6", "cc", "memory");
+++  return curval;
+ +}
+ +
+ +#define HIDDEN __attribute__ ((visibility ("hidden")))
+@@ -1842,7 +1848,7 @@ diff -ruN gcc-10.5.0/libgcc/config/m68k/t-aros gcc-10.5.0.aros/libgcc/config/m68
+ @@ -0,0 +1,4 @@
+ +
+ +aros-atomic.o: $(srcdir)/config/m68k/aros-atomic.c
+-+	$(gcc_compile) -mcpu=68020 -c $<
+++	$(gcc_compile) -c $<
+ +libgcc-objects += aros-atomic.o
+ diff -ruN gcc-10.5.0/libgcc/config.host gcc-10.5.0.aros/libgcc/config.host
+ --- gcc-10.5.0/libgcc/config.host	2023-07-07 07:08:21.391194050 +0000
+diff --git a/tools/crosstools/gnu/gcc-11.2.0-aros.diff b/tools/crosstools/gnu/gcc-11.2.0-aros.diff
+index 4d776aff3351b911bbc02f16ab7e3ff21e42d37d..ca27998df405a2cfe25bef95d9904fb1222145f0 100644
+--- a/tools/crosstools/gnu/gcc-11.2.0-aros.diff
++++ b/tools/crosstools/gnu/gcc-11.2.0-aros.diff
+@@ -1412,7 +1412,7 @@ diff -ruN gcc-11.2.0/libgcc/config/arm/t-aros gcc-11.2.0.aros/libgcc/config/arm/
+ diff -ruN gcc-11.2.0/libgcc/config/m68k/aros-atomic.c gcc-11.2.0.aros/libgcc/config/m68k/aros-atomic.c
+ --- gcc-11.2.0/libgcc/config/m68k/aros-atomic.c	1970-01-01 00:00:00.000000000 +0000
+ +++ gcc-11.2.0.aros/libgcc/config/m68k/aros-atomic.c	2020-12-27 16:58:14.310000000 +0000
+-@@ -0,0 +1,204 @@
++@@ -0,0 +1,210 @@
+ +/* AROS-specific atomic operations for m68k AROS.
+ +   Copyright (C) 2019 Free Software Foundation, Inc.
+ +   Based on code contributed by CodeSourcery for ARM EABI Linux.
+@@ -1444,25 +1444,31 @@ diff -ruN gcc-11.2.0/libgcc/config/m68k/aros-atomic.c gcc-11.2.0.aros/libgcc/con
+ +
+ +#include <stdbool.h>
+ +
+-+/* Helper to compare-and-exchange a 32-bit value.  */
+-+#define __aros_atomic_m68k_cmpxchg(mem, oldval, newval, result)			\
+-+	__asm__ __volatile__("casl %0,%2,%1"			\
+-+			     : "=d" (result), "=m" (*mem)		\
+-+			     : "d" (newval), "0" (oldval), "m" (*mem))
+++/* Compare and exchange of a 32-bit value; returns the previous value.
+ +
+++   With interrupts disabled, because CAS does not exist on a 68000 or 68010
+++   and its locked bus cycle is not to be used on the memory of an Amiga. This
+++   file is also in the libgcc for those processors. There is one processor, so
+++   nothing else can run in between, and it works in interrupts as well.
+++   ExecBase is at address 4; Disable() and Enable() are at -120 and -126. They
+++   nest and keep all registers. Not for code that runs before ExecBase is set.
+++   For a 68020 or later GCC uses CAS itself and does not call this.  */
+ +static inline unsigned
+ +__aros_atomic_cmpxchg (unsigned *mem, unsigned oldval, unsigned newval)
+ +{
+-+  unsigned curval, result;
+-+
+-+  for (;;) {
+-+    curval = *mem;
+-+    if (curval != oldval)
+-+      return curval;
+-+    __aros_atomic_m68k_cmpxchg(mem, curval, newval, result);
+-+    if (result == newval)
+-+      return curval;
+-+  }
+++  unsigned curval;
+++
+++  __asm__ __volatile__ ("movel 4.w,%%a6\n\t"
+++			"jsr %%a6@(-120)\n\t"
+++			"movel %1,%0\n\t"
+++			"cmpl %2,%0\n\t"
+++			"bne 1f\n\t"
+++			"movel %3,%1\n"
+++			"1:\tjsr %%a6@(-126)"
+++			: "=&d" (curval), "+m" (*mem)
+++			: "d" (oldval), "d" (newval)
+++			: "d0", "d1", "a0", "a1", "a6", "cc", "memory");
+++  return curval;
+ +}
+ +
+ +#define HIDDEN __attribute__ ((visibility ("hidden")))
+@@ -1623,7 +1629,7 @@ diff -ruN gcc-11.2.0/libgcc/config/m68k/t-aros gcc-11.2.0.aros/libgcc/config/m68
+ @@ -0,0 +1,4 @@
+ +
+ +aros-atomic.o: $(srcdir)/config/m68k/aros-atomic.c
+-+	$(gcc_compile) -mcpu=68020 -c $<
+++	$(gcc_compile) -c $<
+ +libgcc-objects += aros-atomic.o
+ diff -ruN gcc-11.2.0/libgcc/config.host gcc-11.2.0.aros/libgcc/config.host
+ --- gcc-11.2.0/libgcc/config.host	2021-07-28 06:55:08.752307785 +0000
+diff --git a/tools/crosstools/gnu/gcc-12.2.0-aros.diff b/tools/crosstools/gnu/gcc-12.2.0-aros.diff
+index 2321c9a6416db3584897d21fa4d2bc858d3e9ad4..3ed12d9de3e57c2f2286c7a922fbd9122faf0d8a 100644
+--- a/tools/crosstools/gnu/gcc-12.2.0-aros.diff
++++ b/tools/crosstools/gnu/gcc-12.2.0-aros.diff
+@@ -1412,7 +1412,7 @@ diff -ruN gcc-12.2.0/libgcc/config/arm/t-aros gcc-12.2.0.aros/libgcc/config/arm/
+ diff -ruN gcc-12.2.0/libgcc/config/m68k/aros-atomic.c gcc-12.2.0.aros/libgcc/config/m68k/aros-atomic.c
+ --- gcc-12.2.0/libgcc/config/m68k/aros-atomic.c	1970-01-01 00:00:00.000000000 +0000
+ +++ gcc-12.2.0.aros/libgcc/config/m68k/aros-atomic.c	2020-12-27 16:58:14.310000000 +0000
+-@@ -0,0 +1,204 @@
++@@ -0,0 +1,210 @@
+ +/* AROS-specific atomic operations for m68k AROS.
+ +   Copyright (C) 2019 Free Software Foundation, Inc.
+ +   Based on code contributed by CodeSourcery for ARM EABI Linux.
+@@ -1444,25 +1444,31 @@ diff -ruN gcc-12.2.0/libgcc/config/m68k/aros-atomic.c gcc-12.2.0.aros/libgcc/con
+ +
+ +#include <stdbool.h>
+ +
+-+/* Helper to compare-and-exchange a 32-bit value.  */
+-+#define __aros_atomic_m68k_cmpxchg(mem, oldval, newval, result)			\
+-+	__asm__ __volatile__("casl %0,%2,%1"			\
+-+			     : "=d" (result), "=m" (*mem)		\
+-+			     : "d" (newval), "0" (oldval), "m" (*mem))
+++/* Compare and exchange of a 32-bit value; returns the previous value.
+ +
+++   With interrupts disabled, because CAS does not exist on a 68000 or 68010
+++   and its locked bus cycle is not to be used on the memory of an Amiga. This
+++   file is also in the libgcc for those processors. There is one processor, so
+++   nothing else can run in between, and it works in interrupts as well.
+++   ExecBase is at address 4; Disable() and Enable() are at -120 and -126. They
+++   nest and keep all registers. Not for code that runs before ExecBase is set.
+++   For a 68020 or later GCC uses CAS itself and does not call this.  */
+ +static inline unsigned
+ +__aros_atomic_cmpxchg (unsigned *mem, unsigned oldval, unsigned newval)
+ +{
+-+  unsigned curval, result;
+-+
+-+  for (;;) {
+-+    curval = *mem;
+-+    if (curval != oldval)
+-+      return curval;
+-+    __aros_atomic_m68k_cmpxchg(mem, curval, newval, result);
+-+    if (result == newval)
+-+      return curval;
+-+  }
+++  unsigned curval;
+++
+++  __asm__ __volatile__ ("movel 4.w,%%a6\n\t"
+++			"jsr %%a6@(-120)\n\t"
+++			"movel %1,%0\n\t"
+++			"cmpl %2,%0\n\t"
+++			"bne 1f\n\t"
+++			"movel %3,%1\n"
+++			"1:\tjsr %%a6@(-126)"
+++			: "=&d" (curval), "+m" (*mem)
+++			: "d" (oldval), "d" (newval)
+++			: "d0", "d1", "a0", "a1", "a6", "cc", "memory");
+++  return curval;
+ +}
+ +
+ +#define HIDDEN __attribute__ ((visibility ("hidden")))
+@@ -1623,7 +1629,7 @@ diff -ruN gcc-12.2.0/libgcc/config/m68k/t-aros gcc-12.2.0.aros/libgcc/config/m68
+ @@ -0,0 +1,4 @@
+ +
+ +aros-atomic.o: $(srcdir)/config/m68k/aros-atomic.c
+-+	$(gcc_compile) -mcpu=68020 -c $<
+++	$(gcc_compile) -c $<
+ +libgcc-objects += aros-atomic.o
+ diff -ruN gcc-12.2.0/libgcc/config.host gcc-12.2.0.aros/libgcc/config.host
+ --- gcc-12.2.0/libgcc/config.host	2022-08-19 08:09:54.664689148 +0000
+diff --git a/tools/crosstools/gnu/gcc-13.5.0-aros.diff b/tools/crosstools/gnu/gcc-13.5.0-aros.diff
+index fd178c876f089a6dd69b59756ee954abf8dd7a1c..4cd765825955d11f678b28309c3b6eca639f7ad8 100644
+--- a/tools/crosstools/gnu/gcc-13.5.0-aros.diff
++++ b/tools/crosstools/gnu/gcc-13.5.0-aros.diff
+@@ -1454,7 +1454,7 @@ diff -ruN gcc-13.5.0/libgcc/config/arm/t-aros gcc-13.5.0.aros/libgcc/config/arm/
+ diff -ruN gcc-13.5.0/libgcc/config/m68k/aros-atomic.c gcc-13.5.0.aros/libgcc/config/m68k/aros-atomic.c
+ --- gcc-13.5.0/libgcc/config/m68k/aros-atomic.c	1970-01-01 00:00:00.000000000 +0000
+ +++ gcc-13.5.0.aros/libgcc/config/m68k/aros-atomic.c	2020-12-27 16:58:14.310000000 +0000
+-@@ -0,0 +1,204 @@
++@@ -0,0 +1,210 @@
+ +/* AROS-specific atomic operations for m68k AROS.
+ +   Copyright (C) 2019 Free Software Foundation, Inc.
+ +   Based on code contributed by CodeSourcery for ARM EABI Linux.
+@@ -1486,25 +1486,31 @@ diff -ruN gcc-13.5.0/libgcc/config/m68k/aros-atomic.c gcc-13.5.0.aros/libgcc/con
+ +
+ +#include <stdbool.h>
+ +
+-+/* Helper to compare-and-exchange a 32-bit value.  */
+-+#define __aros_atomic_m68k_cmpxchg(mem, oldval, newval, result)			\
+-+	__asm__ __volatile__("casl %0,%2,%1"			\
+-+			     : "=d" (result), "=m" (*mem)		\
+-+			     : "d" (newval), "0" (oldval), "m" (*mem))
+++/* Compare and exchange of a 32-bit value; returns the previous value.
+ +
+++   With interrupts disabled, because CAS does not exist on a 68000 or 68010
+++   and its locked bus cycle is not to be used on the memory of an Amiga. This
+++   file is also in the libgcc for those processors. There is one processor, so
+++   nothing else can run in between, and it works in interrupts as well.
+++   ExecBase is at address 4; Disable() and Enable() are at -120 and -126. They
+++   nest and keep all registers. Not for code that runs before ExecBase is set.
+++   For a 68020 or later GCC uses CAS itself and does not call this.  */
+ +static inline unsigned
+ +__aros_atomic_cmpxchg (unsigned *mem, unsigned oldval, unsigned newval)
+ +{
+-+  unsigned curval, result;
+-+
+-+  for (;;) {
+-+    curval = *mem;
+-+    if (curval != oldval)
+-+      return curval;
+-+    __aros_atomic_m68k_cmpxchg(mem, curval, newval, result);
+-+    if (result == newval)
+-+      return curval;
+-+  }
+++  unsigned curval;
+++
+++  __asm__ __volatile__ ("movel 4.w,%%a6\n\t"
+++			"jsr %%a6@(-120)\n\t"
+++			"movel %1,%0\n\t"
+++			"cmpl %2,%0\n\t"
+++			"bne 1f\n\t"
+++			"movel %3,%1\n"
+++			"1:\tjsr %%a6@(-126)"
+++			: "=&d" (curval), "+m" (*mem)
+++			: "d" (oldval), "d" (newval)
+++			: "d0", "d1", "a0", "a1", "a6", "cc", "memory");
+++  return curval;
+ +}
+ +
+ +#define HIDDEN __attribute__ ((visibility ("hidden")))
+@@ -1665,7 +1671,7 @@ diff -ruN gcc-13.5.0/libgcc/config/m68k/t-aros gcc-13.5.0.aros/libgcc/config/m68
+ @@ -0,0 +1,4 @@
+ +
+ +aros-atomic.o: $(srcdir)/config/m68k/aros-atomic.c
+-+	$(gcc_compile) -mcpu=68020 -c $<
+++	$(gcc_compile) -c $<
+ +libgcc-objects += aros-atomic.o
+ diff -ruN gcc-13.5.0/libgcc/config.host gcc-13.5.0.aros/libgcc/config.host
+ --- gcc-13.5.0/libgcc/config.host	2025-06-05 16:03:02.000000000 +0000
+diff --git a/tools/crosstools/gnu/gcc-15.2.0-aros.diff b/tools/crosstools/gnu/gcc-15.2.0-aros.diff
+index 46c7c04865f858b3003fc3170000c94f17d04378..09b84b4ee5434f1d7c9d8e8aaba1c66c910d5508 100644
+--- a/tools/crosstools/gnu/gcc-15.2.0-aros.diff
++++ b/tools/crosstools/gnu/gcc-15.2.0-aros.diff
+@@ -1469,7 +1469,7 @@ diff -ruN gcc-15.2.0/libgcc/config/arm/t-aros gcc-15.2.0.aros/libgcc/config/arm/
+ diff -ruN gcc-15.2.0/libgcc/config/m68k/aros-atomic.c gcc-15.2.0.aros/libgcc/config/m68k/aros-atomic.c
+ --- gcc-15.2.0/libgcc/config/m68k/aros-atomic.c	1970-01-01 00:00:00.000000000 +0000
+ +++ gcc-15.2.0.aros/libgcc/config/m68k/aros-atomic.c	2020-12-27 16:58:14.310000000 +0000
+-@@ -0,0 +1,204 @@
++@@ -0,0 +1,210 @@
+ +/* AROS-specific atomic operations for m68k AROS.
+ +   Copyright (C) 2019 Free Software Foundation, Inc.
+ +   Based on code contributed by CodeSourcery for ARM EABI Linux.
+@@ -1501,25 +1501,31 @@ diff -ruN gcc-15.2.0/libgcc/config/m68k/aros-atomic.c gcc-15.2.0.aros/libgcc/con
+ +
+ +#include <stdbool.h>
+ +
+-+/* Helper to compare-and-exchange a 32-bit value.  */
+-+#define __aros_atomic_m68k_cmpxchg(mem, oldval, newval, result)			\
+-+	__asm__ __volatile__("casl %0,%2,%1"			\
+-+			     : "=d" (result), "=m" (*mem)		\
+-+			     : "d" (newval), "0" (oldval), "m" (*mem))
+++/* Compare and exchange of a 32-bit value; returns the previous value.
+ +
+++   With interrupts disabled, because CAS does not exist on a 68000 or 68010
+++   and its locked bus cycle is not to be used on the memory of an Amiga. This
+++   file is also in the libgcc for those processors. There is one processor, so
+++   nothing else can run in between, and it works in interrupts as well.
+++   ExecBase is at address 4; Disable() and Enable() are at -120 and -126. They
+++   nest and keep all registers. Not for code that runs before ExecBase is set.
+++   For a 68020 or later GCC uses CAS itself and does not call this.  */
+ +static inline unsigned
+ +__aros_atomic_cmpxchg (unsigned *mem, unsigned oldval, unsigned newval)
+ +{
+-+  unsigned curval, result;
+-+
+-+  for (;;) {
+-+    curval = *mem;
+-+    if (curval != oldval)
+-+      return curval;
+-+    __aros_atomic_m68k_cmpxchg(mem, curval, newval, result);
+-+    if (result == newval)
+-+      return curval;
+-+  }
+++  unsigned curval;
+++
+++  __asm__ __volatile__ ("movel 4.w,%%a6\n\t"
+++			"jsr %%a6@(-120)\n\t"
+++			"movel %1,%0\n\t"
+++			"cmpl %2,%0\n\t"
+++			"bne 1f\n\t"
+++			"movel %3,%1\n"
+++			"1:\tjsr %%a6@(-126)"
+++			: "=&d" (curval), "+m" (*mem)
+++			: "d" (oldval), "d" (newval)
+++			: "d0", "d1", "a0", "a1", "a6", "cc", "memory");
+++  return curval;
+ +}
+ +
+ +#define HIDDEN __attribute__ ((visibility ("hidden")))
+@@ -1680,7 +1686,7 @@ diff -ruN gcc-15.2.0/libgcc/config/m68k/t-aros gcc-15.2.0.aros/libgcc/config/m68
+ @@ -0,0 +1,4 @@
+ +
+ +aros-atomic.o: $(srcdir)/config/m68k/aros-atomic.c
+-+	$(gcc_compile) -mcpu=68020 -c $<
+++	$(gcc_compile) -c $<
+ +libgcc-objects += aros-atomic.o
+ diff -ruN gcc-15.2.0/libgcc/config.host gcc-15.2.0.aros/libgcc/config.host
+ --- gcc-15.2.0/libgcc/config.host	2025-08-08 06:51:44.833420855 +0000
+diff --git a/tools/crosstools/gnu/gcc-16.2.0-aros.diff b/tools/crosstools/gnu/gcc-16.2.0-aros.diff
+index 0a6c5f7053f9c7c799679465f2e70aed78925252..b8ff7c2a8f54a8a15481b8b1f94b668c1e9c84fb 100644
+--- a/tools/crosstools/gnu/gcc-16.2.0-aros.diff
++++ b/tools/crosstools/gnu/gcc-16.2.0-aros.diff
+@@ -1616,7 +1616,7 @@ diff -ruN gcc-16.2.0/libgcc/config/arm/t-aros gcc-16.2.0.aros/libgcc/config/arm/
+ diff -ruN gcc-16.2.0/libgcc/config/m68k/aros-atomic.c gcc-16.2.0.aros/libgcc/config/m68k/aros-atomic.c
+ --- gcc-16.2.0/libgcc/config/m68k/aros-atomic.c	1970-01-01 00:00:00.000000000 +0000
+ +++ gcc-16.2.0.aros/libgcc/config/m68k/aros-atomic.c	2020-12-27 16:58:14.310000000 +0000
+-@@ -0,0 +1,204 @@
++@@ -0,0 +1,210 @@
+ +/* AROS-specific atomic operations for m68k AROS.
+ +   Copyright (C) 2019 Free Software Foundation, Inc.
+ +   Based on code contributed by CodeSourcery for ARM EABI Linux.
+@@ -1648,25 +1648,31 @@ diff -ruN gcc-16.2.0/libgcc/config/m68k/aros-atomic.c gcc-16.2.0.aros/libgcc/con
+ +
+ +#include <stdbool.h>
+ +
+-+/* Helper to compare-and-exchange a 32-bit value.  */
+-+#define __aros_atomic_m68k_cmpxchg(mem, oldval, newval, result)			\
+-+	__asm__ __volatile__("casl %0,%2,%1"			\
+-+			     : "=d" (result), "=m" (*mem)		\
+-+			     : "d" (newval), "0" (oldval), "m" (*mem))
+++/* Compare and exchange of a 32-bit value; returns the previous value.
+ +
+++   With interrupts disabled, because CAS does not exist on a 68000 or 68010
+++   and its locked bus cycle is not to be used on the memory of an Amiga. This
+++   file is also in the libgcc for those processors. There is one processor, so
+++   nothing else can run in between, and it works in interrupts as well.
+++   ExecBase is at address 4; Disable() and Enable() are at -120 and -126. They
+++   nest and keep all registers. Not for code that runs before ExecBase is set.
+++   For a 68020 or later GCC uses CAS itself and does not call this.  */
+ +static inline unsigned
+ +__aros_atomic_cmpxchg (unsigned *mem, unsigned oldval, unsigned newval)
+ +{
+-+  unsigned curval, result;
+-+
+-+  for (;;) {
+-+    curval = *mem;
+-+    if (curval != oldval)
+-+      return curval;
+-+    __aros_atomic_m68k_cmpxchg(mem, curval, newval, result);
+-+    if (result == newval)
+-+      return curval;
+-+  }
+++  unsigned curval;
+++
+++  __asm__ __volatile__ ("movel 4.w,%%a6\n\t"
+++			"jsr %%a6@(-120)\n\t"
+++			"movel %1,%0\n\t"
+++			"cmpl %2,%0\n\t"
+++			"bne 1f\n\t"
+++			"movel %3,%1\n"
+++			"1:\tjsr %%a6@(-126)"
+++			: "=&d" (curval), "+m" (*mem)
+++			: "d" (oldval), "d" (newval)
+++			: "d0", "d1", "a0", "a1", "a6", "cc", "memory");
+++  return curval;
+ +}
+ +
+ +#define HIDDEN __attribute__ ((visibility ("hidden")))
+@@ -1827,7 +1833,7 @@ diff -ruN gcc-16.2.0/libgcc/config/m68k/t-aros gcc-16.2.0.aros/libgcc/config/m68
+ @@ -0,0 +1,4 @@
+ +
+ +aros-atomic.o: $(srcdir)/config/m68k/aros-atomic.c
+-+	$(gcc_compile) -mcpu=68020 -c $<
+++	$(gcc_compile) -c $<
+ +libgcc-objects += aros-atomic.o
+ diff -ruN gcc-16.2.0/libgcc/config.host gcc-16.2.0.aros/libgcc/config.host
+ --- gcc-16.2.0/libgcc/config.host	2026-08-07 07:46:09.988749343 +0000
+diff --git a/tools/crosstools/gnu/gcc-6.5.0-aros.diff b/tools/crosstools/gnu/gcc-6.5.0-aros.diff
+index d49962a9d869ac53aa6dd7359512bfb612e56fdb..5768ad4cbc8f5d897606164ad17c690d44f3a9c1 100644
+--- a/tools/crosstools/gnu/gcc-6.5.0-aros.diff
++++ b/tools/crosstools/gnu/gcc-6.5.0-aros.diff
+@@ -1306,7 +1306,7 @@ diff -ruN gcc-6.5.0/libgcc/config/arm/t-aros gcc-6.5.0.aros/libgcc/config/arm/t-
+ diff -ruN gcc-6.5.0/libgcc/config/m68k/aros-atomic.c gcc-6.5.0.aros/libgcc/config/m68k/aros-atomic.c
+ --- gcc-6.5.0/libgcc/config/m68k/aros-atomic.c	1970-01-01 00:00:00.000000000 +0000
+ +++ gcc-6.5.0.aros/libgcc/config/m68k/aros-atomic.c	2019-03-01 02:31:13.371291400 +0000
+-@@ -0,0 +1,204 @@
++@@ -0,0 +1,210 @@
+ +/* AROS-specific atomic operations for m68k AROS.
+ +   Copyright (C) 2019 Free Software Foundation, Inc.
+ +   Based on code contributed by CodeSourcery for ARM EABI Linux.
+@@ -1338,25 +1338,31 @@ diff -ruN gcc-6.5.0/libgcc/config/m68k/aros-atomic.c gcc-6.5.0.aros/libgcc/confi
+ +
+ +#include <stdbool.h>
+ +
+-+/* Helper to compare-and-exchange a 32-bit value.  */
+-+#define __aros_atomic_m68k_cmpxchg(mem, oldval, newval, result)			\
+-+	__asm__ __volatile__("casl %0,%2,%1"			\
+-+			     : "=d" (result), "=m" (*mem)		\
+-+			     : "d" (newval), "0" (oldval), "m" (*mem))
+++/* Compare and exchange of a 32-bit value; returns the previous value.
+ +
+++   With interrupts disabled, because CAS does not exist on a 68000 or 68010
+++   and its locked bus cycle is not to be used on the memory of an Amiga. This
+++   file is also in the libgcc for those processors. There is one processor, so
+++   nothing else can run in between, and it works in interrupts as well.
+++   ExecBase is at address 4; Disable() and Enable() are at -120 and -126. They
+++   nest and keep all registers. Not for code that runs before ExecBase is set.
+++   For a 68020 or later GCC uses CAS itself and does not call this.  */
+ +static inline unsigned
+ +__aros_atomic_cmpxchg (unsigned *mem, unsigned oldval, unsigned newval)
+ +{
+-+  unsigned curval, result;
+-+
+-+  for (;;) {
+-+    curval = *mem;
+-+    if (curval != oldval)
+-+      return curval;
+-+    __aros_atomic_m68k_cmpxchg(mem, curval, newval, result);
+-+    if (result == newval)
+-+      return curval;
+-+  }
+++  unsigned curval;
+++
+++  __asm__ __volatile__ ("movel 4.w,%%a6\n\t"
+++			"jsr %%a6@(-120)\n\t"
+++			"movel %1,%0\n\t"
+++			"cmpl %2,%0\n\t"
+++			"bne 1f\n\t"
+++			"movel %3,%1\n"
+++			"1:\tjsr %%a6@(-126)"
+++			: "=&d" (curval), "+m" (*mem)
+++			: "d" (oldval), "d" (newval)
+++			: "d0", "d1", "a0", "a1", "a6", "cc", "memory");
+++  return curval;
+ +}
+ +
+ +#define HIDDEN __attribute__ ((visibility ("hidden")))
+@@ -1540,7 +1546,7 @@ diff -ruN gcc-6.5.0/libgcc/config/m68k/t-aros gcc-6.5.0.aros/libgcc/config/m68k/
+ @@ -0,0 +1,4 @@
+ +
+ +aros-atomic.o: $(srcdir)/config/m68k/aros-atomic.c
+-+	$(gcc_compile) -mcpu=68020 -c $<
+++	$(gcc_compile) -c $<
+ +libgcc-objects += aros-atomic.o
+ diff -ruN gcc-6.5.0/libgcc/config.host gcc-6.5.0.aros/libgcc/config.host
+ --- gcc-6.5.0/libgcc/config.host	2017-11-21 09:41:34.000000000 +0000
+diff --git a/tools/crosstools/gnu/gcc-8.3.0-aros.diff b/tools/crosstools/gnu/gcc-8.3.0-aros.diff
+index e4e2dd772c27a94ad76ce26ed526a90b8211fa52..efdf5cb730d7326a732b6654d96ad30e408a9048 100644
+--- a/tools/crosstools/gnu/gcc-8.3.0-aros.diff
++++ b/tools/crosstools/gnu/gcc-8.3.0-aros.diff
+@@ -1470,7 +1470,7 @@ diff -ruN gcc-8.3.0/libgcc/config/arm/t-aros gcc-8.3.0.aros/libgcc/config/arm/t-
+ diff -ruN gcc-8.3.0/libgcc/config/m68k/aros-atomic.c gcc-8.3.0.aros/libgcc/config/m68k/aros-atomic.c
+ --- gcc-8.3.0/libgcc/config/m68k/aros-atomic.c	1970-01-01 00:00:00.000000000 +0000
+ +++ gcc-8.3.0.aros/libgcc/config/m68k/aros-atomic.c	2019-04-14 20:44:31.586676100 +0000
+-@@ -0,0 +1,204 @@
++@@ -0,0 +1,210 @@
+ +/* AROS-specific atomic operations for m68k AROS.
+ +   Copyright (C) 2019 Free Software Foundation, Inc.
+ +   Based on code contributed by CodeSourcery for ARM EABI Linux.
+@@ -1502,25 +1502,31 @@ diff -ruN gcc-8.3.0/libgcc/config/m68k/aros-atomic.c gcc-8.3.0.aros/libgcc/confi
+ +
+ +#include <stdbool.h>
+ +
+-+/* Helper to compare-and-exchange a 32-bit value.  */
+-+#define __aros_atomic_m68k_cmpxchg(mem, oldval, newval, result)			\
+-+	__asm__ __volatile__("casl %0,%2,%1"			\
+-+			     : "=d" (result), "=m" (*mem)		\
+-+			     : "d" (newval), "0" (oldval), "m" (*mem))
+++/* Compare and exchange of a 32-bit value; returns the previous value.
+ +
+++   With interrupts disabled, because CAS does not exist on a 68000 or 68010
+++   and its locked bus cycle is not to be used on the memory of an Amiga. This
+++   file is also in the libgcc for those processors. There is one processor, so
+++   nothing else can run in between, and it works in interrupts as well.
+++   ExecBase is at address 4; Disable() and Enable() are at -120 and -126. They
+++   nest and keep all registers. Not for code that runs before ExecBase is set.
+++   For a 68020 or later GCC uses CAS itself and does not call this.  */
+ +static inline unsigned
+ +__aros_atomic_cmpxchg (unsigned *mem, unsigned oldval, unsigned newval)
+ +{
+-+  unsigned curval, result;
+-+
+-+  for (;;) {
+-+    curval = *mem;
+-+    if (curval != oldval)
+-+      return curval;
+-+    __aros_atomic_m68k_cmpxchg(mem, curval, newval, result);
+-+    if (result == newval)
+-+      return curval;
+-+  }
+++  unsigned curval;
+++
+++  __asm__ __volatile__ ("movel 4.w,%%a6\n\t"
+++			"jsr %%a6@(-120)\n\t"
+++			"movel %1,%0\n\t"
+++			"cmpl %2,%0\n\t"
+++			"bne 1f\n\t"
+++			"movel %3,%1\n"
+++			"1:\tjsr %%a6@(-126)"
+++			: "=&d" (curval), "+m" (*mem)
+++			: "d" (oldval), "d" (newval)
+++			: "d0", "d1", "a0", "a1", "a6", "cc", "memory");
+++  return curval;
+ +}
+ +
+ +#define HIDDEN __attribute__ ((visibility ("hidden")))
+@@ -1704,7 +1710,7 @@ diff -ruN gcc-8.3.0/libgcc/config/m68k/t-aros gcc-8.3.0.aros/libgcc/config/m68k/
+ @@ -0,0 +1,4 @@
+ +
+ +aros-atomic.o: $(srcdir)/config/m68k/aros-atomic.c
+-+	$(gcc_compile) -mcpu=68020 -c $<
+++	$(gcc_compile) -c $<
+ +libgcc-objects += aros-atomic.o
+ diff -ruN gcc-8.3.0/libgcc/config.host gcc-8.3.0.aros/libgcc/config.host
+ --- gcc-8.3.0/libgcc/config.host	2018-04-06 20:04:17.000000000 +0000
+diff --git a/tools/crosstools/gnu/gcc-9.5.0-aros.diff b/tools/crosstools/gnu/gcc-9.5.0-aros.diff
+index 4c19ead1d661ef4d9808d1581246b101692dc7aa..fb35085055d848d9511481d297dbd188c53d57d0 100644
+--- a/tools/crosstools/gnu/gcc-9.5.0-aros.diff
++++ b/tools/crosstools/gnu/gcc-9.5.0-aros.diff
+@@ -1523,7 +1523,7 @@ diff -ruN gcc-9.5.0/libgcc/config/arm/t-aros gcc-9.5.0.aros/libgcc/config/arm/t-
+ diff -ruN gcc-9.5.0/libgcc/config/m68k/aros-atomic.c gcc-9.5.0.aros/libgcc/config/m68k/aros-atomic.c
+ --- gcc-9.5.0/libgcc/config/m68k/aros-atomic.c	1970-01-01 00:00:00.000000000 +0000
+ +++ gcc-9.5.0.aros/libgcc/config/m68k/aros-atomic.c	2019-05-21 16:44:41.624247600 +0000
+-@@ -0,0 +1,204 @@
++@@ -0,0 +1,210 @@
+ +/* AROS-specific atomic operations for m68k AROS.
+ +   Copyright (C) 2019 Free Software Foundation, Inc.
+ +   Based on code contributed by CodeSourcery for ARM EABI Linux.
+@@ -1555,25 +1555,31 @@ diff -ruN gcc-9.5.0/libgcc/config/m68k/aros-atomic.c gcc-9.5.0.aros/libgcc/confi
+ +
+ +#include <stdbool.h>
+ +
+-+/* Helper to compare-and-exchange a 32-bit value.  */
+-+#define __aros_atomic_m68k_cmpxchg(mem, oldval, newval, result)			\
+-+	__asm__ __volatile__("casl %0,%2,%1"			\
+-+			     : "=d" (result), "=m" (*mem)		\
+-+			     : "d" (newval), "0" (oldval), "m" (*mem))
+++/* Compare and exchange of a 32-bit value; returns the previous value.
+ +
+++   With interrupts disabled, because CAS does not exist on a 68000 or 68010
+++   and its locked bus cycle is not to be used on the memory of an Amiga. This
+++   file is also in the libgcc for those processors. There is one processor, so
+++   nothing else can run in between, and it works in interrupts as well.
+++   ExecBase is at address 4; Disable() and Enable() are at -120 and -126. They
+++   nest and keep all registers. Not for code that runs before ExecBase is set.
+++   For a 68020 or later GCC uses CAS itself and does not call this.  */
+ +static inline unsigned
+ +__aros_atomic_cmpxchg (unsigned *mem, unsigned oldval, unsigned newval)
+ +{
+-+  unsigned curval, result;
+-+
+-+  for (;;) {
+-+    curval = *mem;
+-+    if (curval != oldval)
+-+      return curval;
+-+    __aros_atomic_m68k_cmpxchg(mem, curval, newval, result);
+-+    if (result == newval)
+-+      return curval;
+-+  }
+++  unsigned curval;
+++
+++  __asm__ __volatile__ ("movel 4.w,%%a6\n\t"
+++			"jsr %%a6@(-120)\n\t"
+++			"movel %1,%0\n\t"
+++			"cmpl %2,%0\n\t"
+++			"bne 1f\n\t"
+++			"movel %3,%1\n"
+++			"1:\tjsr %%a6@(-126)"
+++			: "=&d" (curval), "+m" (*mem)
+++			: "d" (oldval), "d" (newval)
+++			: "d0", "d1", "a0", "a1", "a6", "cc", "memory");
+++  return curval;
+ +}
+ +
+ +#define HIDDEN __attribute__ ((visibility ("hidden")))
+@@ -1734,7 +1740,7 @@ diff -ruN gcc-9.5.0/libgcc/config/m68k/t-aros gcc-9.5.0.aros/libgcc/config/m68k/
+ @@ -0,0 +1,4 @@
+ +
+ +aros-atomic.o: $(srcdir)/config/m68k/aros-atomic.c
+-+	$(gcc_compile) -mcpu=68020 -c $<
+++	$(gcc_compile) -c $<
+ +libgcc-objects += aros-atomic.o
+ diff -ruN gcc-9.5.0/libgcc/config.host gcc-9.5.0.aros/libgcc/config.host
+ --- gcc-9.5.0/libgcc/config.host	2022-05-27 07:21:12.855388850 +0000

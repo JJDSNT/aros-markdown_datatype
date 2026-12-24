@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jaime Dias <jaimejosediasnt@gmail.com>
+Date: Sat, 19 Dec 2026 20:25:02 -0300
+Subject: [PATCH 2/4] datatypes: NewDTObjectA() keeps the reason of a failure
+
+It ended with SetIoErr(0) when the class refused the object, or when
+ObtainDataTypeA() found no type, so the caller could not tell why.
+---
+ workbench/libs/datatypes/newdtobjecta.c | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/workbench/libs/datatypes/newdtobjecta.c b/workbench/libs/datatypes/newdtobjecta.c
+index 362904435f0bc8d5853c915d34ab395380c70756..2708f00b4475cd27fc7e80de9f211fe434b8e90a 100644
+--- a/workbench/libs/datatypes/newdtobjecta.c
++++ b/workbench/libs/datatypes/newdtobjecta.c
+@@ -83,6 +83,9 @@
+ 
+     ERROR_OBJECT_WRONG_TYPE     --  Object data type doesn't match DTA_GroupID.
+ 
++    Otherwise it is what ObtainDataTypeA() or the class left there, which may
++    be 0.
++
+     NOTES
+ 
+     This function invokes the method OM_NEW for the specified class.
+@@ -160,7 +163,9 @@
+             {
+                 D(bug("datatypes.library/NewDTObjectA: We have a DTA_Handle. Calling ObtainDataTypeA\n"));
+                 
+-                DataType = ObtainDataTypeA(SourceType, Handle, attrs);
++                SetIoErr(0); /* not every failure sets it */
++                if(!(DataType = ObtainDataTypeA(SourceType, Handle, attrs)))
++                    error = IoErr();
+ 
+                 D(bug("datatypes.library/NewDTObjectA: ObtainDataTypeA() returned %x\n", DataType));
+ 
+@@ -180,6 +185,7 @@
+                         if((lock = Lock(name, ACCESS_READ)))
+                         {
+                             D(bug("datatypes.library/NewDTObjectA: Lock(\"%s\") okay\n", name));
++                            SetIoErr(0); /* not every failure sets it */
+                             if((DataType = ObtainDataTypeA(SourceType,
+                                                            (APTR)lock, attrs)))
+                             {
+@@ -195,6 +201,8 @@
+                                 else
+                                     Handle = (APTR)lock;
+                             }
++                            else
++                                error = IoErr();
+ 
+                             if(Handle == NULL)
+                             {
+@@ -225,6 +233,7 @@
+                                 {
+                                     D(bug("datatypes.library/NewDTObjectA: OpenIFF okay\n"));
+                                     
++                                    SetIoErr(0); /* not every failure sets it */
+                                     if((DataType = ObtainDataTypeA(SourceType,
+                                                                   iff, attrs)))
+                                     {
+@@ -242,6 +251,9 @@
+                                             Handle = iff;
+                                             
+                                     } /* ObtainDataType okay */
++                                    else
++                                        error = IoErr();
++
+                                     if(Handle == NULL)
+                                         CloseIFF(iff);
+                                         
+@@ -311,7 +323,9 @@
+                     
+                     D(bug("datatypes.library/NewDTObjectA: Calling NewObjectA on obtained engine\n"));
+ 
+-                    dtobj = NewObjectA(DTClass, NULL, Tags);
++                    SetIoErr(0);
++                    if(!(dtobj = NewObjectA(DTClass, NULL, Tags)))
++                        error = IoErr(); /* the reason of the class */
+ 
+                     D(bug("datatypes.library/NewDTObjectA: NewObjectA returned %x\n", dtobj));
+                     

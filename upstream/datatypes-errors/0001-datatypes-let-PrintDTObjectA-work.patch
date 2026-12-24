@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jaime Dias <jaimejosediasnt@gmail.com>
+Date: Sat, 19 Dec 2026 20:25:02 -0300
+Subject: [PATCH 1/4] datatypes: let PrintDTObjectA() work
+
+It passed the library base to SetAttrs() in place of the object, so every
+call crashed. Also:
+- the object is told about the process before the process starts, as it
+  clears the attribute when it ends;
+- when no process could be made, the object was left marked as printing
+  and could never be printed again.
+---
+ workbench/libs/datatypes/datatypes.conf   |  2 +-
+ workbench/libs/datatypes/printdtobjecta.c | 10 +++++++---
+ 2 files changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/workbench/libs/datatypes/datatypes.conf b/workbench/libs/datatypes/datatypes.conf
+index c02d9fbc8a38768fe9c1f9ad220cb5f19e1cf94a..219146a7a2f71848352e59a280de28018c03144c 100644
+--- a/workbench/libs/datatypes/datatypes.conf
++++ b/workbench/libs/datatypes/datatypes.conf
+@@ -1,7 +1,7 @@
+ ##begin config
+ basename DataTypes
+ libbasetype struct DataTypesBase
+-version 45.4
++version 45.5
+ ##end config
+ 
+ ##begin cdef
+diff --git a/workbench/libs/datatypes/printdtobjecta.c b/workbench/libs/datatypes/printdtobjecta.c
+index f4795874c5dba1e2c1e64fa28d1c179820427a73..0ab5e8d946fcff3ed76dde709fb08c37608c19ec 100644
+--- a/workbench/libs/datatypes/printdtobjecta.c
++++ b/workbench/libs/datatypes/printdtobjecta.c
+@@ -203,16 +203,20 @@ void AsyncPrinter(void)
+          
+             if((PrintProcess = CreateNewProc(Tags)))
+             {
+-                PutMsg(&PrintProcess->pr_MsgPort, &pm->pm_Msg);
+-                
+-                setattrs(DataTypesBase, object, DTA_PrinterProc, PrintProcess,
++                /* Before the message: the process clears it when it ends. */
++                setattrs(object, DTA_PrinterProc, PrintProcess,
+                          TAG_DONE);
+                 
++                PutMsg(&PrintProcess->pr_MsgPort, &pm->pm_Msg);
++                
+                 retval = TRUE;
+             }
+             else
+                 FreeVec(pm);
+         }
++        
++        if (!retval)
++            dtsi->si_Flags &= ~DTSIF_PRINTING;
+     }
+     
+     ReleaseSemaphore(&(GPB(DataTypesBase)->dtb_Semaphores[SEM_ASYNC]));

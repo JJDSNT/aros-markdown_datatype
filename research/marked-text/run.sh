@@ -1,16 +1,17 @@
 #!/bin/sh
-# X1 (docs/upstream-contributions.md): text.datatype of an AROS worktree and its
-# test, developer/debug/test/datatypeslib/textmarked.c, built with a central
+# X1 (docs/upstream-contributions.md): text.datatype with the patches of
+# upstream/text-marked-text and its test, developer/debug/test/datatypeslib/textmarked.c, built with a central
 # pair and run in a guest: the text.datatype of the image with OLD, then the new.
 #
-# usage: research/marked-text/run.sh m68k|x86_64 WORKTREE
+# usage: research/marked-text/run.sh m68k|x86_64 [WORKTREE]
+#   WORKTREE  sources of AROS to take instead of the patches of this repository
 #   TEST  another source of the test, to look into a failure
 #   SETTLE  seconds for the desktop to finish opening (default 5)
 #   EMU  the unpacked Amiberry, for m68k. An emulator is not an Amiga: what it
 #        shows of byte order, of 32 bits and of the logic holds; times do not.
 set -eu
 cd "$(dirname "$0")/../.."
-root=$PWD; cpu=$1; tree=$(realpath -e "$2")
+root=$PWD; cpu=$1; tree=${2:+$(realpath -e "$2")}
 case $cpu in
 m68k) target=amiga-m68k ;;
 x86_64) target=hosted-x86_64 ;;
@@ -23,6 +24,13 @@ quiet=; [ $cpu != m68k ] || quiet=-Wno-volatile-register-var # the AROS call mac
 emu=${EMU:-$HOME/emu/amiberry-dl/squashfs-root}
 "$HOME/aros-sdk/tools/disk-check.sh" "$root/build"
 rm -rf "$out"; mkdir -p "$obj/include/datatypes"
+if [ -n "$tree" ]; then made=$(git -C "$tree" log -1 --format=%H; git -C "$tree" status --short)
+else
+	made=$(python3 upstream/series.py tree text-marked-text); tree=$out/aros; mkdir "$tree"
+	git -C "${AROS_REPO:-$HOME/AROS}" archive -o "$out/aros.tar" "$made" workbench/classes/datatypes/text workbench/classes/datatypes/dtio64.h \
+		compiler/include/datatypes/textclass.h developer/debug/test/datatypeslib
+	tar -xf "$out/aros.tar" -C "$tree"; rm "$out/aros.tar"
+fi
 
 src=$tree/workbench/classes/datatypes/text
 cp "$tree/compiler/include/datatypes/textclass.h" "$obj/include/datatypes/"
@@ -53,7 +61,7 @@ guest() {
 		[ $cpu = m68k ] || echo Shutdown
 	} > "$run/inputs/S/x1-run"
 	printf 'Run >NIL: Execute S:x1-run\n' > "$run/inputs/S/User-Startup"
-	{ echo "pair=$pair"; git -C "$tree" log -1 --format='tree=%H'; git -C "$tree" status --short
+	{ echo "pair=$pair"; echo "tree=$made"
 	  (cd "$run/inputs" && find . -type f -exec sha256sum {} + | sort -k2); } > "$run/manifest.txt"
 	if [ $cpu = x86_64 ]; then "$root/tests/aros/guest.sh" "$run" "$pair" 200
 	else

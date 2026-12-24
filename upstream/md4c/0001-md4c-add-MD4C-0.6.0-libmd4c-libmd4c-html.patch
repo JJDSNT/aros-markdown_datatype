@@ -1,0 +1,161 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jaime Dias <jaimejosediasnt@gmail.com>
+Date: Sun, 20 Dec 2026 16:02:05 -0300
+Subject: [PATCH] md4c: add MD4C 0.6.0 (libmd4c, libmd4c-html)
+
+The CommonMark and GFM parser, as static link libraries with headers, pkg-config files and licence. The patch is upstream's correction of tabs in code and HTML blocks, merged there after 0.6.0.
+---
+ development/libs/md4c/mmakefile.src    | 73 ++++++++++++++++++++++++++
+ development/libs/md4c/v0.6.0-aros.diff | 63 ++++++++++++++++++++++
+ 2 files changed, 136 insertions(+)
+ create mode 100644 development/libs/md4c/mmakefile.src
+ create mode 100644 development/libs/md4c/v0.6.0-aros.diff
+
+diff --git a/development/libs/md4c/mmakefile.src b/development/libs/md4c/mmakefile.src
+new file mode 100644
+index 0000000000000000000000000000000000000000..7c778619404fc5dc94f9e61f01de36eebcec60f0
+--- /dev/null
++++ b/development/libs/md4c/mmakefile.src
+@@ -0,0 +1,73 @@
++# Copyright (C) 2026, The AROS Development Team. All rights reserved.
++# $Id$
++
++#
++#  MD4C (https://github.com/mity/md4c), a CommonMark and GFM parser, built as
++#  static link libraries for the AROS SDK: md4c, the parser, and md4c-html,
++#  which also has the table of the named entities. MIT licence, see LICENSE.md
++#  in the archive, which is installed as Licenses/MD4C.txt.
++#
++#  v0.6.0-aros.diff is upstream's own correction of tabs in code and HTML
++#  blocks (https://github.com/mity/md4c/pull/448, commit 2671f25), adapted to
++#  0.6.0. Remove it with the first release that has the correction.
++#
++
++include $(SRCDIR)/config/aros-contrib.cfg
++
++MD4CVERSION      := 0.6.0
++MD4CARCHBASE     := v$(MD4CVERSION)
++# The archive of the tag unpacks to md4c-<version>
++MD4CSRCSUBDIR    := md4c-$(MD4CVERSION)
++MD4CREPOSITORIES := https://github.com/mity/md4c/archive/refs/tags
++MD4CPATCHFILE    := $(MD4CARCHBASE)-aros.diff
++# fetch fails on a missing patch, so only name it when it exists
++ifneq ($(wildcard $(SRCDIR)/$(CURDIR)/$(MD4CPATCHFILE)),)
++MD4CPATCHSPEC    := $(MD4CPATCHFILE):$(MD4CSRCSUBDIR):-p1
++else
++MD4CPATCHSPEC    := ::
++endif
++MD4CARCHSRCDIR   := $(PORTSDIR)/md4c/$(MD4CSRCSUBDIR)
++
++#MM- contrib-development : contrib-development-libs-md4c
++#MM- contrib-development-libs-md4c : linklibs-md4c linklibs-md4c-html
++#MM linklibs-md4c : development-md4c-fetch development-md4c-includes development-md4c-files
++#MM linklibs-md4c-html : development-md4c-fetch development-md4c-includes
++#MM development-md4c-includes : development-md4c-fetch
++#MM development-md4c-files : development-md4c-fetch
++
++%fetch mmake=development-md4c-fetch archive=$(MD4CARCHBASE) \
++    destination=$(PORTSDIR)/md4c location=$(PORTSSOURCEDIR)/md4c \
++    archive_origins=$(MD4CREPOSITORIES) suffixes="tar.gz" \
++    patches_specs=$(MD4CPATCHSPEC)
++
++%create_patch mmake=development-md4c-create-patch \
++    archive=$(MD4CARCHBASE) suffixes="tar.gz" srcdir=$(MD4CSRCSUBDIR) \
++    location=$(PORTSSOURCEDIR)/md4c destination=$(PORTSDIR)/md4c
++
++USER_CPPFLAGS := -DMD4C_USE_UTF8
++
++%build_linklib mmake=linklibs-md4c libname=md4c \
++    files="$(MD4CARCHSRCDIR)/src/md4c"
++%build_linklib mmake=linklibs-md4c-html libname=md4c-html \
++    files="$(addprefix $(MD4CARCHSRCDIR)/src/,md4c-html entity)"
++
++INCLUDE_FILES := md4c.h md4c-html.h entity.h
++%copy_includes mmake=development-md4c-includes dir=$(MD4CARCHSRCDIR)/src includes=$(INCLUDE_FILES)
++
++$(AROS_DEVELOPER)/Licenses/MD4C.txt : $(MD4CARCHSRCDIR)/LICENSE.md
++	%mkdir_q dir=$(AROS_DEVELOPER)/Licenses
++	$(Q)$(CP) $< $@
++
++$(AROS_LIB)/pkgconfig/%.pc : $(MD4CARCHSRCDIR)/src/%.pc.in
++	%mkdir_q dir=$(AROS_LIB)/pkgconfig
++	$(Q)$(SED) -e 's|@CMAKE_INSTALL_PREFIX@|/Developer|g' \
++	    -e 's|@PKGCONFIG_LIBDIR@|$${prefix}/lib|g' \
++	    -e 's|@PKGCONFIG_INCLUDEDIR@|$${prefix}/include|g' \
++	    -e 's|@PROJECT_NAME@|MD4C|g' -e 's|@PROJECT_VERSION@|$(MD4CVERSION)|g' \
++	    -e 's|@PROJECT_HOMEPAGE_URL@|https://github.com/mity/md4c|g' $< > $@
++
++#MM
++development-md4c-files : $(AROS_DEVELOPER)/Licenses/MD4C.txt \
++    $(AROS_LIB)/pkgconfig/md4c.pc $(AROS_LIB)/pkgconfig/md4c-html.pc
++
++%common
+diff --git a/development/libs/md4c/v0.6.0-aros.diff b/development/libs/md4c/v0.6.0-aros.diff
+new file mode 100644
+index 0000000000000000000000000000000000000000..9b27b8d0449fcd3d525d23d58fe3898024127140
+--- /dev/null
++++ b/development/libs/md4c/v0.6.0-aros.diff
+@@ -0,0 +1,63 @@
++--- md4c-0.6.0/src/md4c.c
+++++ md4c-0.6.0.aros/src/md4c.c
++@@ -5459,6 +5459,16 @@ abort:
++     return ret;
++ }
++ 
+++static int
+++md_is_verbatim_line_blank(MD_CTX* ctx, const MD_VERBATIMLINE* line)
+++{
+++    OFF off = line->beg;
+++
+++    while(off < line->end  &&  ISBLANK(off))
+++        off++;
+++    return (off == line->end);
+++}
+++
++ static int
++ md_process_code_block_contents(MD_CTX* ctx, int is_fenced, const MD_VERBATIMLINE* lines, MD_SIZE n_lines)
++ {
++@@ -5469,11 +5479,11 @@ md_process_code_block_contents(MD_CTX* ctx, int is_fenced, const MD_VERBATIMLINE
++         n_lines--;
++     } else {
++         /* Ignore blank lines at start/end of indented code block. */
++-        while(n_lines > 0  &&  lines[0].beg == lines[0].end) {
+++        while(n_lines > 0  &&  md_is_verbatim_line_blank(ctx, &lines[0])) {
++             lines++;
++             n_lines--;
++         }
++-        while(n_lines > 0  &&  lines[n_lines-1].beg == lines[n_lines-1].end) {
+++        while(n_lines > 0  &&  md_is_verbatim_line_blank(ctx, &lines[n_lines-1])) {
++             n_lines--;
++         }
++     }
++@@ -7028,6 +7038,29 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
++     while(off < ctx->size  &&  !ISNEWLINE(off))
++         off++;
++ 
+++    /* Keep verbatim indentation in the source, except for the part consumed
+++     * by a container or code block. Only a partially consumed tab needs to be
+++     * emitted as spaces. The opening fence keeps its indentation for use by
+++     * the following lines. */
+++    if(line->indent > 0  &&
+++       (line->type == MD_LINE_INDENTEDCODE  ||  line->type == MD_LINE_HTML  ||
+++        (line->type == MD_LINE_FENCEDCODE  &&  !line->enforce_new_block)))
+++    {
+++        unsigned consumed_indent = total_indent - line->indent;
+++        unsigned indent = 0;
+++        OFF tmp = beg;
+++
+++        while(tmp < line->beg  &&  indent < consumed_indent) {
+++            if(CH(tmp) == _T('\t'))
+++                indent = (indent + 4) & ~3;
+++            else
+++                indent++;
+++            tmp++;
+++        }
+++        line->beg = tmp;
+++        line->indent = indent - consumed_indent;
+++    }
+++
++     /* Set end of the line. */
++     line->end = off;
++ 

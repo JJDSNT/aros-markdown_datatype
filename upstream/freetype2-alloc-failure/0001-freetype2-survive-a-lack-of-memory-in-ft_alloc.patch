@@ -1,0 +1,397 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jaime Dias <jaimejosediasnt@gmail.com>
+Date: Sat, 19 Dec 2026 20:20:48 -0300
+Subject: [PATCH] freetype2: survive a lack of memory in ft_alloc
+
+ft_alloc() wrote the size of the block through the result of
+AllocPooled() without looking at it: when memory ran out, the program
+that used the library crashed instead of getting an FT_Err_Out_Of_Memory.
+
+Two more faults of the same lines:
+- the size was cut to 32 bits, so on 64-bit systems a request of 4 GB or
+  more got a block of a few bytes;
+- the header of 4 bytes left every block unaligned for pointers on 64-bit
+  systems. It now has the size of the worst alignment.
+
+FT_New_Memory() also lost its pool when its own allocation failed.
+
+The test opens and draws a font again and again with another
+AllocPooled() refused each time. Before: crash, 4-byte alignment, and a
+block for an impossible size.
+---
+ developer/debug/test/freetype/allocfail.c     | 243 ++++++++++++++++++
+ developer/debug/test/freetype/mmakefile.src   |   8 +
+ .../libs/freetype2/freetype-2.15.0-aros.diff  |  24 +-
+ workbench/libs/freetype2/freetype2.conf       |   4 +-
+ 4 files changed, 270 insertions(+), 9 deletions(-)
+ create mode 100644 developer/debug/test/freetype/allocfail.c
+
+diff --git a/developer/debug/test/freetype/allocfail.c b/developer/debug/test/freetype/allocfail.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..1df9807d36026b8625d3eee44457297fb6dd898f
+--- /dev/null
++++ b/developer/debug/test/freetype/allocfail.c
+@@ -0,0 +1,243 @@
++/*
++    Copyright (C) 2026, The AROS Development Team. All rights reserved.
++
++    Desc: freetype2.library must survive a lack of memory.
++
++    allocfail FONT [ALIGN|HUGE|EACH]
++
++    ALIGN: blocks of the library are aligned for a pointer.
++    HUGE:  a request that cannot be met gives NULL.
++    EACH:  a font is opened and drawn again and again; each time another
++           AllocPooled() of this task is refused. FreeType has to return an
++           error or finish, and must delete every pool it makes.
++    Without a word all three are done. Returns 0 if all is well.
++*/
++
++#include <exec/memory.h>
++#include <dos/dos.h>
++#include <aros/libcall.h>
++
++#include <proto/exec.h>
++#include <proto/dos.h>
++
++#include <ft2build.h>
++#include FT_FREETYPE_H
++
++#include <stdio.h>
++#include <string.h>
++
++#define LVO_CREATEPOOL  116
++#define LVO_DELETEPOOL  117
++#define LVO_ALLOCPOOLED 118
++#define GLYPHS          "Ag%"
++
++static struct Task *self;
++static ULONG        calls, refuse; /* refuse == 0: count only */
++static LONG         pools;         /* made and not deleted yet */
++static APTR         original, original_create, original_delete;
++
++static AROS_LH2(APTR, RefusingAllocPooled,
++    AROS_LHA(APTR, pool, A0),
++    AROS_LHA(IPTR, size, D0),
++    struct ExecBase *, SysBase, LVO_ALLOCPOOLED, Exec)
++{
++    AROS_LIBFUNC_INIT
++
++    if (FindTask(NULL) == self && ++calls == refuse)
++        return NULL;
++    return AROS_CALL2(APTR, original,
++        AROS_LCA(APTR, pool, A0),
++        AROS_LCA(IPTR, size, D0),
++        struct ExecBase *, SysBase);
++
++    AROS_LIBFUNC_EXIT;
++}
++
++static AROS_LH3(APTR, CountingCreatePool,
++    AROS_LHA(ULONG, requirements, D0),
++    AROS_LHA(IPTR, puddle, D1),
++    AROS_LHA(IPTR, threshold, D2),
++    struct ExecBase *, SysBase, LVO_CREATEPOOL, Exec)
++{
++    AROS_LIBFUNC_INIT
++
++    APTR pool = AROS_CALL3(APTR, original_create,
++        AROS_LCA(ULONG, requirements, D0),
++        AROS_LCA(IPTR, puddle, D1),
++        AROS_LCA(IPTR, threshold, D2),
++        struct ExecBase *, SysBase);
++
++    if (pool && FindTask(NULL) == self)
++        pools++;
++    return pool;
++
++    AROS_LIBFUNC_EXIT;
++}
++
++static AROS_LH1(void, CountingDeletePool,
++    AROS_LHA(APTR, pool, A0),
++    struct ExecBase *, SysBase, LVO_DELETEPOOL, Exec)
++{
++    AROS_LIBFUNC_INIT
++
++    if (pool && FindTask(NULL) == self)
++        pools--;
++    AROS_CALL1NR(void, original_delete,
++        AROS_LCA(APTR, pool, A0),
++        struct ExecBase *, SysBase);
++
++    AROS_LIBFUNC_EXIT;
++}
++
++static APTR Patch(LONG vector, APTR function)
++{
++    return SetFunction((struct Library *)SysBase, -vector * LIB_VECTSIZE, function);
++}
++
++static FT_Error UseFont(const FT_Byte *font, FT_Long length)
++{
++    FT_Library  library;
++    FT_Face     face;
++    FT_Error    error;
++
++    if ((error = FT_Init_FreeType(&library)))
++        return error;
++    if (!(error = FT_New_Memory_Face(library, font, length, 0, &face)))
++    {
++        const char *c;
++
++        error = FT_Set_Pixel_Sizes(face, 0, 24);
++        for (c = GLYPHS; *c && !error; c++)
++            error = FT_Load_Char(face, *c, FT_LOAD_RENDER);
++        FT_Done_Face(face);
++    }
++    FT_Done_FreeType(library);
++    return error;
++}
++
++static int TestAlign(FT_Memory memory)
++{
++    FT_ULong size;
++    int      bad = 0;
++
++    for (size = 1; size <= 256; size++)
++    {
++        void *block = memory->alloc(memory, size);
++
++        if (!block || ((IPTR)block & (sizeof(void *) - 1)))
++            bad++;
++        if (block)
++            memory->free(memory, block);
++    }
++    printf("%s ALIGN: %d of 256 blocks missing or not aligned to %d\n",
++        bad ? "FAIL" : "PASS", bad, (int)sizeof(void *));
++    return bad != 0;
++}
++
++static int TestHuge(FT_Memory memory)
++{
++    static const char mark[] = "kept";
++    long  huge = (long)(~0UL >> 2);
++    char *block, *more;
++    int   bad;
++
++    printf("HUGE: asking for %ld bytes\n", huge);
++    fflush(stdout);
++    if ((block = memory->alloc(memory, huge)))
++        memory->free(memory, block);
++    bad = block != NULL;
++
++    if ((block = memory->alloc(memory, sizeof(mark))))
++    {
++        memcpy(block, mark, sizeof(mark));
++        more = memory->realloc(memory, sizeof(mark), huge, block);
++        if (more)
++            bad = 1, block = more;
++        else if (memcmp(block, mark, sizeof(mark)))
++            bad = 1; /* a refused realloc leaves the old block alone */
++        memory->free(memory, block);
++    }
++    else
++        bad = 1;
++    printf("%s HUGE\n", bad ? "FAIL" : "PASS");
++    return bad;
++}
++
++static int TestEach(const FT_Byte *font, FT_Long length)
++{
++    ULONG    n, total, errors = 0;
++    FT_Error error;
++    int      bad;
++
++    self   = FindTask(NULL);
++    refuse = calls = pools = 0;
++    original_create = Patch(LVO_CREATEPOOL, AROS_SLIB_ENTRY(CountingCreatePool, Exec, LVO_CREATEPOOL));
++    original_delete = Patch(LVO_DELETEPOOL, AROS_SLIB_ENTRY(CountingDeletePool, Exec, LVO_DELETEPOOL));
++    original = Patch(LVO_ALLOCPOOLED, AROS_SLIB_ENTRY(RefusingAllocPooled, Exec, LVO_ALLOCPOOLED));
++    error = UseFont(font, length);
++    total = calls;
++    for (n = 1; n <= total && !error; n++)
++    {
++        calls  = 0;
++        refuse = n;
++        if (UseFont(font, length))
++            errors++;
++    }
++    refuse = 0;
++    Patch(LVO_ALLOCPOOLED, original);
++    Patch(LVO_DELETEPOOL, original_delete);
++    Patch(LVO_CREATEPOOL, original_create);
++
++    bad = error || !total || !errors || pools;
++    printf("%s EACH: %lu allocations, each refused once: %lu errors returned, %ld pools left\n",
++        bad ? "FAIL" : "PASS", (unsigned long)total, (unsigned long)errors, (long)pools);
++    return bad;
++}
++
++int main(int argc, char **argv)
++{
++    const char *what = argc > 2 ? argv[2] : NULL;
++    BPTR        file;
++    FT_Byte    *font = NULL;
++    FT_Library  library;
++    FT_Face     face;
++    long        length = 0;
++    int         bad = 0;
++
++    if (argc < 2 || !(file = Open((CONST_STRPTR)argv[1], MODE_OLDFILE)))
++    {
++        printf("usage: allocfail FONT [ALIGN|HUGE|EACH]\n");
++        return RETURN_FAIL;
++    }
++    if (Seek(file, 0, OFFSET_END) >= 0 && (length = Seek(file, 0, OFFSET_BEGINNING)) > 0 &&
++        (font = AllocVec(length, MEMF_ANY)) && Read(file, font, length) != length)
++    {
++        FreeVec(font);
++        font = NULL;
++    }
++    Close(file);
++    if (!font)
++        return RETURN_FAIL;
++
++    if (!FT_Init_FreeType(&library))
++    {
++        if (!FT_New_Memory_Face(library, font, length, 0, &face))
++        {
++            if (!what || !strcmp(what, "ALIGN"))
++                bad |= TestAlign(face->memory);
++            if (!what || !strcmp(what, "HUGE"))
++                bad |= TestHuge(face->memory);
++            FT_Done_Face(face);
++        }
++        else
++            bad = 1;
++        FT_Done_FreeType(library);
++    }
++    else
++        bad = 1;
++    if (!what || !strcmp(what, "EACH"))
++        bad |= TestEach(font, length);
++
++    FreeVec(font);
++    return bad ? RETURN_ERROR : RETURN_OK;
++}
+diff --git a/developer/debug/test/freetype/mmakefile.src b/developer/debug/test/freetype/mmakefile.src
+index 6b6c1600943d2f0cf52faa34238c45ec80619175..ab54f80a549ff867ee3ff894df55c7dac8638093 100644
+--- a/developer/debug/test/freetype/mmakefile.src
++++ b/developer/debug/test/freetype/mmakefile.src
+@@ -3,6 +3,7 @@ include $(SRCDIR)/config/aros.cfg
+ 
+ #MM- test : test-freetype
+ #MM- test-freetype : \
++#MM      test-freetype-allocfail \
+ #MM      test-freetype-ftstring \
+ #MM      test-freetype-ftstring-static \
+ #MM      test-freetype-ftview \
+@@ -10,6 +11,7 @@ include $(SRCDIR)/config/aros.cfg
+ 
+ #MM- test-quick : test-freetype-quick
+ #MM- test-freetype-quick : \
++#MM      test-freetype-allocfail-quick \
+ #MM      test-freetype-ftstring-quick \
+ #MM      test-freetype-ftstring-static-quick \
+ #MM      test-freetype-ftview-quick \
+@@ -85,6 +87,12 @@ USER_CPPFLAGS		:= -DDEVICE_AROS
+ 
+ EXEDIR := $(AROS_TESTS)/freetype
+ 
++#MM test-freetype-allocfail : includes linklibs workbench-libs-freetype-module-linklib
++
++%build_prog mmake=test-freetype-allocfail \
++    progname=allocfail targetdir=$(EXEDIR) \
++    files=allocfail uselibs="freetype2"
++
+ # Unfortunately, this code is not yet gcc 4.6.1 paranoia clean
+ NOWARN_FLAGS := $(NOWARN_SWITCH) $(NOWARN_STRINGOP_OVERFLOW) -Wno-error
+ USER_CFLAGS += $(NOWARN_FLAGS)
+diff --git a/workbench/libs/freetype2/freetype-2.15.0-aros.diff b/workbench/libs/freetype2/freetype-2.15.0-aros.diff
+index 75f53e329db35787393d95d75be345d9efe50211..f9c95aac78318aa7253924ebf7897948376cdec3 100644
+--- a/workbench/libs/freetype2/freetype-2.15.0-aros.diff
++++ b/workbench/libs/freetype2/freetype-2.15.0-aros.diff
+@@ -1,7 +1,7 @@
+ diff -ruN freetype-2.15.0/builds/aros/src/base/ftsystem.c freetype-2.15.0.aros/builds/aros/src/base/ftsystem.c
+ --- freetype-2.15.0/builds/aros/src/base/ftsystem.c	1970-01-01 01:00:00.000000000 +0100
+ +++ freetype-2.15.0.aros/builds/aros/src/base/ftsystem.c	2026-07-28 09:21:15.616912699 +0100
+-@@ -0,0 +1,356 @@
++@@ -0,0 +1,366 @@
+ +/***************************************************************************/
+ +/*                                                                         */
+ +/*  ftsystem.c                                                             */
+@@ -77,11 +77,15 @@ diff -ruN freetype-2.15.0/builds/aros/src/base/ftsystem.c freetype-2.15.0.aros/b
+ +  /* <Return>                                                              */
+ +  /*    The address of newly allocated block.                              */
+ +  /*                                                                       */
+++  /* The size of a block is kept in front of it. The room for it keeps the  */
+++  /* alignment AllocPooled() gives.                                         */
+++#define FT_BLOCK_HEADER  AROS_ROUNDUP2( sizeof( IPTR ), AROS_WORSTALIGN )
+++
+ +  FT_CALLBACK_DEF( void* )
+ +  ft_alloc( FT_Memory  memory,
+ +            long       size )
+ +  {
+-+    ULONG memsize = size + sizeof(ULONG);
+++    IPTR  memsize = (IPTR)size + FT_BLOCK_HEADER;
+ +    void* retval;
+ +    APTR MemPool = (APTR)memory->user;
+ +
+@@ -91,11 +95,15 @@ diff -ruN freetype-2.15.0/builds/aros/src/base/ftsystem.c freetype-2.15.0.aros/b
+ +
+ +    D(bug("Allocated retval=%x\n", (void*)retval));
+ +
+-+    *((ULONG *)retval) = memsize;
+++    if (!retval)
+++      return NULL;
+++
+++    *((IPTR *)retval) = memsize;
+++    retval = (char*)retval + FT_BLOCK_HEADER;
+ +    
+-+    D(bug("Leaving ft_alloc retval=%x\n", (void*)((ULONG*)retval + 1)));
+++    D(bug("Leaving ft_alloc retval=%x\n", retval));
+ +
+-+    return (void*)((ULONG*)retval + 1);
+++    return retval;
+ +  }
+ +
+ +
+@@ -116,12 +124,12 @@ diff -ruN freetype-2.15.0/builds/aros/src/base/ftsystem.c freetype-2.15.0.aros/b
+ +  ft_free( FT_Memory  memory,
+ +           void*      block )
+ +  {
+-+    APTR mem = (APTR)((char*)block - sizeof(ULONG));
+++    APTR mem = (APTR)((char*)block - FT_BLOCK_HEADER);
+ +    APTR MemPool = (APTR)memory->user;
+ +
+ +    D(bug("Entering ft_free(memory=%x, block=%x)\n", memory, block));
+ +      
+-+    FreePooled( MemPool, mem, *((ULONG*)mem) );
+++    FreePooled( MemPool, mem, *((IPTR*)mem) );
+ +
+ +    D(bug("Leaving ft_free\n"));
+ +  }
+@@ -338,6 +346,8 @@ diff -ruN freetype-2.15.0/builds/aros/src/base/ftsystem.c freetype-2.15.0.aros/b
+ +        ft_mem_debug_init( memory );
+ +#endif
+ +      }
+++      else
+++        DeletePool( MemPool );
+ +    }
+ +    else
+ +      memory=NULL;
+diff --git a/workbench/libs/freetype2/freetype2.conf b/workbench/libs/freetype2/freetype2.conf
+index 75e95e58f3f8e2befed5da744450d9e53810cd87..2f06f8834cef6f4e867124aca06f118252548c02 100644
+--- a/workbench/libs/freetype2/freetype2.conf
++++ b/workbench/libs/freetype2/freetype2.conf
+@@ -1,7 +1,7 @@
+ ##begin config
+ basename FreeType2
+-version 7.1
+-date 14.11.2026
++version 7.2
++date 19.12.2026
+ copyright Copyright (C) 2000-2026, The FreeType Project, 2002-2026 The AROS Development Team
+ rellib png
+ rellib z1

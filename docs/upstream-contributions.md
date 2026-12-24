@@ -158,8 +158,8 @@ evolution of AROS, not begun here.
 
 #### Marked text from the subclass (X1)
 
-Branch `text-marked-text` of AROS, from `8ccf1f6826`: `2a3181341a` the method,
-`9ff55c5a95` its test. Proposed on 2026-12-24 as
+[`upstream/text-marked-text`](../upstream/text-marked-text), for `8ccf1f6826`: the method, its test, and
+a correction of its Autodoc, which **is not in the pull request yet**. The first two were proposed on 2026-12-24 as
 [2900](https://github.com/aros-development-team/AROS/pull/2900), by the owner's word.
 
 | Subject | How |
@@ -169,6 +169,7 @@ Branch `text-marked-text` of AROS, from `8ccf1f6826`: `2a3181341a` the method,
 | Where | the copy after a mouse selection, `DTM_COPY` of the superclass, and saving as IFF. Raw saving and printing are as before |
 | Form on the clipboard | `CHRS`, then `UTF8`: what 1909, 2156 and 2158 write. They change text fields and ConClip, none changes `text.datatype`, so the files do not overlap. A class that answers gives 2156 and 2158 something to read |
 | `unitext.library` (2156) | not needed: this is about which text, not how it is drawn. X2 would be |
+| Autodoc | `gendoc.py` of AROS did not know the titles `INPUT` and `RETURN`, nor the end of the comment. Corrected 2026-12-24 in the third patch, only in the comment; [`autodoc.py`](../research/marked-text/autodoc.py) compares each section of the guide it makes with the source |
 | Rule for the class | no `si_Lock` in the method: the copy runs on its own process while the one that holds the lock waits for it |
 
 Run on hosted x86-64 and on m68k in Amiberry, the program of the branch,
@@ -376,14 +377,15 @@ check, on a branch of contrib, before proposing it:
 | C1, C2 | load, use and expunge a module six times, `AvailMem()` each time (`dtview flush`) | the same | none |
 | R2 | to write, for the expunge case; issue 1699 has the residency case | the same | [1699](https://github.com/aros-development-team/AROS/issues/1699), [2100](https://github.com/aros-development-team/AROS/issues/2100), open |
 
-Local branches of AROS, from `ac8f8469ba`, not sent anywhere. Built and tested
-on hosted x86-64 only:
+The patches are in [`upstream/`](../upstream/README.md), in a directory with the name of
+the branch. Those from `ac8f8469ba` were not sent anywhere, and were built and tested on
+hosted x86-64 only:
 
 | Branch | Contents | Checked |
 |---|---|---|
-| `freetype2-alloc-failure` (`8d3f89e322`) | F1, F2, F5 in one commit with the test; freetype2 7.2 | old library fails, new one passes in three runs; text in an outline font has the same pixels; the changed file and the test compile for i386 |
+| `freetype2-alloc-failure` (`8d3f89e322`) | F1, F2, F5 in one commit with the test; freetype2 7.2 | old library fails, new one passes in three runs; text in an outline font has the same pixels; the changed file and the test compile for i386. With the third patch, built from `upstream/`: 20 of 20 on hosted x86-64 and on emulated m68k |
 | `datatypes-errors` (`8442d5443a`) | D1, D2, D3, a commit each, and the test; datatypes 45.5 | the same: old fails, new passes; MultiView draws the same; the test compiles for i386 |
-| `text-marked-text` (`9ff55c5a95`, on master `8ccf1f6826`, open as 2900) | X1 and its test; text.datatype 50.3. Adds the same `mmakefile.src` for tests as `datatypes-errors`: whichever comes second joins them | [above](#marked-text-from-the-subclass-x1); the changed file and the test compile for i386 |
+| `text-marked-text` (2900 has the first two patches, `9ff55c5a95`; on master `8ccf1f6826`) | X1, its test and the correction of its Autodoc; text.datatype 50.3. Adds the same `mmakefile.src` for tests as `datatypes-errors`: whichever comes second joins them | [above](#marked-text-from-the-subclass-x1); the changed file and the test compile for i386. With the third patch, built from `upstream/`: 20 of 20 on hosted x86-64 and on emulated m68k |
 | contrib, `md4c` (`3ad0e5cb12`) | X6 | [above](#md4c-as-a-port-x6) |
 
 Not done yet for either: a full build for i386 and m68k, and a run there. The
@@ -401,6 +403,8 @@ when the SDK has it; our own test with refused memory has to include that pool t
 
 ### How each one is prepared
 
+- **The patches in [`upstream/`](../upstream/README.md) are the source**, by decision of the owner
+  (2026-12-24): a change is made and checked there first, then taken to a branch. The forks may be thrown away.
 - A worktree and branch of its own for AROS or contrib, following
   `~/aros-sdk/WORKFLOW.md`, registered in `WORKSPACES.md`. Nothing of this
   repository goes with it.
