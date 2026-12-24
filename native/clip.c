@@ -4,6 +4,7 @@
 
 #include <exec/memory.h>
 #include <dos/dostags.h>
+#include <devices/clipboard.h>
 #include <libraries/iffparse.h>
 
 #include <proto/exec.h>
@@ -21,6 +22,7 @@ ADD2LIBS("iffparse.library", 0, struct Library *, IFFParseBase)
 struct ClipJob
 {
     struct Message message;
+    void         (*run)(const char *text, ULONG length);
     char          *text;
     ULONG          length;
 };
@@ -75,6 +77,10 @@ BOOL ClipText(const char *text, ULONG length)
     {
         InitIFFasClip(iff);
         done = WriteFTXT(iff, text, length);
+        /* CloseIFF() ends the clip with CMD_UPDATE and does not tell how that
+         * went; the request does. */
+        if (((struct ClipboardHandle *)iff->iff_Stream)->cbh_Req.io_Error)
+            done = FALSE;
         CloseClipboard((struct ClipboardHandle *)iff->iff_Stream);
     }
     FreeIFF(iff);
@@ -88,7 +94,7 @@ static void ClipProcess(void)
 
     WaitPort(port);
     job = (struct ClipJob *)GetMsg(port);
-    ClipText(job->text, job->length);
+    job->run(job->text, job->length);
     free(job->text);
     free(job);
     Forbid(); /* until this process is gone; with several processors that is
@@ -96,7 +102,7 @@ static void ClipProcess(void)
     AROS_ATOMIC_DEC(jobs);
 }
 
-void ClipTextLater(char *text, ULONG length)
+BOOL RunLater(void (*run)(const char *text, ULONG length), const char *name, char *text, ULONG length)
 {
     struct ClipJob *job = calloc(1, sizeof(*job));
     struct Process *process;
@@ -104,21 +110,113 @@ void ClipTextLater(char *text, ULONG length)
     if (job)
     {
         job->message.mn_Length = sizeof(*job);
+        job->run    = run;
         job->text   = text;
         job->length = length;
         AROS_ATOMIC_INC(jobs);
-        if ((process = CreateNewProcTags(NP_Entry, (IPTR)ClipProcess, NP_Name, (IPTR)"Markdown copy", TAG_DONE)))
+        if ((process = CreateNewProcTags(NP_Entry, (IPTR)ClipProcess, NP_Name, (IPTR)name,
+                                         NP_StackSize, 32768, TAG_DONE)))
         {
             PutMsg(&process->pr_MsgPort, &job->message);
-            return;
+            return TRUE;
         }
         AROS_ATOMIC_DEC(jobs);
     }
     free(job);
-    free(text);
+    return FALSE;
 }
 
-/* The module stays while a copy runs. */
+/* Who waits to hear of a copy. The list and what is in it change only under
+ * Forbid(), as input.device adds to it and must not wait; telling is a semaphore,
+ * which an object that leaves its window waits for. */
+struct Answer
+{
+    struct MinNode    node;
+    Class            *cl;
+    Object           *object; /* NULL = it left */
+    struct GadgetInfo ginfo;
+    ClipDone         *done;
+    char             *text;
+    ULONG             length;
+};
+
+static struct MinList         answers;
+static struct SignalSemaphore telling;
+
+ULONG Characters(const char *text, ULONG length)
+{
+    ULONG i, count = 0;
+
+    for (i = 0; i < length; i++)
+        count += (text[i] & 0xc0) != 0x80;
+    return count;
+}
+
+static void Copy(const char *job, ULONG size)
+{
+    struct Answer *answer = (struct Answer *)job;
+    BOOL           done   = ClipText(answer->text, answer->length);
+
+    ObtainSemaphore(&telling);
+    Forbid();
+    Remove((struct Node *)answer);
+    Permit();
+    if (answer->object)
+        answer->done(answer->cl, answer->object, &answer->ginfo, done, Characters(answer->text, answer->length));
+    ReleaseSemaphore(&telling);
+    free(answer->text);
+}
+
+void ClipTextLater(Class *cl, Object *o, struct GadgetInfo *ginfo, ClipDone *done, char *text, ULONG length)
+{
+    struct Answer *answer = calloc(1, sizeof(*answer));
+
+    if (answer)
+    {
+        answer->cl     = cl;
+        answer->object = ginfo ? o : NULL;
+        if (ginfo)
+            answer->ginfo = *ginfo;
+        answer->done   = done;
+        answer->length = length;
+        answer->text   = text;
+        Forbid();
+        AddTail((struct List *)&answers, (struct Node *)answer);
+        Permit();
+        if (RunLater(Copy, "Markdown copy", (char *)answer, sizeof(*answer)))
+            return;
+        Forbid();
+        Remove((struct Node *)answer);
+        Permit();
+        free(answer);
+    }
+    free(text);
+    done(cl, o, ginfo, FALSE, 0);
+}
+
+void ClipForget(Object *o)
+{
+    struct Answer *answer;
+
+    ObtainSemaphore(&telling);
+    Forbid();
+    for (answer = (struct Answer *)answers.mlh_Head; answer->node.mln_Succ; answer = (struct Answer *)answer->node.mln_Succ)
+        if (answer->object == o)
+            answer->object = NULL;
+    Permit();
+    ReleaseSemaphore(&telling);
+}
+
+static int ClipInit(struct Library *base)
+{
+    NewList((struct List *)&answers);
+    InitSemaphore(&telling);
+    return TRUE;
+}
+
+ADD2INITLIB(ClipInit, 0)
+
+/* The module stays while a copy or a link runs. */
 static int ClipExpunge(struct Library *base)
 {
     return !jobs;

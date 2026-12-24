@@ -493,7 +493,8 @@ static void focus_and_activation(void)
     /* it is seen, survives another width, and the pointer takes it away */
     OK(amdt_viewer_resize(v,150,90)); CHECK(amdt_viewer_bidi_focus(v)==order[0]);
     OK(amdt_viewer_render(v,1,&focused)); hit_point(v,order[0],&x,&y); OK(amdt_viewer_down(v,x,y)); amdt_viewer_cancel(v);
-    CHECK(!amdt_viewer_bidi_focus(v)); OK(amdt_viewer_render(v,1,&plain_view));
+    CHECK(!amdt_viewer_bidi_focus(v)); OK(amdt_viewer_hover(v,-1,-1)); /* what the pointer is on is outlined too */
+    OK(amdt_viewer_render(v,1,&plain_view));
     { const unsigned char *a=amdt_cairo_bitmap_data(plain_view,&stride),*b=amdt_cairo_bitmap_data(focused,&stride); CHECK(memcmp(a,b,stride*90)); }
     amdt_cairo_bitmap_free(plain_view); amdt_cairo_bitmap_free(focused);
     OK(amdt_viewer_bidi_focus_step(w,1)); CHECK(!amdt_viewer_bidi_focus(w)); OK(amdt_viewer_bidi_focus_step(w,-1)); CHECK(!amdt_viewer_bidi_focus(w));
@@ -517,12 +518,28 @@ static void extend_other_selections(void)
     OK(amdt_viewer_copy_selection(v,copy,sizeof(copy),&n)); CHECK(!strcmp(copy,"alpha beta gamma\nlas"));
     amdt_viewer_free(v); amdt_free(d);
 }
+static amdt_status note_target(const void *page,uint32_t node,amdt_page_rect *r,uint32_t capacity,uint32_t *count)
+{ return amdt_cairo_bidi_page_target(page,node,r,capacity,count); }
+#include "notes.h"
+static void footnotes(void)
+{
+    static char md[16384]; static const uint32_t widths[]={160,560,900};
+    FILE *f=fopen("tests/fixtures/footnotes.md","rb"); size_t n; unsigned i;
+    CHECK(f); n=fread(md,1,sizeof(md)-1,f); fclose(f); md[n]=0;
+    for(i=0;i<3;i++) {
+        amdt_options o; amdt_document *d; amdt_viewer *v;
+        amdt_options_init(&o); o.gfm=o.footnotes=1; OK(amdt_parse(md,n,&o,&d));
+        OK(amdt_viewer_create_bidi(d,&fonts.fonts,widths[i],300,NULL,&v));
+        follow_notes(d,v,amdt_viewer_bidi_page(v),note_target);
+        amdt_viewer_free(v); amdt_free(d);
+    }
+}
 int main(int argc,char **argv)
 {
     unsigned groups=0; CHECK(argc==3); png_path=argv[2]; OK(host_fonts_load(argv[1],&fonts));
     RUN(gestures_and_actions); RUN(word_selection); RUN(drag_reflow_and_render); RUN(history_and_atomic_resize);
     RUN(visual_keyboard_select_all); RUN(coexistence);
     RUN(vertical_geometry_oracle); RUN(vertical_preferred_x); RUN(drag_scroll_ticks); RUN(unicode_literal_keyboard);
-    RUN(focus_and_activation); RUN(extend_other_selections);
+    RUN(focus_and_activation); RUN(extend_other_selections); RUN(footnotes);
     host_fonts_free(&fonts); printf("%u bidi viewer groups passed\n",groups); return 0;
 }

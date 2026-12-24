@@ -428,13 +428,87 @@ static void any_character(void)
     }
     CHECK(marks>1000); printf("  %u pages, %u substitute marks\n",pages,marks);
 }
+/* Pictures whose address is their size, as "40x30", all of one colour. */
+static const amdt_document *shown_doc;
+static int shown_size(void *context,uint32_t image,uint32_t *w,uint32_t *h)
+{
+    amdt_view v=amdt_string(shown_doc,amdt_get_node(shown_doc,image)->target);
+    char s[32]; unsigned a,b;
+    (void)context; CHECK(amdt_get_node(shown_doc,image)->kind==AMDT_IMAGE && v.length<sizeof(s));
+    memcpy(s,v.data,v.length); s[v.length]=0;
+    if(sscanf(s,"%ux%u",&a,&b)!=2) return 0;
+    *w=a; *h=b; return 1;
+}
+static void shown_row(void *context,uint32_t image,uint32_t w,uint32_t h,uint32_t y,uint32_t *out)
+{
+    uint32_t x;
+    (void)context; (void)image; CHECK(y<h);
+    for(x=0;x<w;x++) out[x]=x<w/2?0xffff0000u:0xff0000ffu;
+}
+static const amdt_pictures shown={NULL,shown_size,shown_row};
+static uint32_t count_pixels(const amdt_cairo_bitmap *b,uint32_t colour)
+{
+    uint32_t x,y,n=0;
+    for(y=0;y<amdt_cairo_bitmap_height(b);y++) for(x=0;x<amdt_cairo_bitmap_width(b);x++) n+=(pixel(b,x,y)&0xffffffu)==colour;
+    return n;
+}
+static void pictures(void)
+{
+    static const char md[]="Text before\n\na ![alt](20x30) b [![in *a* link](50x40)](u)\xcc\x81 ![](600x200) end\n\n"
+        "\xd7\xa9\xd7\x9c ![rtl](30x30) \xd7\x9d\n\n|a|b|\n|-|-|\n|text ![wide](400x20)|![](30x30) some more text here|\n\n![not there](x)\n";
+    amdt_document *d=parse(md);
+    amdt_bidi_page_options o;
+    amdt_cairo_bidi_page *text,*p,*q,*again;
+    amdt_cairo_bitmap *b;
+    amdt_bidi_page_position at,next;
+    amdt_bidi_page_caret_rect r[8];
+    amdt_selection s;
+    amdt_action a;
+    uint32_t i,n,h,steps,frame;
+    shown_doc=d; amdt_bidi_page_options_init(&o);
+    OK(amdt_cairo_bidi_page_build(d,&fonts.fonts,300,&o,&text));
+    o.pictures=&shown; o.previous=text;
+    OK(amdt_cairo_bidi_page_build(d,&fonts.fonts,300,&o,&p));
+    CHECK(!amdt_cairo_bidi_page_statistics(p).reused);
+    o.previous=p; OK(amdt_cairo_bidi_page_build(d,&fonts.fonts,900,&o,&q));
+    CHECK(amdt_cairo_bidi_page_statistics(q).reused);
+    o.previous=NULL; o.cache_glyphs=1; OK(amdt_cairo_bidi_page_build(d,&fonts.fonts,900,&o,&again));
+    h=amdt_cairo_bidi_page_height(q); CHECK(h==amdt_cairo_bidi_page_height(again));
+    CHECK(amdt_cairo_bidi_page_height(p)>amdt_cairo_bidi_page_height(text)+100);
+    OK(amdt_cairo_bidi_page_render(q,900,h,0,0,NULL,NULL,&b));
+    CHECK(count_pixels(b,0xff0000)==10*30+25*40+300*200+15*30+200*20+15*30);
+    crop_matches(q,b,100,60,300,120,NULL,NULL); crop_matches(again,b,0,h/2,900,h/2,NULL,NULL);
+    frame=count_pixels(b,0xa3b0c2); CHECK(frame>60); /* round the text of the missing one */
+    amdt_cairo_bitmap_free(b);
+    /* The one in a link is its target. */
+    for(i=0;amdt_get_node(d,i)->kind!=AMDT_LINK;i++) {}
+    OK(amdt_cairo_bidi_page_target(q,i,r,8,&n)); CHECK(n==1 && r[0].width>=50 && r[0].width<=51 && r[0].height>=200);
+    a=amdt_cairo_bidi_page_action_at(q,900,h,(int32_t)r[0].x+20,(int32_t)(r[0].y+190),0,0); CHECK(a.kind==AMDT_ACTION_LINK && a.node==i);
+    /* Through all of it with the keys: a picture is one step. */
+    OK(amdt_cairo_bidi_page_edge(q,0,&at));
+    for(steps=0;amdt_cairo_bidi_page_step(q,at,1,&next)==AMDT_OK;steps++) {
+        amdt_caret c; amdt_bidi_page_position back;
+        OK(amdt_cairo_bidi_page_semantic(q,next,&c)); OK(amdt_cairo_bidi_page_find_semantic(q,c,next.position.affinity,&back));
+        at=next;
+    }
+    CHECK(steps>60 && steps<120);
+    /* Selected ones look so. */
+    OK(amdt_cairo_bidi_page_select_all(q,&s)); OK(amdt_cairo_bidi_page_render(q,900,h,0,0,&s,NULL,&b));
+    CHECK(!count_pixels(b,0xff0000)); amdt_cairo_bitmap_free(b);
+    /* In little room. */
+    amdt_cairo_bidi_page_free(again);
+    o.cache_glyphs=100; OK(amdt_cairo_bidi_page_build(d,&fonts.fonts,60,&o,&again));
+    OK(amdt_cairo_bidi_page_render(again,300,400,0,0,NULL,NULL,&b)); amdt_cairo_bitmap_free(b);
+    amdt_cairo_bidi_page_free(text); amdt_cairo_bidi_page_free(p); amdt_cairo_bidi_page_free(q); amdt_cairo_bidi_page_free(again);
+    amdt_free(d);
+}
 int main(int argc,char **argv)
 {
     uint32_t groups=0;
     CHECK(argc==3); png_path=argv[2]; OK(host_fonts_load(argv[1],&fonts));
     RUN(hierarchy_and_reflow); RUN(cross_scope_selection); RUN(table_alignment_and_overflow);
     RUN(link_scroll_anchor_and_page_raster); RUN(failures_and_empty);
-    RUN(cache_is_invisible); RUN(reflow_reuses_measures); RUN(no_size_ceiling); RUN(any_character);
+    RUN(cache_is_invisible); RUN(reflow_reuses_measures); RUN(no_size_ceiling); RUN(any_character); RUN(pictures);
     host_fonts_free(&fonts);
     printf("%u bidi page groups passed\n",groups); return 0;
 }

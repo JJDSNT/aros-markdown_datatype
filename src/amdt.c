@@ -20,7 +20,14 @@ typedef struct {
     size_t depth, stack_cap;
     size_t bom;
     amdt_status error;
+    struct note *notes;     /* what leads to a footnote and back, in the order found */
+    size_t note_count, note_cap;
+    uint32_t *marks;        /* how many of each note were found; the ids begin at 1 */
+    size_t mark_count, mark_cap;
 } builder;
+
+enum { NOTE_MARK, NOTE_BACK, NOTE_TEXT };
+struct note { uint32_t id, mark, node; int what; };
 
 static void *std_alloc(void *ctx, size_t n) { (void)ctx; return malloc(n); }
 static void *std_resize(void *ctx, void *p, size_t n) { (void)ctx; return realloc(p, n); }
@@ -264,7 +271,7 @@ static int add_node(builder *b, amdt_kind kind, uint32_t *index)
     memset(node, 0, sizeof(*node));
     node->kind = kind;
     node->parent = parent;
-    node->first_child = node->last_child = node->next_sibling = node->task_source_offset = AMDT_NONE;
+    node->first_child = node->last_child = node->next_sibling = node->task_source_offset = node->leads_to = AMDT_NONE;
     if (parent != AMDT_NONE) {
         amdt_node *par = &d->nodes[parent];
         if (par->last_child == AMDT_NONE) par->first_child = *index;
@@ -313,6 +320,8 @@ static int block_kind(MD_BLOCKTYPE t, amdt_kind *k)
     case MD_BLOCK_TR: *k=AMDT_TABLE_ROW; break;
     case MD_BLOCK_TH: *k=AMDT_TABLE_HEADER; break;
     case MD_BLOCK_TD: *k=AMDT_TABLE_CELL; break;
+    case MD_BLOCK_FOOTNOTE_DEF_SECTION: *k=AMDT_ORDERED_LIST; break;
+    case MD_BLOCK_FOOTNOTE_DEF: *k=AMDT_LIST_ITEM; break;
     default: return 0;
     }
     return 1;
@@ -327,6 +336,7 @@ static int span_kind(MD_SPANTYPE t, amdt_kind *k)
     case MD_SPAN_IMG: *k=AMDT_IMAGE; break;
     case MD_SPAN_CODE: *k=AMDT_INLINE_CODE; break;
     case MD_SPAN_DEL: *k=AMDT_STRIKE; break;
+    case MD_SPAN_FOOTNOTE_REF: *k=AMDT_LINK; break;
     default: return 0;
     }
     return 1;
@@ -339,6 +349,7 @@ static int enter_block(MD_BLOCKTYPE t, void *detail, void *userdata)
     uint32_t i;
     amdt_node *n;
     if (!block_kind(t, &k)) return fail(b, AMDT_PARSER_ERROR);
+    if (t == MD_BLOCK_FOOTNOTE_DEF_SECTION && add_node(b, AMDT_RULE, &i)) return 1;
     if (open_node(b, k, &i)) return 1;
     n = &b->doc->nodes[i];
     switch (t) {
@@ -361,6 +372,7 @@ static int enter_block(MD_BLOCKTYPE t, void *detail, void *userdata)
         }
         break;
     }
+    case MD_BLOCK_FOOTNOTE_DEF_SECTION: n->ordered_start = 1; n->marker = '.'; n->tight = 1; break;
     case MD_BLOCK_H: n->heading_level = ((const MD_BLOCK_H_DETAIL *)detail)->level; break;
     case MD_BLOCK_CODE: {
         const MD_BLOCK_CODE_DETAIL *v = detail;
@@ -387,12 +399,103 @@ static int enter_block(MD_BLOCKTYPE t, void *detail, void *userdata)
     return 0;
 }
 
+static int on_text(MD_TEXTTYPE t, const MD_CHAR *text, MD_SIZE size, void *userdata);
+
+static int add_note(builder *b, uint32_t id, uint32_t mark, uint32_t node, int what)
+{
+    void *p = b->notes;
+    struct note *n;
+    if (reserve(b, &p, &b->note_cap, b->note_count + 1, AMDT_NONE, sizeof(*n))) return 1;
+    b->notes = p; n = &b->notes[b->note_count++];
+    n->id = id; n->mark = mark; n->node = node; n->what = what;
+    return 0;
+}
+
+/* A LINK "[number]" or "^", "^2" and so on; the link stays open for a mark, as
+ * MD4C closes it. */
+static int note_link(builder *b, const MD_ATTRIBUTE *label, uint32_t id, uint32_t mark, int what)
+{
+    char text[16];
+    uint32_t i, number = what == NOTE_MARK ? id : mark;
+    size_t n = sizeof(text), start;
+    if (open_node(b, AMDT_LINK, &i) || add_note(b, id, mark, i, what)) return 1;
+    b->doc->nodes[i].footnote = 1;
+    start = b->doc->text_used;
+    if (append_bytes(b, "[^", 2) || attribute(b, label, &b->doc->nodes[i].target) || append_bytes(b, "]", 1)) return 1;
+    b->doc->nodes[i].target = slice_since(b, start);
+    if (what == NOTE_MARK) text[--n] = ']';
+    if (what == NOTE_MARK || mark > 1) do text[--n] = (char)('0' + number % 10); while (number /= 10);
+    text[--n] = what == NOTE_MARK ? '[' : '^';
+    return on_text(MD_TEXT_NORMAL, text + n, (MD_SIZE)(sizeof(text) - n), b);
+}
+
+/* Counted here, as MD4C counts what is in a table more than once. */
+static int count_mark(builder *b, uint32_t id, uint32_t *mark)
+{
+    void *p = b->marks;
+    if (reserve(b, &p, &b->mark_cap, (size_t)id + 1, AMDT_NONE, sizeof(*b->marks))) return 1;
+    b->marks = p;
+    while (b->mark_count <= id) b->marks[b->mark_count++] = 0;
+    *mark = ++b->marks[id];
+    return 0;
+}
+
+/* The ways back, at the end of a note. MD4C 0.6.0 reads a note as text without
+ * blocks, so its item is like one of a tight list. */
+static int end_note(builder *b, const MD_BLOCK_FOOTNOTE_DEF_DETAIL *v)
+{
+    uint32_t item = b->stack[b->depth-1], i;
+    uint32_t count = v->id < b->mark_count ? b->marks[v->id] : 0;
+    if (add_note(b, v->id, 0, item, NOTE_TEXT)) return 1;
+    for (i = 1; i <= count; i++) {
+        if (b->doc->nodes[item].last_child != AMDT_NONE && on_text(MD_TEXT_NORMAL, " ", 1, b)) return 1;
+        if (note_link(b, &v->label, v->id, i, NOTE_BACK) || close_node(b, AMDT_LINK)) return 1;
+    }
+    return 0;
+}
+
+/* Tells each mark the item of its note, and each way back the block of its mark,
+ * or in a tight list the item, or in a table the row. In time proportional to the document. */
+static int join_notes(builder *b)
+{
+    amdt_document *d = b->doc;
+    uint32_t *first, *node, count = 0, i, k, total;
+    size_t bytes;
+    for (i = 0; i < b->note_count; i++) if (b->notes[i].id > count) count = b->notes[i].id;
+    if (!count) return 0;
+    if (count >= AMDT_NONE - 2 || (size_t)count + 2 > (SIZE_MAX / sizeof(*first) - b->note_count) / 2) return fail(b, AMDT_LIMIT);
+    /* first[id]: where the marks of a note begin in node[]; then the notes */
+    bytes = (2 * ((size_t)count + 2) + b->note_count) * sizeof(*first);
+    if (!(first = d->a.allocate(d->a.context, bytes))) return fail(b, AMDT_OUT_OF_MEMORY);
+    memset(first, 0, bytes);
+    node = first + count + 2;
+    for (i = 0; i < b->note_count; i++) if (b->notes[i].what == NOTE_MARK) first[b->notes[i].id + 1]++;
+    for (i = 1; i < count + 2; i++) first[i] += first[i-1];
+    total = first[count + 1];
+    for (i = 0; i < b->note_count; i++) {
+        const struct note *n = &b->notes[i];
+        if (n->what == NOTE_MARK) node[first[n->id] + n->mark - 1] = n->node;
+        else if (n->what == NOTE_TEXT) node[total + n->id] = n->node;
+    }
+    for (i = 0; i < b->note_count; i++) {
+        const struct note *n = &b->notes[i];
+        if (n->what == NOTE_MARK) { k = node[total + n->id]; d->nodes[n->node].leads_to = k ? k : AMDT_NONE; }
+        else if (n->what == NOTE_BACK) {
+            k = d->nodes[node[first[n->id] + n->mark - 1]].parent;
+            while (k != AMDT_NONE && d->nodes[k].kind >= AMDT_TABLE_HEADER) k = d->nodes[k].parent; /* also out of a cell */
+            d->nodes[n->node].leads_to = k;
+        }
+    }
+    d->a.release(d->a.context, first);
+    return 0;
+}
+
 static int leave_block(MD_BLOCKTYPE t, void *detail, void *userdata)
 {
     builder *b = userdata;
     amdt_kind k;
-    (void)detail;
     if (!block_kind(t, &k)) return fail(b, AMDT_PARSER_ERROR);
+    if (t == MD_BLOCK_FOOTNOTE_DEF && end_note(b, detail)) return 1;
     return close_node(b, k);
 }
 
@@ -403,6 +506,11 @@ static int enter_span(MD_SPANTYPE t, void *detail, void *userdata)
     uint32_t i;
     amdt_node *n;
     if (!span_kind(t, &k)) return fail(b, AMDT_PARSER_ERROR);
+    if (t == MD_SPAN_FOOTNOTE_REF) {
+        const MD_SPAN_FOOTNOTE_REF_DETAIL *v = detail;
+        uint32_t mark;
+        return count_mark(b, v->id, &mark) || note_link(b, &v->label, v->id, mark, NOTE_MARK);
+    }
     if (open_node(b, k, &i)) return 1;
     n = &b->doc->nodes[i];
     if (t == MD_SPAN_A) {
@@ -519,7 +627,7 @@ amdt_status amdt_parse(const void *bytes, size_t length,
     amdt_options_init(&opt);
     if (options) opt = *options;
     if ((!bytes && length) || !opt.max_nodes || !opt.max_depth ||
-        (opt.gfm != 0 && opt.gfm != 1) ||
+        (opt.gfm != 0 && opt.gfm != 1) || (opt.footnotes != 0 && opt.footnotes != 1) ||
         ((opt.allocator.allocate || opt.allocator.resize || opt.allocator.release) &&
          (!opt.allocator.allocate || !opt.allocator.resize || !opt.allocator.release)))
         return AMDT_INVALID_ARGUMENT;
@@ -551,9 +659,13 @@ amdt_status amdt_parse(const void *bytes, size_t length,
        command execution, resource fetching, or interpretation of link targets. */
     p.flags = opt.gfm ? MD_FLAG_TABLES | MD_FLAG_STRIKETHROUGH | MD_FLAG_TASKLISTS |
                         MD_FLAG_PERMISSIVEAUTOLINKS : 0;
+    if (opt.footnotes) p.flags |= MD_FLAG_FOOTNOTES;
     p.enter_block = enter_block; p.leave_block = leave_block;
     p.enter_span = enter_span; p.leave_span = leave_span; p.text = on_text;
     rc = md_parse(d->source + b.bom, (MD_SIZE)(length - b.bom), &p, &b);
+    if (b.error == AMDT_OK && rc == 0 && b.note_count) join_notes(&b);
+    if (b.notes) d->a.release(d->a.context, b.notes);
+    if (b.marks) d->a.release(d->a.context, b.marks);
     if (b.stack) d->a.release(d->a.context, b.stack);
     if (b.error != AMDT_OK || rc != 0 || b.depth || !d->count ||
         d->nodes[0].kind != AMDT_DOCUMENT) {

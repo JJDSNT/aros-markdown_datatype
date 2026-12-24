@@ -26,7 +26,7 @@ static const amdt_hb_font *select_hb(void *ctx,amdt_style style,uint32_t candida
     if(candidate==1) f=cjk;
     *cookie=f; return f;
 }
-static const amdt_bidi_shape_fonts fonts={NULL,select_hb};
+static const amdt_bidi_shape_fonts fonts={NULL,select_hb,NULL,0};
 
 typedef struct {
     amdt_document *doc;
@@ -207,7 +207,7 @@ static void limits_and_line_context(void)
     fixture f=build("ببب",AMDT_BIDI_RTL);
     amdt_bidi_shaped_line *l=NULL;
     amdt_hb_run *isolated=NULL;
-    const amdt_bidi_shape_fonts missing={NULL,no_font};
+    const amdt_bidi_shape_fonts missing={NULL,no_font,NULL,0};
     CHECK(amdt_hb_shape(regular,"ب",2,AMDT_HB_RTL,&isolated)==AMDT_OK);
     /* A physical line must never join to the next/previous line. */
     CHECK(amdt_bidi_shape_line(f.analysis,0,2,2,&fonts,&l)==AMDT_OK);
@@ -237,7 +237,7 @@ static void substitutes(void)
     static const struct { const char *text; uint32_t marks; } cases[]={
         {"abc",0},{"a漢b",1},{"漢字 x",2},{"שלום漢אב",1},{"x \xf3\xb0\x80\x80 y",1}, /* private use */
         {"ไทย",3},{"a\x01" "b",1},{"a\xc2\xad" "b",0},{"\xe2\x80\x8b",0},{"e\xcc\x81",0},{"`a\tb`",0}};
-    const amdt_bidi_shape_fonts only={NULL,one_font};
+    const amdt_bidi_shape_fonts only={NULL,one_font,NULL,0};
     uint32_t i,j,k;
     for(i=0;i<sizeof(cases)/sizeof(cases[0]);i++) {
         fixture f=build(cases[i].text,AMDT_BIDI_AUTO_LTR);

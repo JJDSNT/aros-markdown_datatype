@@ -23,7 +23,8 @@ attribution are retained unmodified:
   SHA-256 `7d8e5814befec287ac116786d81ff14e0adc9b13295b4494649e995408fd871c`.
 - [cmark-gfm additional extensions.txt, Yuki Izumi](https://github.com/github/cmark-gfm/blob/0.29.0.gfm.13/test/extensions.txt):
   27 of 30 examples, including table/strikethrough/autolink interoperation,
-  excluding three footnote cases (footnotes are not enabled in this profile).
+  excluding three footnote cases (footnotes are an option of their own, off here; with it
+  on, every example without a footnote gives the same model).
   SHA-256 `a2a45e98be9fca95f564f927265a0f63beea6cae5369d1cf4bde44caa51b2a3a`.
 
 The [MD4C reference HTML renderer](https://github.com/mity/md4c/tree/7fc1815a5eeba2af7d6120a76202bf59f3b6e6e4/src)

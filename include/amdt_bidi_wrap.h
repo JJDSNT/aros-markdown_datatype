@@ -27,6 +27,7 @@ typedef struct {
      * amdt_bidi_wrap_shaped() tells whether all lines can be drawn. */
     amdt_bidi_words *words;
     int measure;
+    const amdt_pictures *pictures; /* those of the projection, or NULL */
 } amdt_bidi_wrap_options;
 typedef struct {
     uint32_t paragraph,offset,length,visible_length;

@@ -30,6 +30,9 @@ typedef struct {
     const struct amdt_cairo_bidi_page *previous;
     int (*cancel)(void *context);
     void *cancel_context;
+    /* NULL: alternative texts. Must outlive the page. Another pointer than that
+     * of `previous` tells that every block is to be measured again. */
+    const amdt_pictures *pictures;
 } amdt_bidi_page_options;
 /* Origins and extents in whole document pixels. Scope geometry uses
  * local 26.6 pixels relative to x/y. Cell rectangle includes padding.
@@ -42,15 +45,12 @@ typedef struct {
     const amdt_bidi_geometry *geometry;
     const amdt_layout *literal; /* non-NULL for code/HTML; display/geometry NULL */
 } amdt_bidi_page_box;
-typedef struct {
-    uint32_t scope;
-    amdt_bidi_visual_position position; /* stop index in this entry, including literal stops */
-} amdt_bidi_page_position;
+typedef amdt_page_position amdt_bidi_page_position; /* stops of literal blocks included */
 typedef struct {
     uint32_t scopes,lines,glyphs,probes,probe_bytes;
     uint32_t literal_blocks,literal_bytes,literal_fragments;
     uint32_t literal_rtl_fragments,literal_escaped_fragments;
-    uint32_t missing; /* prose graphemes shown by a substitute mark */
+    uint32_t missing; /* graphemes shown by a substitute mark, also in code */
     uint32_t reused; /* blocks measured from the previous page */
     uint32_t cached_glyphs,remade; /* now kept; blocks remade since the build */
 } amdt_bidi_page_stats; /* cumulative fit work, including provisional table pass */
@@ -118,7 +118,7 @@ amdt_status amdt_cairo_bidi_page_caret_point(const amdt_cairo_bidi_page *,amdt_b
                                             uint32_t *x_26_6,uint32_t *y_26_6);
 amdt_status amdt_cairo_bidi_page_vertical(const amdt_cairo_bidi_page *,amdt_bidi_page_position from,
                                          int direction,uint32_t preferred_x_26_6,amdt_bidi_page_position *);
-typedef struct { uint32_t x,y,width,height; } amdt_bidi_page_caret_rect;
+typedef amdt_page_rect amdt_bidi_page_caret_rect;
 /* Document pixel box enclosing the painted caret, independent of scroll. */
 amdt_status amdt_cairo_bidi_page_caret_rect(const amdt_cairo_bidi_page *,amdt_bidi_page_position,
                                            amdt_bidi_page_caret_rect *);

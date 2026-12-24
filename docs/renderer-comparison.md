@@ -3,7 +3,7 @@
 Date: 2026-12-19, measured at commit `de758cc`, before the convergence work.
 This is the evidence behind the [architecture decision](architecture.md) and a
 reference for when the original compositor is retired. It is a record, not a
-benchmark: one x86-64 host, best of seven runs, no m68k figures.
+benchmark: one x86-64 host, best of seven runs. For m68k see [the end](#on-m68k).
 
 | | Text | Cairo original | Cairo bidi |
 |---|---|---|---|
@@ -434,3 +434,60 @@ For the word table, two ways are to be looked into when other systems have been
 measured: a size chosen from the memory that is free and from the document, and
 a limit set for each build profile. Either must keep what is tested now: the
 table changes time only, never the lines or how much text can be shown.
+
+# On m68k
+
+2026-12-24. An emulated A3000: 68030 at 25 MHz, 4 MB of chip and 64 MB of fast
+memory, a graphics card, a screen of 800x600 in 16 bits. `dtview cost`, the same
+program and documents as on x86-64, mean of five drawings; all classes in the
+same conditions, by `TARGET=m68k research/compositor-comparison/class.sh`.
+
+**The emulator is optimistic**: some instructions take far less than on a real
+68030. The times are a lower limit and serve to compare the columns. Memory does
+not depend on it. No real machine has been measured.
+
+| | [new view](native-graphics.md) | `native` as text, before it | `md4a.datatype` | `ascii.datatype` |
+|---|---:|---:|---:|---:|
+| render.md, 1.7 KB: memory | 43 KB | 45 KB | 92 KB | 8 KB |
+| layout for a new width | 0.83 s | 1.33 s | 0.82 s | 0.46 s |
+| scroll by a jump | 0.06 s | 0.23 s | 0.30 s | 0.14 s |
+| portable-bidi-wrap.md, 10 KB: memory | 109 KB | 118 KB | 266 KB | 21 KB |
+| layout for a new width | 1.06 s | 2.52 s | 1.72 s | 0.53 s |
+| scroll by a jump | 0.31 s | 0.47 s | 0.77 s | 0.36 s |
+| big.md, 100 KB: memory | 1878 KB | 2430 KB | 2230 KB | 326 KB |
+| layout for a new width | 2.9 s | 39.3 s | 5.0 s | 0.47 s |
+| scroll by a jump | 0.25 s | 0.53 s | 0.36 s | 0.31 s |
+
+"Layout for a new width" includes drawing. `ascii.datatype` shows the source of
+the file and formats nothing: it is the least that a text class costs.
+`md4a.datatype` is the one of upstream pull request 2847, at `34f1049a15`.
+
+- The new view needs less memory than the text and than `md4a.datatype` with all
+  three documents, and scrolls faster than both. Its layout takes as long as that
+  of `md4a.datatype` with the smallest one and about 0.6 of it with the others.
+- The 39 s of the text came mostly from asking the system for memory for every
+  cell of a table. With that corrected the same text takes 9.3 s.
+- Opening 100 KB takes 8.8 s, of which a layout is 2.9 s, against 11.1 s in
+  `md4a.datatype`.
+
+## The rich profiles
+
+They showed an empty window because of a defect in the compiler library of AROS,
+not for being slow: [atomic operations](aros-bugs-and-limitations.md#atomic-operations-of-m68k-never-end-seen).
+With our way round it they work, with the right colours and letters. render.md,
+inside the class, against `native`:
+
+| | `native` | `cairo` | `bidi` |
+|---|---:|---:|---:|
+| First object of a program, fonts included | 2.3 s | 29.2 s | 30.9 s |
+| Later ones | 1.8 s | 10.9 s | 11.7 s |
+| Layout for a new width | 1.3 s | 7.9 s | 9.3 s |
+| Scroll by a jump | 0.23 s | 4.5 s | 4.4 s |
+| Memory of the object | 45 KB | 116 KB | 116 KB |
+
+They are correct there but not usable: every scroll takes seconds. On a faster
+m68k (68060, emulators, FPGA) it may be otherwise; none was measured. This is why
+classic Amigas get a view of their own.
+
+Still to be measured: the stack, and the two larger documents in the rich
+profiles.

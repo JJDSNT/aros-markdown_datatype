@@ -277,6 +277,35 @@ static void limits(void)
     amdt_free(d);
     CHECK(amdt_parse(NULL, 1, NULL, &d) == AMDT_INVALID_ARGUMENT && !d);
 }
+/* Marks, notes and ways back: made of nodes that every page knows. */
+static void footnotes(void)
+{
+    static const char md[] = "a[^b] c[^1][^b]\n\n|t[^1]|\n|-|\n\n[^1]: one\n[^no]: none\n[^b]:\n    q\n";
+    amdt_document *d;
+    amdt_options o;
+    const amdt_node *list, *item;
+    amdt_options_init(&o); o.gfm = 1; o.footnotes = 2;
+    CHECK(amdt_parse(md, strlen(md), &o, &d) == AMDT_INVALID_ARGUMENT && !d);
+    o.footnotes = 1;
+    CHECK(amdt_parse(md, strlen(md), &o, &d) == AMDT_OK);
+    invariants(d);
+    CHECK(eq(child_text(d, need(d, AMDT_LINK, 0)), "[1]") && eq(child_text(d, need(d, AMDT_LINK, 1)), "[2]"));
+    CHECK(eq(child_text(d, need(d, AMDT_LINK, 2)), "[1]") && eq(child_text(d, need(d, AMDT_LINK, 3)), "[2]"));
+    CHECK(eq(amdt_string(d, need(d, AMDT_LINK, 0)->target), "[^b]"));
+    list = need(d, AMDT_ORDERED_LIST, 0); need(d, AMDT_RULE, 0);
+    CHECK(list->ordered_start == 1 && list->parent == 0 && list->next_sibling == AMDT_NONE);
+    item = amdt_get_node(d, list->first_child);
+    CHECK(need(d, AMDT_LINK, 0)->leads_to == list->first_child && need(d, AMDT_LINK, 2)->leads_to == list->first_child);
+    CHECK(amdt_get_node(d, item->next_sibling)->next_sibling == AMDT_NONE);
+    CHECK(need(d, AMDT_LINK, 1)->leads_to == item->next_sibling && need(d, AMDT_LINK, 3)->leads_to == item->next_sibling);
+    CHECK(eq(child_text(d, need(d, AMDT_LINK, 4)), "^") && eq(child_text(d, need(d, AMDT_LINK, 5)), "^2"));
+    CHECK(need(d, AMDT_LINK, 4)->leads_to == 1 && need(d, AMDT_LINK, 5)->leads_to == 1 && need(d, AMDT_LINK, 6)->leads_to == 1);
+    CHECK(amdt_get_node(d, need(d, AMDT_LINK, 7)->leads_to)->kind == AMDT_TABLE_ROW && !nth(d, AMDT_LINK, 8));
+    amdt_free(d);
+    d = parse(md, 1); /* not asked for */
+    CHECK(!nth(d, AMDT_RULE, 0) && !nth(d, AMDT_ORDERED_LIST, 0));
+    amdt_free(d);
+}
 typedef struct { unsigned calls, stop; } cancellation;
 static int cancel_after(void *context)
 {
@@ -318,6 +347,7 @@ static void allocation_failures(void)
     unsigned i;
     const char *input = "# Heading\n\n*abc* &copy; [link](url) ![img](url)\n\n"
                         "|x|y|\n|---|---|\n|z|w|\n\n"
+                        "n[^1]\n\n[^1]: note\n\n"
                         "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz";
     for (i = 1; i < 100; i++) {
         allocator a = {0, i, 0};
@@ -325,7 +355,7 @@ static void allocation_failures(void)
         amdt_document *d = NULL;
         amdt_status s;
         amdt_options_init(&o);
-        o.gfm = 1;
+        o.gfm = o.footnotes = 1;
         o.allocator.context = &a;
         o.allocator.allocate = test_alloc;
         o.allocator.resize = test_resize;
@@ -376,7 +406,7 @@ int main(void)
     RUN(empty); RUN(headings_emphasis); RUN(setext_and_nested_lists);
     RUN(tasks_and_bom); RUN(table_and_strike); RUN(table_code_pipe_escape); RUN(links_and_images);
     RUN(reference_link_and_extensions); RUN(entities); RUN(code_and_breaks); RUN(fenced_code_variants); RUN(fence_eof_indent_and_quotes);
-    RUN(html_inert); RUN(preserve_source); RUN(malformed_utf8); RUN(limits);
+    RUN(footnotes); RUN(html_inert); RUN(preserve_source); RUN(malformed_utf8); RUN(limits);
     RUN(cancellation_checks); RUN(allocation_failures); RUN(separate_documents);
     RUN(fuzz_ascii);
     printf("%u semantic/robustness test groups passed\n", count);

@@ -5,7 +5,7 @@
 # AROS, Cairo without mutexes. Differences: static Pixman and FreeType, and no
 # Fontconfig or ICU, which the renderer does not use.
 #
-# usage: native/ports/build.sh aros|host
+# usage: native/ports/build.sh aros|aros-m68k|host
 # Missing sources are fetched into build/ports and checked. Two directories
 # come from AROS trees: freetype-2.15.0.aros (the patched FreeType in the Ports
 # directory of the AROS build) and patches (cairo-1.18.4-aros.diff and
@@ -13,7 +13,9 @@
 set -eu
 cd "$(dirname "$0")/../.."
 root=$PWD; ports=$root/build/ports; side=$1; out=$ports/$side
-pair=$(realpath -e "$HOME/aros-sdk/hosted-x86_64/current")
+cpu=x86_64 endian=little system=hosted-x86_64
+[ "$side" != aros-m68k ] || { cpu=m68k; endian=big; system=amiga-m68k; }
+pair=$(realpath -e "$HOME/aros-sdk/$system/current")
 pixman=$ports/pixman-0.46.4; cairo=$ports/cairo-1.18.4; hb=$ports/harfbuzz-14.5.0
 freetype=$ports/freetype-2.15.0.aros
 jobs=${JOBS:-4}
@@ -42,10 +44,10 @@ done
 mkdir -p "$out/include/pixman-1" "$out/include/config" "$out/lib/pkgconfig" "$out/obj" "$out/bin"
 
 case $side in
-aros) CC=$pair/bin/x86_64-aros-gcc CXX=$pair/bin/x86_64-aros-g++ AR=$pair/bin/x86_64-aros-ar
+aros|aros-m68k) CC=$pair/bin/$cpu-aros-gcc CXX=$pair/bin/$cpu-aros-g++ AR=$pair/bin/$cpu-aros-ar
 	sdk=$pair/guest/Developer ;;
 host) CC=gcc CXX=g++ AR=ar ;;
-*) echo "usage: $0 aros|host" >&2; exit 2 ;;
+*) echo "usage: $0 aros|aros-m68k|host" >&2; exit 2 ;;
 esac
 
 # compile OBJDIR FLAGS... -- FILES...: rebuild what is older than its source
@@ -90,12 +92,15 @@ sed 's/@PIXMAN_VERSION_MAJOR@/0/;s/@PIXMAN_VERSION_MINOR@/46/;s/@PIXMAN_VERSION_
 	"$pixman/pixman/pixman-version.h.in" > "$out/include/pixman-1/pixman-version.h"
 cp "$ports/patches/pixman-config.h" "$out/include/config/"
 p=$pixman/pixman; set --
+simd="-DUSE_SSE2=1 -DUSE_X86_MMX=1" vector="mmx sse2"
+# GCC for m68k has no __BIG_ENDIAN__, the only thing pixman-config.h looks at.
+[ $endian = little ] || simd=-DWORDS_BIGENDIAN=1 vector=
 for f in pixman access access-accessors arm bits-image combine-float combine32 conical-gradient edge \
 	edge-accessors fast-path filter general glyph gradient-walker image implementation linear-gradient \
-	matrix mips noop ppc radial-gradient region16 region32 region64f riscv solid-fill timer trap utils x86 mmx sse2
+	matrix mips noop ppc radial-gradient region16 region32 region64f riscv solid-fill timer trap utils x86 $vector
 do case $f in pixman) set -- "$@" "$p/pixman.c" ;; *) set -- "$@" "$p/pixman-$f.c" ;; esac; done
 # The destructor frees the implementations when a program ends or a module leaves.
-pflags="-DTOOLCHAIN_SUPPORTS_ATTRIBUTE_DESTRUCTOR=1 -DPIXMAN_NO_TLS -DHAVE_CONFIG_H -DUSE_SSE2=1 -DUSE_X86_MMX=1 -I$out/include -I$out/include/pixman-1 -I$out/include/config -I$p"
+pflags="-DTOOLCHAIN_SUPPORTS_ATTRIBUTE_DESTRUCTOR=1 -DPIXMAN_NO_TLS -DHAVE_CONFIG_H $simd -I$out/include -I$out/include/pixman-1 -I$out/include/config -I$p"
 compile "$out/obj/pixman" $pflags -- "$@"
 rm -f "$out/lib/libpixman-1.a"; $AR rcs "$out/lib/libpixman-1.a" "$out"/obj/pixman/*.o
 printf 'Name: Pixman\nDescription: pixel manipulation\nVersion: 0.46.4\nLibs: -L%s -lpixman-1 -lm\nCflags: -I%s\n' \
@@ -121,23 +126,23 @@ printf 'Name: harfbuzz\nDescription: text shaping\nVersion: 14.5.0\nLibs: -L%s -
 # --- Cairo (no PIC, as in AROS config/conf.meson.in: its loader has no GOT relocations)
 meson="python3 $ports/meson-1.12.1/meson.py"
 export PKG_CONFIG_LIBDIR="$out/lib/pkgconfig"
-if [ "$side" = aros ]; then
+if [ "$side" != host ]; then
 	for l in libpng zlib; do sed "s|^prefix=.*|prefix=$sdk|" "$sdk/lib/pkgconfig/$l.pc" > "$out/lib/pkgconfig/$l.pc"; done
 	cat > "$out/cross.txt" <<C
 [binaries]
 c = '$CC'
 cpp = '$CXX'
 ar = '$AR'
-strip = '$pair/bin/x86_64-aros-strip'
+strip = '$pair/bin/$cpu-aros-strip'
 pkg-config = 'pkg-config'
 [properties]
 needs_exe_wrapper = true
 ipc_rmid_deferred_release = false
 [host_machine]
 system = 'aros'
-cpu_family = 'x86_64'
-cpu = 'x86_64'
-endian = 'little'
+cpu_family = '$cpu'
+cpu = '$cpu'
+endian = '$endian'
 C
 	machine="--cross-file $out/cross.txt"
 else

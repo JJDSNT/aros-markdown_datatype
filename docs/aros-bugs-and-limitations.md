@@ -145,6 +145,30 @@ and perhaps the lost standard output above.
   for each dropped dependency and the candidates for AROS are in
   [c-runtime-in-modules.md](c-runtime-in-modules.md).
 
+### Atomic operations of m68k never end (seen)
+
+GCC has no atomic instruction it may use for a plain 68000 and calls
+`__sync_fetch_and_add_4()`, `__sync_bool_compare_and_swap_4()` and others. AROS
+adds them to libgcc with `aros-atomic.c`, part of its patches of GCC. The loop
+in `__aros_atomic_cmpxchg()` ends when the value that `CAS` gives back equals the
+*new* one. `CAS` gives back the *old* one when it succeeds, so the loop goes on,
+and an addition is made again and again.
+
+Seen on the emulated A3000 with GCC 6.5: Cairo stops for ever at
+`cairo_ft_font_face_create_for_ft_face()`. `cairo` and `bidi` showed an empty
+window. The functions also use `CAS`, which a 68000 does not have.
+
+Our correction for AROS is [pull request 2901](https://github.com/aros-development-team/AROS/pull/2901).
+Its test has 218 checks: with the present functions it stops at the first one;
+with the corrected libgcc of GCC 6.5.0 and 10.5.0 all pass on an emulated 68000
+and 68030.
+
+- **How we deal with it:** `native/atomics.c` defines the ones the graphics
+  libraries call, with `Forbid()`, before libgcc is looked at. It also has the
+  `__atomic_*_4()` that HarfBuzz calls and that no library of the SDK defines.
+- **To fix at the origin:** T5 in
+  [upstream-contributions.md](upstream-contributions.md#t-development-tools).
+
 ### Forbid() does not protect shared data with several processors (read)
 
 In SMP builds `Forbid()` holds only the processor that calls it
@@ -155,6 +179,18 @@ say safely "I am gone" before the module is expunged.
   end of the clipboard process (`native/clip.c`) still relies on `Forbid()`:
   right with one processor, open with several. Nothing was tested on SMP.
 
+### DisplayBeep() in a gadget's method can stop two programs (seen)
+
+`DoGadgetMethodA()` and the input handler call a gadget with Intuition's
+`GadgetLock` held. `DisplayBeep()` then takes `WindowLock` and, in
+`RenderScreenBar()`, the locks of the layers before `GadgetLock`. Meanwhile
+`SetWindowTitles()` of another task holds the layers and waits for `GadgetLock`.
+MultiView stopped like this after a refused link, once in eight runs. Nothing in
+the Autodoc of `DisplayBeep()` warns of it.
+
+- **How we deal with it:** the class beeps from a process of its own. 24 runs
+  afterwards without a stop.
+
 ## Limitations
 
 ### No text search (read)
@@ -164,8 +200,8 @@ The search code of `text.datatype` is excluded on AROS (`#ifndef __AROS__`,
 lists search among its trigger methods. MultiView therefore offers search
 commands that do nothing, for Markdown as for other text types.
 
-- **How we deal with it:** documented as missing. Search would have to be
-  written in our class or enabled in `text.datatype`.
+- **How we deal with it:** the class has its [own search](native-class.md#search)
+  (U7). Other text types are as before.
 
 ### Empty files have no type (seen)
 
@@ -218,7 +254,7 @@ systems, not a programming error, but today it loses data.
   written with both `CHRS` and `UTF8`
   ([format](native-class.md#clipboard-and-iff)). In the rich view the
   selection is ours too. **Still affected:** the mouse selection when the
-  document is shown as text (`PROFILE=native`, or the rich profiles without a
+  document is shown as text (any profile without memory, or the rich ones without a
   view). Printing too.
 - **At the origin:** [X1](upstream-contributions.md#marked-text-from-the-subclass-x1),
   in a local branch: the superclass asks the subclass for the text. Our class
@@ -277,6 +313,7 @@ this document.
 | Static tables kept after expunge | contrib recipes, libstdc++ | build options, `native/libc.c` | the recipes free them |
 | MD4C 0.6.0 turns the tabs before code into spaces | MD4C, its commit `2671f25`, after 0.6.0 | that commit as a patch, `tools/md4c-0.6.0-tabs.diff`; our own recovery is gone | a release of MD4C has it |
 | `text.datatype` copies only ISO-8859-1 | `text.datatype`, X1, in a local branch | own extraction and own FTXT (`native/clip.c`); `TDTM_GETMARKED` answered for a superclass that asks | not to be removed: it is also what gives the text without the line breaks of the window |
+| Atomic operations of m68k | the GCC patches of AROS, T5 | `native/atomics.c` | the central m68k pair has a corrected libgcc; the `__atomic_*_4()` stay ours |
 | End of a process in a module, SMP | exec, or a protocol for modules | `Forbid()`, one processor only | AROS offers a safe way |
 | Standard output lost | freetype2.library and posixc.library, issue 2100 | order of the test steps | that issue is fixed in the image used |
 

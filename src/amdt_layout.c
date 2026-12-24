@@ -1,9 +1,14 @@
-#include "amdt_layout.h"
+#include "amdt_picture.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 #define DEPTH_LIMIT 128u
+#if defined(__GNUC__)
+#define APART __attribute__((noinline)) /* its variables are not part of every level's */
+#else
+#define APART
+#endif
 
 struct amdt_layout {
     amdt_allocator alloc;
@@ -14,6 +19,8 @@ struct amdt_layout {
     size_t cell_count, cell_cap;
     size_t line_count, fragment_count, line_cap, fragment_cap;
     uint32_t width, height;
+    int squeezed;  /* see amdt_layout_free_of_width */
+    uint32_t word; /* the widest one, which is not to be divided if possible */
 };
 
 typedef struct {
@@ -75,6 +82,26 @@ void amdt_layout_free(amdt_layout *l)
     if (l->fragments) a.release(a.context, l->fragments);
     if (l->cells) a.release(a.context, l->cells);
     a.release(a.context, l);
+}
+
+int amdt_layout_free_of_width(const amdt_layout *l) { return l && !l->squeezed; }
+
+static void *trim(amdt_allocator *a, void *p, size_t *cap, size_t count, size_t size)
+{
+    void *q;
+    if (!p || *cap - count < 8 || !count || !(q = a->allocate(a->context, count * size))) return p;
+    memcpy(q, p, count * size);
+    a->release(a->context, p);
+    *cap = count;
+    return q;
+}
+
+void amdt_layout_trim(amdt_layout *l)
+{
+    if (!l) return;
+    l->lines = trim(&l->alloc, l->lines, &l->line_cap, l->line_count, sizeof(*l->lines));
+    l->fragments = trim(&l->alloc, l->fragments, &l->fragment_cap, l->fragment_count, sizeof(*l->fragments));
+    l->cells = trim(&l->alloc, l->cells, &l->cell_cap, l->cell_count, sizeof(*l->cells));
 }
 
 const amdt_document *amdt_layout_document(const amdt_layout *l) { return l ? l->doc : NULL; }
@@ -164,6 +191,7 @@ static int add_coord(builder *b, uint32_t a, uint32_t c, uint32_t *out)
 static uint32_t indent_more(builder *b, uint32_t indent)
 {
     uint32_t limit = b->opt.width - 1;
+    if (b->opt.indent > limit - indent) b->layout->squeezed = 1;
     return b->opt.indent > limit - indent ? limit : indent + b->opt.indent;
 }
 
@@ -183,11 +211,25 @@ static void reset_line(builder *b, uint32_t block)
 
 static int finish_line(builder *b);
 
-static int begin(builder *b, uint32_t block, context ctx, int literal)
+/* The width ends this line, not the text. */
+static int wrap_line(builder *b)
+{
+    b->layout->squeezed = 1;
+    return finish_line(b);
+}
+
+static int gap_before(builder *b, uint32_t block)
 {
     amdt_layout *l = b->layout;
-    if (l->line_count && !add_coord(b, l->height, b->opt.block_gap, &l->height))
-        return 0;
+    if (!l->line_count) return 1;
+    return add_coord(b, l->height, b->opt.gap ?
+                     b->opt.gap(b->opt.gap_context, b->doc, l->lines[l->line_count-1].block, block) :
+                     b->opt.block_gap, &l->height);
+}
+
+static APART int begin(builder *b, uint32_t block, context ctx, int literal)
+{
+    if (!gap_before(b, block)) return 0;
     b->active = 1; b->literal = literal; b->block_context = ctx;
     b->literal_code = amdt_get_node(b->doc,block)->kind==AMDT_CODE_BLOCK;
     reset_line(b, block);
@@ -196,6 +238,7 @@ static int begin(builder *b, uint32_t block, context ctx, int literal)
         if (w<b->opt.code_action_width) w=b->opt.code_action_width;
         if (!add_coord(b,b->line.x,w,&b->right)) return 0;
         b->line.flags|=AMDT_LINE_CODE_HEADER;
+        b->layout->squeezed=1;
         b->line.ascent=b->opt.code_header_height;
         b->line.descent=0;
         b->line.action_width=b->opt.code_action_width;
@@ -204,7 +247,7 @@ static int begin(builder *b, uint32_t block, context ctx, int literal)
     return 1;
 }
 
-static int finish_line(builder *b)
+static APART int finish_line(builder *b)
 {
     amdt_layout *l = b->layout;
     marker *m = b->block_context.mark;
@@ -230,6 +273,10 @@ static int finish_line(builder *b)
     return 1;
 }
 
+/* With opt.span a space of one byte is a unit like the others. */
+static int joins(const builder *b, const amdt_fragment *f)
+{ return !f->flags || (b->opt.span && f->flags == AMDT_FRAGMENT_SPACE && f->length == 1); }
+
 static int emit(builder *b, amdt_fragment f)
 {
     amdt_layout *l = b->layout;
@@ -239,8 +286,9 @@ static int emit(builder *b, amdt_fragment f)
     /* The fragment before has the same node, and so the same style and cell. */
     if (b->opt.merge && l->fragment_count > b->line.first_fragment) {
         amdt_fragment *o = &l->fragments[l->fragment_count-1];
-        if (o->node == f.node && o->offset + o->length == f.offset && !o->flags && !f.flags &&
+        if (o->node == f.node && o->offset + o->length == f.offset && joins(b, o) && joins(b, &f) &&
             o->ascent == f.ascent && o->descent == f.descent) {
+            o->flags = 0;
             o->length += f.length; o->advance += f.advance;
             b->right = right;
             return 1;
@@ -258,14 +306,24 @@ static int emit(builder *b, amdt_fragment f)
     return 1;
 }
 
-static int flush_word(builder *b)
+/* How narrow a column can make it: a picture gives way. */
+static uint32_t least(const amdt_fragment *f)
+{
+    return f->flags == AMDT_FRAGMENT_PICTURE && f->advance > AMDT_PICTURE_LEAST ? AMDT_PICTURE_LEAST : f->advance;
+}
+
+static APART int flush_word(builder *b)
 {
     size_t i;
     uint32_t available = b->opt.width - b->line.x;
     uint64_t gap = b->line_started && b->has_gap ? b->gap.advance : 0;
     if (!b->word_count) return 1;
+    if (b->word_count == 1 && b->word->flags == AMDT_FRAGMENT_PICTURE) {
+        if (b->layout->word < least(b->word)) b->layout->word = least(b->word);
+    } else if (b->layout->word < b->word_width)
+        b->layout->word = b->word_width < b->opt.max_extent ? (uint32_t)b->word_width : b->opt.max_extent;
     if (b->line_started && (uint64_t)b->right + gap + b->word_width > b->opt.width) {
-        if (!finish_line(b)) return 0;
+        if (!wrap_line(b)) return 0;
     } else if (b->line_started && b->has_gap && !emit(b, b->gap)) return 0;
     b->has_gap = 0;
     for (i = 0; i < b->word_count; ++i) {
@@ -273,7 +331,7 @@ static int flush_word(builder *b)
         /* Whole words move intact. Only an overlong word may split at the
          * provider's unit boundary. One overwide unit is emitted, not looped. */
         if (b->word_width > available && b->line_started &&
-            (uint64_t)b->right + f.advance > b->opt.width && !finish_line(b))
+            (uint64_t)b->right + f.advance > b->opt.width && !wrap_line(b))
             return 0;
         if (!emit(b, f)) return 0;
     }
@@ -281,7 +339,7 @@ static int flush_word(builder *b)
     return 1;
 }
 
-static int end_block(builder *b)
+static APART int end_block(builder *b)
 {
     if (!b->active) return 1;
     if (!flush_word(b)) return 0;
@@ -295,13 +353,13 @@ static int end_block(builder *b)
     return 1;
 }
 
-static int measure(builder *b, uint32_t node, uint32_t off, const char *s,
-                   size_t n, context ctx, unsigned flags, amdt_fragment *f,
-                   size_t *consumed)
+static int measure_by(builder *b, amdt_measure_fn provider, uint32_t node, uint32_t off, const char *s,
+                      size_t n, context ctx, unsigned flags, amdt_fragment *f,
+                      size_t *consumed)
 {
     amdt_metrics m = {0,0,0,0};
     if (!poll(b)) return 0;
-    if (!n || !b->opt.measure(b->opt.measure_context, s, n, ctx.style, &m) ||
+    if (!n || !provider(b->opt.measure_context, s, n, ctx.style, &m) ||
         !m.bytes || m.bytes > n ||
         (m.bytes < n && ((unsigned char)s[m.bytes] & 0xc0u) == 0x80u))
         return fail(b, AMDT_INVALID_ARGUMENT);
@@ -317,7 +375,23 @@ static int measure(builder *b, uint32_t node, uint32_t off, const char *s,
     return 1;
 }
 
-static int space(builder *b, uint32_t node, uint32_t off, uint32_t len, context ctx)
+static int measure(builder *b, uint32_t node, uint32_t off, const char *s,
+                   size_t n, context ctx, unsigned flags, amdt_fragment *f,
+                   size_t *consumed)
+{ return measure_by(b, b->opt.measure, node, off, s, n, ctx, flags, f, consumed); }
+
+/* The rest of a span in one piece, if it has room on a line. */
+static int whole(builder *b, uint32_t node, uint32_t off, const char *s,
+                 size_t n, context ctx, amdt_fragment *f, size_t *consumed)
+{
+    uint32_t from = b->literal && !b->literal_code ? b->right : b->line.x;
+    if (!measure_by(b, b->opt.span, node, off, s, n, ctx, 0, f, consumed)) return 0;
+    if (*consumed != n) return fail(b, AMDT_INVALID_ARGUMENT);
+    if (!b->literal_code && (uint64_t)from + f->advance > b->opt.width) *consumed = 0;
+    return 1;
+}
+
+static APART int space(builder *b, uint32_t node, uint32_t off, uint32_t len, context ctx)
 {
     size_t ignored;
     if (!flush_word(b)) return 0;
@@ -345,6 +419,26 @@ static int append_word(builder *b, amdt_fragment f)
     return 1;
 }
 
+/* A picture is a word of its own. -1: there is none, but a text. */
+static APART int picture(builder *b, uint32_t id, uint32_t owner, context ctx)
+{
+    amdt_fragment f;
+    amdt_caret start, end;
+    uint32_t width, height;
+    if (!b->opt.picture || !b->opt.picture(b->opt.picture_context, id, b->opt.max_extent, &width, &height)) return -1;
+    if ((!b->active && !begin(b, owner, ctx, 0)) || !flush_word(b)) return 0;
+    memset(&f, 0, sizeof(f));
+    amdt_picture_range(b->doc, id, &start, &end);
+    f.node = start.node; f.offset = start.offset;
+    if (!b->opt.picture(b->opt.picture_context, id, b->opt.width - b->line.x, &f.advance, &f.ascent))
+        return fail(b, AMDT_INVALID_ARGUMENT);
+    if (f.advance < width) b->layout->squeezed = 1;
+    if (f.advance > b->opt.max_extent || f.ascent > b->opt.max_extent) return fail(b, AMDT_LIMIT);
+    f.style = ctx.style; f.link = ctx.link; f.image = id; f.flags = AMDT_FRAGMENT_PICTURE;
+    f.cell = AMDT_NONE;
+    return append_word(b, f) && flush_word(b);
+}
+
 /* Tabs in literal blocks advance to a measured-space stop relative to the
  * current line origin. Inline code uses a fixed-width blank so pending word
  * reflow does not depend on the previous line's horizontal position. */
@@ -364,7 +458,7 @@ static int literal_tab(builder *b,uint32_t id,uint32_t offset,context ctx)
     f.advance=stop-(b->right-b->line.x)%stop;
     if (!b->literal_code && b->line_started &&
         (uint64_t)b->right+f.advance>b->opt.width) {
-        if (!finish_line(b)) return 0;
+        if (!wrap_line(b)) return 0;
         f.advance=stop;
     }
     return emit(b,f);
@@ -389,7 +483,7 @@ static int prepare_breaks(builder *b,const char *s,size_t n,amdt_style style)
     return 1;
 }
 
-static int text_node(builder *b, uint32_t id, const amdt_node *n, context ctx)
+static APART int text_node(builder *b, uint32_t id, const amdt_node *n, context ctx)
 {
     amdt_view v = amdt_string(b->doc, n->text);
     size_t pos = 0, end, used;
@@ -418,6 +512,7 @@ static int text_node(builder *b, uint32_t id, const amdt_node *n, context ctx)
             {
                 const size_t start=pos;
                 const int segmented=!pre && b->opt.breaks;
+                int units=!b->opt.span;
                 if(segmented && !prepare_breaks(b,v.data+start,end-start,ctx.style)) return 0;
                 while(pos<end) {
                     size_t unit_end=end,i;
@@ -427,11 +522,14 @@ static int text_node(builder *b, uint32_t id, const amdt_node *n, context ctx)
                         }
                     }
                     for(;pos<unit_end;pos+=used) {
-                        if(!measure(b,id,(uint32_t)pos,v.data+pos,unit_end-pos,ctx,0,&f,&used))
+                        if(!units) {
+                            if(!whole(b,id,(uint32_t)pos,v.data+pos,unit_end-pos,ctx,&f,&used)) return 0;
+                            if(!used) { units=1; continue; }
+                        } else if(!measure(b,id,(uint32_t)pos,v.data+pos,unit_end-pos,ctx,0,&f,&used))
                             return 0;
                         if(b->literal) {
                             if(!b->literal_code && b->line_started && (uint64_t)b->right+f.advance>b->opt.width &&
-                               !finish_line(b)) return 0;
+                               !wrap_line(b)) return 0;
                             if(!emit(b,f)) return 0;
                         } else if(!append_word(b,f)) return 0;
                     }
@@ -445,9 +543,11 @@ static int text_node(builder *b, uint32_t id, const amdt_node *n, context ctx)
     return 1;
 }
 
-static int walk(builder *b, uint32_t id, context ctx, uint32_t owner, unsigned depth);
+/* Both call each other for every level of the document: what they keep on the
+ * stack counts up to DEPTH_LIMIT times, so the context goes by reference. */
+static int walk(builder *b, uint32_t id, const context *outer, uint32_t owner, unsigned depth);
 
-static int children(builder *b, const amdt_node *n, context ctx, uint32_t owner, unsigned depth)
+static int children(builder *b, const amdt_node *n, const context *ctx, uint32_t owner, unsigned depth)
 {
     uint32_t i;
     for (i = n->first_child; i != AMDT_NONE; i = amdt_get_node(b->doc, i)->next_sibling)
@@ -465,7 +565,7 @@ static int blank_marker(builder *b, context ctx)
  * second wrap each cell to its assigned width, merge bands and retain boxes.
  * Cell layouts are temporary and share the caller's allocator/limits. */
 typedef struct {
-    uint32_t min, preferred, width, x, box;
+    uint32_t min, preferred, width, x, box, word;
     amdt_layout *cell;
 } table_column;
 
@@ -476,15 +576,15 @@ static int cell_layout(builder *b,uint32_t id,uint32_t width,context ctx,
     amdt_allocator a=b->layout->alloc;
     *out=NULL;
     memset(&c,0,sizeof(c));
-    c.doc=b->doc; c.opt=b->opt; c.opt.width=width; c.opt.block_gap=0; c.opt.origin_y=0;
+    c.doc=b->doc; c.opt=b->opt; c.opt.width=width; c.opt.block_gap=0; c.opt.gap=NULL; c.opt.origin_y=0;
     c.steps=b->steps; /* a table of short cells asks no more often than text */
-    /* the widest unit is the least width of a column */
-    if (width==b->opt.max_extent) c.opt.merge=0;
+    /* without spans the widest unit is the least width of a column */
+    if (width==b->opt.max_extent && !c.opt.span) c.opt.merge=0;
     c.layout=a.allocate(a.context,sizeof(*c.layout));
     if (!c.layout) return fail(b,AMDT_OUT_OF_MEMORY);
     memset(c.layout,0,sizeof(*c.layout)); c.layout->alloc=a; c.layout->doc=b->doc;
     ctx.indent=ctx.quotes=0; ctx.mark=NULL;
-    if (!walk(&c,id,ctx,id,depth) || !end_block(&c)) {
+    if (!walk(&c,id,&ctx,id,depth) || !end_block(&c)) {
         amdt_layout_free(c.layout);
         fail(b,c.error==AMDT_OK?AMDT_INVALID_ARGUMENT:c.error);
     } else *out=c.layout;
@@ -494,8 +594,25 @@ static int cell_layout(builder *b,uint32_t id,uint32_t width,context ctx,
     return *out!=NULL;
 }
 
+/* The layouts of the cells of a table from measuring them, in order: one that
+ * is no wider than its column needs no other. */
+typedef struct {
+    amdt_layout **cell;
+    size_t count, cap, next;
+} table_cells;
+
+static void cells_free(builder *b,table_cells *c)
+{
+    size_t i;
+    if (!c->cell) return;
+    for(i=0;i<c->count;++i) amdt_layout_free(c->cell[i]);
+    b->layout->alloc.release(b->layout->alloc.context,c->cell);
+}
+
+/* With opt.span the least width of a column is its longest word. `keep` NULL:
+ * the layouts are not kept. */
 static int table_measure(builder *b,uint32_t table,table_column *cols,uint32_t n,
-                         context ctx,unsigned depth)
+                         context ctx,unsigned depth,table_cells *keep)
 {
     const amdt_node *t=amdt_get_node(b->doc,table);
     uint32_t g,r,id,j,k;
@@ -519,11 +636,19 @@ static int table_measure(builder *b,uint32_t table,table_column *cols,uint32_t n
                     amdt_layout_free(l); return fail(b,AMDT_LIMIT);
                 }
                 if (cols[j].preferred<l->width) cols[j].preferred=l->width;
-                for(k=0;k<l->fragment_count;++k) {
+                if (b->opt.span) { if (cols[j].min<l->word) cols[j].min=l->word; }
+                else for(k=0;k<l->fragment_count;++k) {
                     if (!(k&4095u) && !poll(b)) { amdt_layout_free(l); return 0; }
-                    if (cols[j].min<l->fragments[k].advance) cols[j].min=l->fragments[k].advance;
+                    if (cols[j].min<least(&l->fragments[k])) cols[j].min=least(&l->fragments[k]);
                 }
-                amdt_layout_free(l); ++j;
+                if (keep) {
+                    void *p=keep->cell;
+                    if (!reserve(b,&p,&keep->cap,keep->count+1,b->opt.max_table_cells,sizeof(l))) {
+                        amdt_layout_free(l); return 0;
+                    }
+                    keep->cell=p; keep->cell[keep->count++]=l;
+                } else amdt_layout_free(l);
+                ++j;
             }
             if (j!=n) return fail(b,AMDT_INVALID_ARGUMENT);
         }
@@ -548,7 +673,8 @@ static int table_widths(builder *b,table_column *cols,uint32_t n,uint32_t indent
     if (minimum>(uint64_t)b->opt.max_extent-indent) return fail(b,AMDT_LIMIT);
     target=b->opt.width-indent;
     if (target<minimum) target=minimum; /* explicit horizontal overflow */
-    if (target>preferred) target=preferred;
+    if (target>=preferred) target=preferred;
+    else b->layout->squeezed=1;
     extra=left=target-minimum; flex=preferred-minimum;
     for(j=0;j<n;++j) {
         uint64_t share=flex?extra*(cols[j].preferred-cols[j].min)/flex:0;
@@ -565,6 +691,14 @@ static int table_widths(builder *b,table_column *cols,uint32_t n,uint32_t indent
     }
     *total=x-indent;
     return 1;
+}
+
+static int table_words_fit(const builder *b,table_column *cols,uint32_t n,uint32_t indent)
+{
+    uint64_t need=(uint64_t)indent+2u*(uint64_t)n*b->opt.table_padding;
+    uint32_t j;
+    for(j=0;j<n;++j) need+=cols[j].word=cols[j].min?cols[j].min:1;
+    return need<=b->opt.width;
 }
 
 static int table_add_box(builder *b,table_column *col,uint32_t table,uint32_t row,
@@ -636,7 +770,7 @@ static int table_band(builder *b,table_column *cols,uint32_t n,uint32_t row,
 }
 
 static int table_row(builder *b,table_column *cols,uint32_t n,uint32_t table,uint32_t row,
-                     uint32_t width,context ctx,unsigned depth)
+                     uint32_t width,context ctx,unsigned depth,table_cells *kept)
 {
     amdt_layout *l=b->layout;
     uint32_t id=amdt_get_node(b->doc,row)->first_child,j,band,count=0,y=l->height;
@@ -646,7 +780,11 @@ static int table_row(builder *b,table_column *cols,uint32_t n,uint32_t table,uin
     for(j=0;j<n;++j) {
         if (!poll(b)) goto done;
         if (id==AMDT_NONE) { fail(b,AMDT_INVALID_ARGUMENT); goto done; }
-        if (!cell_layout(b,id,cols[j].width-2u*pad,ctx,depth+3,&cols[j].cell)) goto done;
+        if (kept->next<kept->count) {
+            cols[j].cell=kept->cell[kept->next]; kept->cell[kept->next++]=NULL;
+            if (cols[j].cell->width>cols[j].width-2u*pad) { amdt_layout_free(cols[j].cell); cols[j].cell=NULL; }
+        }
+        if (!cols[j].cell && !cell_layout(b,id,cols[j].width-2u*pad,ctx,depth+3,&cols[j].cell)) goto done;
         fragments+=cols[j].cell->fragment_count; lines+=cols[j].cell->line_count;
         /* Bound aggregate temporary row storage, not only each cell. */
         if (fragments>b->opt.max_fragments || lines>b->opt.max_lines) {
@@ -668,12 +806,14 @@ done:
     return ok;
 }
 
-static int layout_table(builder *b,uint32_t id,context ctx,unsigned depth)
+static APART int layout_table(builder *b,uint32_t id,const context *outer,unsigned depth)
 {
+    context ctx=*outer;
     amdt_layout *l=b->layout;
     const amdt_node *t=amdt_get_node(b->doc,id);
     uint32_t n=t->table_columns,g,r,width;
     table_column *cols;
+    table_cells kept={NULL,0,0,0};
     int ok=0;
     if (!end_block(b)) return 0;
     if (!n || n>b->opt.max_table_columns || n>b->opt.max_table_cells-l->cell_count ||
@@ -681,51 +821,69 @@ static int layout_table(builder *b,uint32_t id,context ctx,unsigned depth)
     cols=l->alloc.allocate(l->alloc.context,(size_t)n*sizeof(*cols));
     if (!cols) return fail(b,AMDT_OUT_OF_MEMORY);
     memset(cols,0,(size_t)n*sizeof(*cols));
-    if (!table_measure(b,id,cols,n,ctx,depth) ||
-        !table_widths(b,cols,n,ctx.indent,&width)) goto done;
-    if (l->line_count && !add_coord(b,l->height,b->opt.block_gap,&l->height)) goto done;
+    if (!table_measure(b,id,cols,n,ctx,depth,b->opt.span?&kept:NULL)) goto done;
+    if (b->opt.span && !table_words_fit(b,cols,n,ctx.indent)) {
+        /* No room for whole words: between those and single units. */
+        amdt_span_fn span=b->opt.span;
+        uint32_t j;
+        int measured;
+        for(j=0;j<n;++j) cols[j].preferred=cols[j].min=0;
+        b->opt.span=NULL; measured=table_measure(b,id,cols,n,ctx,depth,NULL); b->opt.span=span;
+        if (!measured) goto done;
+        for(j=0;j<n;++j) cols[j].preferred=cols[j].word;
+    }
+    if (!table_widths(b,cols,n,ctx.indent,&width)) goto done;
+    if (!gap_before(b,id)) goto done;
     for(g=t->first_child;g!=AMDT_NONE;g=amdt_get_node(b->doc,g)->next_sibling)
         for(r=amdt_get_node(b->doc,g)->first_child;r!=AMDT_NONE;r=amdt_get_node(b->doc,r)->next_sibling)
-            if (!table_row(b,cols,n,id,r,width,ctx,depth)) goto done;
+            if (!table_row(b,cols,n,id,r,width,ctx,depth,&kept)) goto done;
     ok=1;
 done:
+    cells_free(b,&kept);
     l->alloc.release(l->alloc.context,cols);
     return ok;
 }
 
-static int walk(builder *b, uint32_t id, context ctx, uint32_t owner, unsigned depth)
+static APART int walk_list(builder *b, const amdt_node *n, const context *outer, unsigned depth)
+{
+    context ctx = *outer;
+    uint32_t i, ordinal;
+    if (!end_block(b) || !blank_marker(b, ctx)) return 0;
+    ctx.indent = indent_more(b, ctx.indent);
+    ordinal = n->kind == AMDT_ORDERED_LIST ? n->ordered_start : 0;
+    for (i = n->first_child; i != AMDT_NONE; i = amdt_get_node(b->doc, i)->next_sibling) {
+        marker mark = {i, ordinal, 0};
+        context item = ctx;
+        item.mark = &mark;
+        if (!walk(b, i, &item, i, depth+1) || !blank_marker(b, item)) return 0;
+        if (n->kind == AMDT_ORDERED_LIST && i != n->last_child) {
+            if (ordinal == UINT32_MAX) return fail(b, AMDT_LIMIT);
+            ++ordinal;
+        }
+    }
+    return 1;
+}
+
+static int walk(builder *b, uint32_t id, const context *outer, uint32_t owner, unsigned depth)
 {
     const amdt_node *n = amdt_get_node(b->doc, id);
-    uint32_t i, ordinal;
+    context ctx = *outer;
     if (!poll(b)) return 0;
     if (depth > DEPTH_LIMIT) return fail(b, AMDT_LIMIT);
     switch (n->kind) {
     case AMDT_DOCUMENT:
     case AMDT_TABLE_HEAD: case AMDT_TABLE_BODY: case AMDT_TABLE_ROW:
-        return end_block(b) && children(b, n, ctx, id, depth) && end_block(b);
+        return end_block(b) && children(b, n, &ctx, id, depth) && end_block(b);
     case AMDT_TABLE:
-        return layout_table(b,id,ctx,depth);
+        return layout_table(b,id,&ctx,depth);
     case AMDT_QUOTE:
         if (!end_block(b)) return 0;
         ctx.indent = indent_more(b, ctx.indent); ++ctx.quotes;
-        return children(b, n, ctx, id, depth) && end_block(b);
+        return children(b, n, &ctx, id, depth) && end_block(b);
     case AMDT_ORDERED_LIST: case AMDT_UNORDERED_LIST:
-        if (!end_block(b) || !blank_marker(b, ctx)) return 0;
-        ctx.indent = indent_more(b, ctx.indent);
-        ordinal = n->kind == AMDT_ORDERED_LIST ? n->ordered_start : 0;
-        for (i = n->first_child; i != AMDT_NONE; i = amdt_get_node(b->doc, i)->next_sibling) {
-            marker mark = {i, ordinal, 0};
-            context item = ctx;
-            item.mark = &mark;
-            if (!walk(b, i, item, i, depth+1) || !blank_marker(b, item)) return 0;
-            if (n->kind == AMDT_ORDERED_LIST && i != n->last_child) {
-                if (ordinal == UINT32_MAX) return fail(b, AMDT_LIMIT);
-                ++ordinal;
-            }
-        }
-        return 1;
+        return walk_list(b, n, &ctx, depth);
     case AMDT_LIST_ITEM:
-        return end_block(b) && children(b, n, ctx, id, depth) && end_block(b);
+        return end_block(b) && children(b, n, &ctx, id, depth) && end_block(b);
     case AMDT_HEADING: case AMDT_PARAGRAPH: case AMDT_RULE:
     case AMDT_CODE_BLOCK: case AMDT_HTML_BLOCK: case AMDT_TABLE_HEADER: case AMDT_TABLE_CELL:
         if (!end_block(b)) return 0;
@@ -734,12 +892,14 @@ static int walk(builder *b, uint32_t id, context ctx, uint32_t owner, unsigned d
         if (n->kind == AMDT_HTML_BLOCK) ctx.style.flags |= AMDT_STYLE_LITERAL_HTML;
         if (n->kind == AMDT_TABLE_HEADER) ctx.style.flags |= AMDT_STYLE_STRONG;
         return begin(b, id, ctx, n->kind == AMDT_CODE_BLOCK || n->kind == AMDT_HTML_BLOCK) &&
-               children(b, n, ctx, id, depth) && end_block(b);
+               children(b, n, &ctx, id, depth) && end_block(b);
     case AMDT_EMPHASIS: ctx.style.flags |= AMDT_STYLE_EMPHASIS; break;
     case AMDT_STRONG: ctx.style.flags |= AMDT_STYLE_STRONG; break;
     case AMDT_STRIKE: ctx.style.flags |= AMDT_STYLE_STRIKE; break;
     case AMDT_LINK: ctx.style.flags |= AMDT_STYLE_LINK; ctx.link = id; break;
-    case AMDT_IMAGE: ctx.style.flags |= AMDT_STYLE_IMAGE_ALT; ctx.image = id; break;
+    case AMDT_IMAGE: ctx.style.flags |= AMDT_STYLE_IMAGE_ALT; ctx.image = id;
+        switch (picture(b, id, owner, ctx)) { case 0: return 0; case 1: return 1; default: break; }
+        break;
     case AMDT_INLINE_CODE: ctx.style.flags |= AMDT_STYLE_CODE; break;
     case AMDT_TEXT: case AMDT_CODE_TEXT: case AMDT_HTML_TEXT:
         if (n->kind == AMDT_HTML_TEXT) ctx.style.flags |= AMDT_STYLE_LITERAL_HTML;
@@ -752,7 +912,7 @@ static int walk(builder *b, uint32_t id, context ctx, uint32_t owner, unsigned d
         b->has_gap = 0;
         return finish_line(b);
     }
-    return children(b, n, ctx, owner, depth);
+    return children(b, n, &ctx, owner, depth);
 }
 
 static amdt_status layout_root(const amdt_document *doc,uint32_t root,const amdt_layout_options *o,
@@ -783,7 +943,7 @@ static amdt_status layout_root(const amdt_document *doc,uint32_t root,const amdt
     if (!b.layout) return AMDT_OUT_OF_MEMORY;
     memset(b.layout, 0, sizeof(*b.layout));
     b.layout->alloc = a; b.layout->doc=doc; b.layout->height=o->origin_y;
-    if (!walk(&b, root, ctx, root, 0) || !end_block(&b)) {
+    if (!walk(&b, root, &ctx, root, 0) || !end_block(&b)) {
         amdt_layout_free(b.layout);
     } else {
         *out = b.layout;

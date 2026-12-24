@@ -21,6 +21,9 @@ PER_TASK = {"posixc.library", "bz2.library", "jfif.library", "lzma.library", "pn
             "tiff.library", "usergroup.library", "z1.library", "zstd.library"}
 SYSTEM = {"dos.library", "exec.library", "intuition.library", "graphics.library", "utility.library",
           "cybergraphics.library", "oop.library", "datatypes.library"}
+# Not opened with the class: native/link.c opens, uses and closes it in one
+# process, after a click. What it holds open is its own matter in every program.
+IN_ONE_PROCESS = {"openurl.library"}
 NAME = re.compile(rb"(?<![\w.])([a-z][\w-]*(?:\.[\w-]+)*\.(?:library|datatype))\0")
 
 module, image = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
@@ -29,7 +32,7 @@ files[module.name.lower()] = module
 
 came_from, todo, unseen = {module.name.lower(): None}, [module.name.lower()], set()
 for name in todo:
-    if name in SYSTEM:
+    if name in SYSTEM or name in IN_ONE_PROCESS:
         continue
     if name not in files:
         unseen.add(name)
@@ -48,6 +51,7 @@ direct = sorted(n for n, parent in came_from.items() if parent == module.name.lo
 print(f"{module.name} opens: {', '.join(direct)}")
 print(f"through them: {', '.join(sorted(set(came_from) - set(direct) - {module.name.lower()})) or 'none'}")
 print(f"part of the running system, not followed: {', '.join(sorted(SYSTEM & set(came_from)))}")
+print(f"opened and closed by one process, not followed: {', '.join(sorted(IN_ONE_PROCESS & set(came_from))) or 'none'}")
 print(f"in the kernel, not followed: {', '.join(sorted(unseen)) or 'none'}")
 wrong = sorted(PER_TASK & set(came_from))
 for name in wrong:

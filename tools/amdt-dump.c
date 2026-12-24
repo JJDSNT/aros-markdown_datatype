@@ -56,6 +56,7 @@ int main(int argc, char **argv)
     int arg = 1;
     amdt_options_init(&o);
     if (arg < argc && strcmp(argv[arg], "--gfm") == 0) { o.gfm = 1; arg++; }
+    if (arg < argc && strcmp(argv[arg], "--footnotes") == 0) { o.footnotes = 1; arg++; }
     if (argc - arg != 1) {
         fputs("Usage: amdt-dump [--gfm] file-or--\n", stderr);
         return 2;
@@ -92,6 +93,7 @@ int main(int argc, char **argv)
                (unsigned)n->alignment, (unsigned)n->task, (unsigned)n->marker,
                (unsigned)n->tight, (unsigned)n->autolink);
         index_json(n->task_source_offset);
+        if (n->footnote) { fputs(",\"leads_to\":", stdout); index_json(n->leads_to); }
         putchar('}');
     }
     puts("]}");

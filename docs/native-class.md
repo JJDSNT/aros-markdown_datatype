@@ -5,15 +5,22 @@ Date: 2026-12-19. Measured on hosted x86-64 AROS only.
 | File | Contents |
 |---|---|
 | `native/markdownclass.c` | BOOPSI methods; the choice between view and text |
-| `native/view.c` | the rich view (not in `PROFILE=native`): fonts, stack, serialization, input |
+| `native/view.c` | the rich view of `cairo` and `bidi`: fonts, stack, serialization |
+| `native/gfxview.c` | the view of `native`, on `graphics.library`: [how](native-graphics.md) |
+| `native/viewpress.h` | the look of what is held down, the same for both views |
+| `native/viewinput.h` | mouse, keys and selection, the same for both views |
 | `native/clip.c` | clipboard and IFF FTXT |
+| `native/link.c` | links to the web and to mail |
+| `native/document.c` | reads another document |
+| `native/search.c` | the window that asks what to search for |
 | `native/memory.c` | allocation for the class and the libraries, budget |
 | `native/libc.c` | runtime functions that must not come from AROS libraries: [why](c-runtime-in-modules.md) |
 
 ## View and text
 
-This describes the rich [profiles](build-profiles.md). In `native` there is no
-view, and everything is text.
+This describes the rich [profiles](build-profiles.md). The view of `native` is
+made, replaced and tried again in the same way, but needs neither TrueType fonts
+nor 15 bits: [native-graphics.md](native-graphics.md).
 
 A layout makes the view. If it cannot, the superclass shows the document as
 text: no font found, memory refused, a screen of fewer than 15 bits, or a side
@@ -54,20 +61,101 @@ no fonts: which ones are there is the system's matter.
 
 ## Keyboard
 
-In the rich view, with any client:
+With any client, in the rich view and, for links, when shown as text:
 
 | Trigger (`DTM_TRIGGER`) | Does | MultiView key |
 |---|---|---|
 | `STM_NEXT_FIELD`, `STM_PREV_FIELD` | outlines the next or previous link or copy button of a code block, in document order, and scrolls to it. From the view when none is outlined there; at the end it starts again | Tab, Shift-Tab |
 | `STM_ACTIVATE_FIELD` | follows the link or copies the code | Return |
-| `STM_RETRACE` | back to the place before the last link followed, outline included; with nothing to return to, a page up | Backspace |
+| `STM_SEARCH` | asks what to [search](#search) for | in the Text menu |
+| `STM_SEARCH_NEXT`, `STM_SEARCH_PREV` | the next or previous place; asks if nothing was asked for yet | in the Text menu |
+| `STM_RETRACE` | back to the place before the last link followed, outline included, also in the document before; with nothing to return to, a page up | Backspace |
 
-The class announces these four, and through `DTA_Methods` copy, clear,
-write, print and trigger. It no longer passes on the search triggers and
-`DTM_SELECT` of `text.datatype`, which do nothing here. In `native` both lists
-are those of `text.datatype`. A click takes the outline away.
+The class announces these seven, and through `DTA_Methods` copy, clear,
+write, print and trigger, in the three profiles. It does not pass on
+`DTM_SELECT` of `text.datatype`, which does nothing here. A click
+takes the outline away.
 
-After a click in the view the object stays active, and keeps from the
+Shown as text (the contingency of the three profiles), a link is in the
+colours of a marked text instead of an outline, and code blocks have no button.
+The class draws it over what the superclass drew, as the pens of a line also
+fill the rest of its row. A click follows a link if the
+pointer moves less than 4 pixels; a drag selects, as before. Sixteen places are
+kept to go back to, and after a new layout they lead to the same block. In the
+order of Tab a link is one stop, also when it wraps in a table cell beside
+another. The places are lost when the display changes between view and text.
+
+### Footnotes
+
+`[^name]` in the text and `[^name]: the note` anywhere else, in the three
+profiles and also when shown as text. The mark is a link `[1]`, numbered in the
+order of the marks. The notes are a numbered list behind a rule at the end of the
+document, each with a link `^` back to its mark, then `^2` and so on if it has
+several. They work as every other link: mouse, Tab and Return, and Backspace goes
+back to where the reader was. A copy has the marks as they are shown; raw saving
+gives the source.
+
+A mark without a note stays as written, and a note without a mark is not shown.
+MD4C 0.6.0 takes only text with its emphasis, code and links into a note, on
+lines that follow each other: no second paragraph, list or block of code. It also
+counts a mark in a table more than once (`ref_id`), so `amdt.c` counts them
+itself.
+
+`amdt_options.footnotes` turns them on, apart from `gfm`, as neither
+specification has them; `test_conformance.py` checks that the examples of both
+give the same model with it.
+
+### Links to the web and to mail
+
+`http`, `https` and `mailto`, in the three profiles, also when shown as text. The
+class hands the address to `openurl.library`, looked for at that moment, after a
+click or Return on the link and never otherwise. It runs on a process of its own,
+as a click arrives on `input.device`, one at a time and for at least a second, so
+that a key that repeats opens the link once. If the library is missing, or says
+that it could start nothing, a requester tells the user with the address.
+
+We start no shell, but the library does: it puts the address into the command
+line of the browser the user chose, and the decoded fields of a `mailto` into that
+of the mailer. So `amdt_action_address()` hands on only ASCII of RFC 3986, encodes
+`*`, `$`, `|` and whatever else a shell takes for its own, and refuses a `mailto`
+that has one of these, encoded or not: a subject ending in `%2A` would open the
+quotes around the next field. Quotes, backslashes, control characters, user names
+in the address and other schemes were refused before. The limit is 2048
+characters.
+
+### Links to other documents
+
+A link such as `other.md`, `drawer/other.md#part` or `../index.md` opens that
+document in the same object, in the three profiles, also when shown as text. The
+class changes its document, as AmigaGuide does, so any client gets this without
+a change; the window title has the new name. Backspace returns to the document
+before, at the same place. Sixteen documents are kept, by name and place only:
+the file is read again.
+
+The document that is shown goes only when the other is read, parsed and laid
+out. If any of that fails it stays, and the title says why: not found, no
+Markdown, no name of a file, too long, no memory. If only the heading is missing
+the document opens at its start and the title says so.
+
+`amdt_action_path()` makes the name, and never leaves the volume or assign of the
+document that has the link:
+
+- the link starts at the drawer of the document, by its name: through `DOCS:x.md`
+  it starts at `DOCS:`, and behind a link of the file system at the drawer where
+  that link is. `..` above the root is refused;
+- `%20` and the like are decoded, but not into `:` or `/`. A name with letters
+  beyond ASCII is tried in UTF-8, then in ISO-8859-1;
+- links that begin with `/` or name a volume (`RAM:x.md`) are refused, as is any
+  file that is not of the type `markdown`. So a document cannot make the machine
+  open devices or other programs.
+
+The file is read on a process of its own (`document.c`), since a click arrives on
+`input.device`, which must not wait for a disk. One link at a time; while it is
+read the pointer is busy. The document goes to the object by `DTM_TRIGGER`, and
+the next layout puts it in place under `si_Lock`. Whoever still prints or saves
+the old one keeps it until the end.
+
+After a click in the rich view the object stays active, and keeps from the
 keyboard only what changes the selection: Shift with a cursor key extends it
 (from the click or from a word or text selected with the mouse), Ctrl-A or
 right Amiga-A selects everything. Every other key ends the activity and goes
@@ -75,6 +163,91 @@ to the window, so scrolling, Tab and the menu keys work as before. A selection
 made with keys goes to the clipboard only by an explicit copy.
 
 Only the Shift and Ctrl forms were run in MultiView; right Amiga-A was not.
+
+### Local pictures
+
+`![text](drawer/picture.png)` shows the file in its place, in the three
+profiles, in paragraphs, lists and table cells. A picture wider than its room is
+made smaller, and again after a new layout; it is never made larger. A click on
+one that is in a link follows the link. A selection over it copies its
+alternative text.
+
+![Local pictures in native, on 16 colours too, and in bidi](images/pictures.png)
+
+- **Names** are made as for [links to other documents](#links-to-other-documents):
+  from the drawer of the document, never on another volume. Nothing is fetched
+  from the network.
+- **What cannot be shown** has its alternative text in a frame: no such file, no
+  picture DataType for it, damaged, remote, or too large.
+- **Limits**: a file of 16 MB, a picture of 16 million pixels and 16384 on a side,
+  and in both cases a third of the free memory. The size is read from the first
+  bytes of PNG, GIF, BMP, ILBM and JPEG files, before their DataType takes any
+  memory. For other formats only the limit of the file holds before that.
+- **Loading** is done by a process, one picture after another (`picture.c`), when
+  the document is already on the window. A layout takes in what has come, every
+  three seconds and at the end; the text at the top of the window stays there. A
+  copy no wider than the screen is kept, in ARGB, and each row is made in the
+  size asked for when it is drawn. When shown as text nothing is loaded.
+- **`native` on screens of less than 15 bits** draws with 8 to 216 colours, by the
+  depth of the screen, that it asks the system for, and an ordered pattern for
+  what is between.
+- **Not done**: animations (the first picture), a title over the picture, and
+  transparency over another background than that of the page: in `native` the
+  part of a table head behind it is white.
+
+### What the user is told
+
+In the window title, which a DataType sets with `DTA_Title`, and the same in the
+three profiles:
+
+| When | Title |
+|---|---|
+| nothing else to say | the name; with characters that no font has, `x.md: 2 characters have no glyph` |
+| a link is in focus, under the pointer or held down | `Link: ` and the target as written |
+| the same for a code block | `Copy this code` |
+| a copy | `Copied 7 characters`, or `Not copied, the clipboard did not take it` |
+| a link that is not followed | `Not followed, no heading has this name: #x`, or another reason, with `DisplayBeep()` |
+
+![A link held down, and one that is refused, in the three profiles](images/answers.png)
+
+What happened stays until the next press, key or target. "Copied" comes from the
+process that wrote the clip, after the last answer of `clipboard.device`:
+`CloseIFF()` sends `CMD_UPDATE` and hides its result, so `ClipText()` looks at the
+request itself. That process can end after the object left its window:
+`DTM_REMOVEDTOBJECT` makes it silent, and waits if it is speaking. When shown as
+text the superclass copies what is marked and says nothing to us, so neither do we.
+
+A target under the pointer has the outline of the keyboard's focus; held down it
+is inverted (`COMPLEMENT`), as a gadget with `GADGHCOMP`. Intuition tells only an
+active gadget where the pointer is, so this begins with the first click in the
+view. As text, a link held down is marked like the one in focus.
+
+## Search
+
+![The window that asks, and what was found, in native and cairo](images/search.png)
+
+MultiView only says "search": the class asks for the text in a small window with
+the buttons Next and Previous, Return for the next place and Escape to give up.
+What is found is selected and scrolled to with some lines around it, so Copy
+copies it. At an end it goes on from the other one, and the title says so; if
+the text is nowhere the title says that, with `DisplayBeep()`. The class keeps
+the text asked for as long as the object lives.
+
+`amdt_search()` works on the document, not on the screen: it finds across
+styles, links and line breaks, but within one block or table cell. A run of white
+space is one space; capitals of Latin, Greek and Cyrillic are as small letters,
+and typographic quotes and dashes as those of ASCII; accents count. Addresses of
+links are not searched. The window gives ISO-8859-1, so what this charset lacks
+cannot be asked for.
+
+Shown as text, what is found is marked by us, as the focus of a link is
+(`amdt_textrows_parts()` gives the bytes), and copied from the document.
+
+The window belongs to a process of its own (`search.c`), as a method must not
+wait for the user. What was asked for goes back to the object as `DTM_TRIGGER`
+through `DoDTMethodA()`. A `GadgetInfo` must not be kept for that: Intuition
+has one `RastPort` for all of them, and it would draw into the window that used
+it last. `DTM_REMOVEDTOBJECT` and `OM_DISPOSE` end the process and wait for it.
 
 ## Clipboard and IFF
 
@@ -119,6 +292,11 @@ would show those programs two wrong characters for each accent.
 - **Without `si_Lock`** only `rich` is read, to choose the path.
 - **Memory:** blocks of 64 KB or more are refused if less than an eighth of the
   memory would stay free. A refused allocation invalidates the result.
+
+- **No `DisplayBeep()` in a method.** A method called through Intuition has its
+  lock of the gadgets, and `DisplayBeep()` asks for that of the layers;
+  `SetWindowTitles()` of the application takes them in the other order, and both
+  wait for ever (seen once in eight runs). `Beep()` leaves it to a process.
 
 These follow from reading the code and from tests on one processor. SMP was not
 tested; the end of the clipboard process is known not to be safe there.

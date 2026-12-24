@@ -23,6 +23,7 @@ typedef struct {
     uint32_t fit,missing,content;      /* content: widest line, pixels */
     uint32_t natural,least;            /* table cells: content on one line, and at one unit per line */
     int soft;                          /* some line ends only for lack of width */
+    int image;                         /* that can be reduced to the width */
     amdt_alignment alignment;
     amdt_caret start,end;              /* start.node AMDT_NONE: no text */
 } entry;
@@ -137,7 +138,7 @@ static amdt_status project(const amdt_cairo_bidi_page *p,entry *e,int cancel)
     amdt_display_options o;
     amdt_status s;
     if(e->display) return AMDT_OK;
-    amdt_display_options_init(&o);
+    amdt_display_options_init(&o); o.pictures=p->opt.pictures;
     if(cancel) { o.cancel=p->opt.cancel; o.cancel_context=p->opt.cancel_context; }
     s=e->box.group==AMDT_NONE?amdt_display_build(p->doc,e->box.block,&o,&e->display):
                               amdt_display_build_group(p->doc,e->box.block,e->box.group,&o,&e->display);
@@ -169,7 +170,7 @@ static amdt_status fit_entry(amdt_cairo_bidi_page *p,uint32_t i,uint32_t fit,amd
     if(!fit || fit>PAGE_LIMIT) return AMDT_LIMIT;
     amdt_bidi_wrap_options_init(&o);
     o.cancel=p->opt.cancel; o.cancel_context=p->opt.cancel_context; o.alignment=alignment; o.line_gap=0;
-    o.words=p->words?p->words->words:NULL; o.measure=1;
+    o.words=p->words?p->words->words:NULL; o.measure=1; o.pictures=p->opt.pictures;
     o.max_lines=p->opt.max_lines-p->stats.lines;
     o.max_glyphs=p->opt.max_glyphs-p->stats.glyphs;
     o.max_probes=p->opt.max_probes-p->stats.probes;
@@ -211,7 +212,7 @@ static amdt_status ensure(const amdt_cairo_bidi_page *page,uint32_t i,int geomet
     if(!e->scope) {
         amdt_bidi_wrap_options o;
         amdt_bidi_wrap_options_init(&o); o.alignment=e->alignment; o.line_gap=0;
-        o.words=p->words?p->words->words:NULL;
+        o.words=p->words?p->words->words:NULL; o.pictures=p->opt.pictures;
         s=fit_lines(p,e,&o);
         if(s!=AMDT_OK) { drop(p,i); return s; }
         p->stats.remade++;
@@ -236,6 +237,7 @@ static const entry *earlier(const amdt_cairo_bidi_page *p,uint32_t i)
     const entry *e=&p->entries[i],*o;
     if(!old || i>=old->count) return NULL;
     o=&old->entries[i];
+    if(o->image) return NULL;
     return o->box.block==e->box.block && o->box.group==e->box.group?o:NULL;
 }
 static void take(amdt_cairo_bidi_page *p,uint32_t i,const entry *o,uint32_t fit,amdt_alignment alignment)
@@ -252,6 +254,7 @@ static amdt_status create_entry(amdt_cairo_bidi_page *p,uint32_t block,uint32_t 
 {
     amdt_status s;
     entry *e;
+    uint32_t i;
     if(cancelled(p)) return AMDT_CANCELLED;
     s=reserve_entry(p,&e); if(s!=AMDT_OK) return s;
     e->box.block=block; e->box.group=group;
@@ -262,6 +265,8 @@ static amdt_status create_entry(amdt_cairo_bidi_page *p,uint32_t block,uint32_t 
         }
     }
     s=project(p,e,1); if(s!=AMDT_OK) return s;
+    for(i=0;p->opt.pictures && i<amdt_display_run_count(e->display);i++)
+        e->image|=amdt_display_get_run(e->display,i)->flags&AMDT_DISPLAY_PICTURE;
     if(amdt_display_text(e->display).length) {
         s=amdt_display_to_semantic(e->display,0,AMDT_DISPLAY_AFTER,&e->start);
         if(s==AMDT_OK) s=amdt_display_to_semantic(e->display,(uint32_t)amdt_display_text(e->display).length,
@@ -331,6 +336,7 @@ static amdt_status flow_literal(amdt_cairo_bidi_page *p,uint32_t block,uint32_t 
     p->stats.literal_bytes+=work.bytes; p->stats.literal_fragments+=work.fragments;
     p->stats.literal_rtl_fragments+=work.rtl_fragments;
     p->stats.literal_escaped_fragments+=work.escaped_fragments;
+    e->missing=work.escaped_fragments; p->stats.missing+=e->missing;
     p->stats.scopes++; p->stats.literal_blocks++;
     s=extent(p,x,e->box.width,*y,e->box.height+GAP);
     if(s==AMDT_OK) *y+=e->box.height+GAP;
@@ -555,6 +561,7 @@ amdt_status amdt_cairo_bidi_page_build(const amdt_document *doc,const amdt_cairo
         for(i=0;i<amdt_node_count(doc) && bytes<(1u<<20);i++) bytes+=(uint32_t)amdt_string(doc,amdt_get_node(doc,i)->text).length;
         p->words->users=1; p->words->words=amdt_bidi_words_create(bytes);
     }
+    if(p->opt.previous && p->opt.previous->opt.pictures!=p->opt.pictures) p->opt.previous=NULL;
     p->doc=doc; p->fonts=*fonts; inset=min(12,width/4); y=inset; p->right=width-inset; p->width=p->right;
     s=cancelled(p)?AMDT_CANCELLED:children(p,0,inset,&y,0);
     if(s==AMDT_OK) {
@@ -1026,7 +1033,8 @@ int amdt_cairo_bidi_page_anchor_scroll(const amdt_cairo_bidi_page *p,const amdt_
     if(!p || !nav || !out || nav->document!=p->doc || nav->kind!=AMDT_NAV_ANCHOR) return 0;
     if(nav->anchor==0) { *out=0; return 1; }
     for(i=0;i<p->count;i++) {
-        if(p->entries[i].box.block==nav->anchor && amdt_get_node(p->doc,nav->anchor)->kind==AMDT_HEADING) {
+        uint32_t block=p->entries[i].box.block;
+        if(block==nav->anchor || amdt_get_node(p->doc,block)->parent==nav->anchor) { /* a cell of the row */
             *out=p->entries[i].box.y; return 1;
         }
     }

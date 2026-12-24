@@ -306,6 +306,7 @@ def main():
         known[key] = entry
     failures, unexpected, counts, observed = [], [], {}, set()
     display_counts = {}
+    same = 0
     for corpus, gfm, expected_total, expected_selected in CORPORA:
         cases = list(examples(args.spec_dir / corpus))
         if len(cases) != expected_total:
@@ -332,6 +333,14 @@ def main():
                     display_count += check_display(args.display, md, gfm)
                 except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
                     raise RuntimeError(f"{key}: display differential: {e}") from e
+            # What the class adds to these specifications may not change them.
+            if "[^" not in md:
+                flags = ["--gfm"] if gfm else []
+                plain, noted = (subprocess.run([str(args.dump.resolve()), *flags, *more, "-"], input=md.encode("utf-8"),
+                                               capture_output=True, timeout=10).stdout for more in ([], ["--footnotes"]))
+                if plain != noted:
+                    unexpected.append(f"{key}: changed by footnotes")
+                same += 1
             got = check(args.dump.resolve(), md, gfm)
             if key == ("gfm-extensions.txt", 20):
                 if want.strip() != "<IGNORE>" or key in known:
@@ -387,6 +396,7 @@ def main():
         if args.display:
             report["display_projection"] = display_counts
         args.report.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")
+    print(f"{same} examples without a footnote were also read with footnotes")
     print(f"{passed}/{total} matched, {crash} crash-only passed, "
           f"{len(failures)} differences, {len(unexpected)} regression findings")
     return 1 if unexpected else 0

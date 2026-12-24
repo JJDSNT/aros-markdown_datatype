@@ -210,6 +210,19 @@ static amdt_status substitute(amdt_bidi_shaped_line *l,amdt_bidi_shaped_item ite
     free(clusters); amdt_hb_run_free(unit);
     return status==AMDT_OK?push(l,item,run):status;
 }
+/* A picture is one glyph that stands on the baseline. */
+static amdt_status picture(amdt_bidi_shaped_line *l,amdt_bidi_shaped_item item,uint8_t level,
+                           const amdt_bidi_shape_fonts *fonts)
+{
+    amdt_hb_glyph glyph={0};
+    amdt_hb_run unit={0},*run=NULL;
+    uint32_t width,height,cluster=0;
+    amdt_status status;
+    if(!amdt_picture_fit(fonts->pictures,item.image,fonts->room/64u,&width,&height)) return AMDT_RENDER_ERROR;
+    unit.glyphs=&glyph; unit.count=1; unit.ascent=height*64u;
+    status=amdt_hb_run_repeat(&unit,&cluster,1,width*64u,level&1?AMDT_HB_RTL:AMDT_HB_LTR,&run);
+    return status==AMDT_OK?push(l,item,run):status;
+}
 enum { FACE_UNKNOWN=0, FACE_NONE=255 }; /* otherwise candidate + 1 */
 static amdt_status shape_item(amdt_bidi_shaped_line *l,amdt_bidi_shaped_item *item,
                               const amdt_bidi_run *b,const char *s,const unsigned char *flags,
@@ -221,6 +234,7 @@ static amdt_status shape_item(amdt_bidi_shaped_line *l,amdt_bidi_shaped_item *it
     unsigned k;
     amdt_hb_run *run;
     amdt_status status;
+    if(item->substitute==AMDT_SHAPED_PICTURE) return picture(l,*item,b->level,fonts);
     if(item->substitute) return substitute(l,*item,b->level,flags,fonts);
     for(k=0;k<AMDT_BIDI_SHAPE_FACE_LIMIT;k++) {
         const void *cookie=NULL;
@@ -339,6 +353,7 @@ amdt_status amdt_bidi_shape_line_cached(const amdt_bidi_shape_analysis *a,uint32
                 if(status!=AMDT_OK) goto done;
                 /* Good for the rest of the same display run. */
                 r=amdt_display_get_run(a->display,run_at(a->display,item.offset));
+                if(r->flags&AMDT_DISPLAY_PICTURE) item.substitute=AMDT_SHAPED_PICTURE;
                 known=item; known.offset=r->offset; known.length=pos<=r->offset+r->length?r->length:0;
             }
             if(count && same_item(&parts[count-1],&item)) parts[count-1].length+=item.length;

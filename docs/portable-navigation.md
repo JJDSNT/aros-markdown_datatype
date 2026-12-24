@@ -64,6 +64,8 @@ boundary; in particular it is not permission to access the network or a file.
 
 ## Native integration gates (open)
 
+External links are done since 2026-12-24: [how](native-class.md#links-to-the-web-and-to-mail).
+
 - Bind actual DataTypes/MultiView input, selection vs click, focus and
   keyboard/menu navigation; show destination feedback, hover/focus state,
   a missing-anchor error, and copy-success/failure feedback.

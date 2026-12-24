@@ -8,8 +8,10 @@ markdown.datatype
  |- Markdown parser and semantic model          amdt.c, MD4C
  |- text rows                                   amdt_layout.c, amdt_textrows.c
  |- text.datatype                               superclass contract, printing, contingency
+ |- native: view on graphics.library            amdt_plain.c, native/gfxview.c, on amdt_viewer.c
  |                                              ---- PROFILE=native ends here
- |- page compositor, geometry, interaction      amdt_cairo_bidi_page.c, amdt_bidi_*, amdt_display*, amdt_viewer.c
+ |- page compositor, geometry, interaction      amdt_cairo_bidi_page.c, amdt_bidi_*, amdt_display*, amdt_viewer_cairo.c
+ |                                              controller: amdt_viewer.c, in the core, knows no graphics
  |- Cairo, Pixman, HarfBuzz, FreeType, libunibreak
  |                                              ---- PROFILE=cairo ends here
  `- SheenBidi                                   ---- PROFILE=bidi

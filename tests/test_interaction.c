@@ -1,4 +1,5 @@
 #include "amdt_action.h"
+#include "amdt_textrows.h"
 #include "amdt_syntax.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -172,6 +173,146 @@ static void link_policy(void)
         amdt_free(d);
     }
 }
+/* What another program gets: no character that a shell takes for its own. */
+static void addresses(void)
+{
+    static const struct {const char *href,*address;} cases[]={
+        {"https://example.org/a?b=1&c=2#d","https://example.org/a?b=1&c=2#d"},
+        {"https://example.org/*$x|{y}^","https://example.org/%2A%24x%7C%7By%7D%5E"},
+        {"https://example.org/a%20b%2a","https://example.org/a%20b%2a"},
+        {"https://example.org/\xc3\xa9","https://example.org/%C3%A9"},
+        {"mailto:a@example.org?subject=x%20y","mailto:a@example.org?subject=x%20y"},
+        {"mailto:a@example.org?subject=x*",NULL},
+        {"mailto:a@example.org?subject=x%2A&body=%7crun",NULL},
+        {"mailto:a@example.org?body=%24HOME",NULL},
+        {"guide.md",NULL}, {"javascript:x",NULL}, {"#",NULL},
+    };
+    char md[4000],out[AMDT_ADDRESS_LIMIT+1];
+    unsigned i;
+    size_t n;
+    amdt_document *d; amdt_navigation nav;
+    for(i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
+        snprintf(md,sizeof(md),"[click](<%s>)",cases[i].href);
+        d=parse(md);
+        CHECK(amdt_action_navigation(d,amdt_action_for_node(d,find(d,AMDT_LINK,NULL,0)),&nav)==AMDT_OK);
+        if(!cases[i].address) CHECK(amdt_action_address(&nav,out,sizeof(out),&n)==AMDT_INVALID_ARGUMENT);
+        else {
+            CHECK(amdt_action_address(&nav,NULL,0,&n)==AMDT_OK && n==strlen(cases[i].address));
+            CHECK(amdt_action_address(&nav,out,n,&n)==AMDT_LIMIT);
+            CHECK(amdt_action_address(&nav,out,n+1,&n)==AMDT_OK && !strcmp(out,cases[i].address));
+        }
+        amdt_free(d);
+    }
+    for(i=0;i<2;++i) { /* as long as allowed, and one more */
+        size_t j=(size_t)snprintf(md,sizeof(md),"[click](<https://e.org/");
+        while(j<9+AMDT_ADDRESS_LIMIT+i) md[j++]='a';
+        strcpy(md+j,">)");
+        d=parse(md);
+        CHECK(amdt_action_navigation(d,amdt_action_for_node(d,find(d,AMDT_LINK,NULL,0)),&nav)==AMDT_OK);
+        CHECK(amdt_action_address(&nav,out,sizeof(out),&n)==(i?AMDT_LIMIT:AMDT_OK));
+        amdt_free(d);
+    }
+}
+/* What the user is told about a target. */
+static void answers(void)
+{
+    static const struct {const char *md,*said,*why;} cases[]={
+        {"[a](https://e.org/\xc3\xa9)","Link: https://e.org/\xe9",NULL}, {"[a](#x)\n\n# x","Link: #x",NULL},
+        {"[a](#y)","Link: #y","no heading has this name"}, {"[a](b.md)","Link: b.md",NULL},
+        {"[a](javascript:x)","Link: javascript:x","this kind of address is not allowed"}, {"[a]()","Link: ","it has no address"},
+        {"[a](mailto:a@b.c?subject=%2A)","Link: mailto:a@b.c?subject=%2A","the address is not safe to pass on"},
+    };
+    char out[64];
+    unsigned i;
+    amdt_document *d; amdt_navigation nav;
+    for(i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
+        const char *why;
+        uint32_t n;
+        d=parse(cases[i].md); n=find(d,AMDT_LINK,NULL,0);
+        CHECK(amdt_action_describe(d,n,out,sizeof(out))==strlen(cases[i].said) && !strcmp(out,cases[i].said));
+        CHECK(amdt_action_describe(d,n,out,4)==3 && !strcmp(out,"Lin"));
+        CHECK(amdt_action_navigation(d,amdt_action_for_node(d,n),&nav)==AMDT_OK); why=amdt_action_refusal(&nav);
+        CHECK(why==cases[i].why || (why && cases[i].why && !strcmp(why,cases[i].why)));
+        amdt_free(d);
+    }
+    d=parse("```\nx\n```\n\n? \xe6\xbc\xa2\xe5\xad\x97 \xc3\xa9 \xe2\x82\xac");
+    CHECK(amdt_action_describe(d,find(d,AMDT_CODE_BLOCK,NULL,0),out,sizeof(out)) && !strcmp(out,"Copy this code"));
+    CHECK(!amdt_action_describe(d,0,out,sizeof(out)) && !*out && !amdt_action_describe(d,AMDT_NONE,out,sizeof(out)));
+    CHECK(amdt_text_missing(d)==2);
+    amdt_free(d); CHECK(!amdt_action_refusal(NULL));
+}
+static void relative(const char *target,const char *document,int latin1,const char *want,const char *part)
+{
+    char md[300],out[200]="";
+    amdt_document *d;
+    amdt_navigation nav;
+    amdt_view fragment={"",0};
+    amdt_status s;
+    uint32_t i;
+    snprintf(md,sizeof(md),"[x](%s)",target); d=parse(md);
+    for(i=1;amdt_get_node(d,i) && amdt_get_node(d,i)->kind!=AMDT_LINK;++i) {}
+    CHECK(amdt_action_navigation(d,amdt_action_for_node(d,i),&nav)==AMDT_OK);
+    s=amdt_action_path(&nav,document,latin1,out,sizeof(out),&fragment);
+    if(want?s!=AMDT_OK || strcmp(out,want) || fragment.length!=strlen(part) || memcmp(fragment.data,part,fragment.length):s==AMDT_OK) {
+        printf("path %s from %s: %d %s\n",target,document,(int)s,out); CHECK(0);
+    }
+    if(want) CHECK(amdt_action_path(&nav,document,latin1,out,strlen(want),&fragment)==AMDT_LIMIT);
+    amdt_free(d);
+}
+static void paths(void)
+{
+    const char *at="Work:docs/a/me.md";
+    relative("other.md#second",at,0,"Work:docs/a/other.md","#second");
+    relative("other.md?x#y",at,0,"Work:docs/a/other.md","#y");
+    relative("../b/./c//d%20e.md",at,0,"Work:docs/b/c/d e.md","");
+    relative("../../top.md",at,0,"Work:top.md",""); relative("../../../top.md",at,0,NULL,NULL);
+    relative("x.md","Work:me.md",0,"Work:x.md",""); relative("..","Work:docs/me.md",0,"Work:","");
+    relative("x.md","Work:docs/a//me.md",0,"Work:docs/x.md",""); relative("x.md","Work:/me.md",0,NULL,NULL);
+    relative("x.md","me.md",0,NULL,NULL); relative("x.md",":me.md",0,NULL,NULL);
+    relative("x.md","SYS:docs/\xcd\x6e/me.md",1,"SYS:docs/\xcd\x6e/x.md","");
+    relative("\xc3\x8dndice.md",at,0,"Work:docs/a/\xc3\x8dndice.md",""); relative("%C3%8Dndice.md",at,1,"Work:docs/a/\xcdndice.md","");
+    relative("a/b%2Fc.md",at,0,NULL,NULL); relative("a/b%3Ac.md",at,0,NULL,NULL); relative("?x",at,0,NULL,NULL);
+    relative("RAM:x.md",at,0,NULL,NULL); relative("/x.md",at,0,NULL,NULL); relative("#x",at,0,NULL,NULL);
+}
+/* Everything found on the way round, as text; '|' where it goes round. */
+static void search(const char *md,const char *text,int direction,const char *want)
+{
+    amdt_document *d=parse(md);
+    amdt_selection from={d,{0,0},{0,0}},found;
+    char out[256]="",part[64];
+    size_t n;
+    int i,wrapped;
+    for(i=0;i<8;++i) {
+        CHECK(amdt_search(d,text,strlen(text),&from,direction,&found,&wrapped)==AMDT_OK);
+        if(!found.document) { strcat(out,"-"); break; }
+        if(wrapped) { strcat(out,"|"); if(i) break; }
+        CHECK(amdt_selection_copy(d,&found,part,sizeof(part),&n)==AMDT_OK);
+        strcat(out,part); strcat(out,";"); from=found;
+    }
+    if(strcmp(out,want)) { printf("search %s: %s, not %s\n",text,out,want); CHECK(0); }
+    amdt_free(d);
+}
+static void searches(void)
+{
+    char longer[200];
+    amdt_document *d=parse("x");
+    amdt_selection from={d,{0,0},{0,0}},found;
+    int wrapped;
+    search("One **t**wo *THR*ee\n\nthree `th`[re](x)e","three",1,"THRee;three;three;|");
+    search("One **t**wo *THR*ee\n\nthree `th`[re](x)e","three",-1,"|three;three;THRee;|");
+    search("a b\nc d\\\ne","b c D  e",1,"b c d\ne;|");
+    search("a b\n\nc","b c",1,"-"); search("|a|b|\n|-|-|\n|c|d|","a b",1,"-");
+    search("aaaa","aa",1,"aa;aa;|"); search("aaaa","aa",-1,"|aa;aa;|");
+    search("x","  ",1,"-"); search("x","",1,"-"); search("","x",1,"-");
+    search("\xc3\x81gua \xce\xa3\xce\xaf\xcf\x82 \xd0\x96\xd0\x81 \xc5\xbd \xe2\x80\x9cq\xe2\x80\x9d \xe2\x80\x94","\xc3\xa1GUA \xcf\x83\xce\xaf\xcf\x83 \xd0\xb6\xd1\x91 \xc5\xbe \"q\" -",1,
+           "\xc3\x81gua \xce\xa3\xce\xaf\xcf\x82 \xd0\x96\xd0\x81 \xc5\xbd \xe2\x80\x9cq\xe2\x80\x9d \xe2\x80\x94;|");
+    search("```\nint  x;\nint y;\n```","x; int",1,"x;\nint;|"); search("a [b](needle) c","needle",1,"-");
+    memset(longer,'a',sizeof(longer));
+    CHECK(amdt_search(d,longer,AMDT_SEARCH_LIMIT,&from,1,&found,&wrapped)==AMDT_OK && !found.document);
+    CHECK(amdt_search(d,longer,AMDT_SEARCH_LIMIT+1,&from,1,&found,&wrapped)==AMDT_LIMIT);
+    CHECK(amdt_search(d,"x",1,&from,0,&found,&wrapped)==AMDT_INVALID_ARGUMENT);
+    amdt_free(d);
+}
 static void anchors_and_clicks(void)
 {
     amdt_document *d=parse("[go](#a%C3%A7%C3%A3o-e-caf%C3%A9) [top](#) [bad](#other)\n\n## Ação e **Café!**\n\n## Ação e Café!\n\n~~~c\nx\n~~~");
@@ -243,6 +384,6 @@ int main(void)
 {
     unsigned groups=0;
     RUN(semantic_selection); RUN(code_copy); RUN(table_copy); RUN(code_indent); RUN(whole_document); RUN(lexical_profiles);
-    RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(anchors_and_clicks);
+    RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(addresses); RUN(answers); RUN(searches); RUN(paths); RUN(anchors_and_clicks);
     printf("%u selection/copy/syntax/action groups passed\n",groups); return 0;
 }

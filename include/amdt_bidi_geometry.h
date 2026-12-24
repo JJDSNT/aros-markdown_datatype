@@ -1,6 +1,7 @@
 #ifndef AMDT_BIDI_GEOMETRY_H
 #define AMDT_BIDI_GEOMETRY_H
 #include "amdt_bidi_wrap.h"
+#include "amdt_page.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -12,10 +13,7 @@ typedef struct {
     uint32_t line,x,offset;
     uint8_t affinities; /* mask; one or both semantic affinity choices */
 } amdt_bidi_visual_stop;
-typedef struct {
-    uint32_t stop; /* visual stop index in THIS geometry, not stable on reflow */
-    amdt_display_affinity affinity;
-} amdt_bidi_visual_position;
+typedef amdt_visual_position amdt_bidi_visual_position;
 typedef struct {
     uint32_t line,x,width,offset,length,link,image;
     uint32_t left_stop,right_stop;

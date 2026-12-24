@@ -17,7 +17,7 @@ static double seconds(void) { struct timeval t; gettimeofday(&t, NULL); return t
 int main(void)
 {
     static const char line[] = "The quick brown fox jumps over the lazy dog and runs away from it again";
-    struct Window *w = OpenWindowTags(NULL, WA_Width, 620, WA_Height, 480, WA_Activate, TRUE, TAG_DONE);
+    struct Window *w = OpenWindowTags(NULL, WA_PubScreenName, (IPTR)"DTVIEW", WA_PubScreenFallBack, TRUE, WA_Width, 620, WA_Height, 480, WA_Activate, TRUE, TAG_DONE);
     struct RastPort *rp;
     int length = sizeof(line) - 1;
     if (!w) return 20;

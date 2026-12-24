@@ -5,7 +5,7 @@ viewing.py check INPUTS OUT TEST_TEXTROWS compare guest results with the host
 viewing.py rich INPUTS                    write the documents of rich.sh
 viewing.py checkrich RUN HOST_VIEW        compare the view with the host
 """
-import os, pathlib, re, subprocess, sys
+import os, pathlib, re, struct, subprocess, sys, zlib
 
 FIXTURES = pathlib.Path(__file__).parent.parent / "fixtures"
 # Opened without a window: (content, must open)
@@ -32,6 +32,51 @@ def make(inputs):
     (inputs / "short.md").write_bytes("# Topo\n\nfim α漢 aqui\n\n```make\nall:\n\tcc x\n```\n".encode())
     (inputs / "norows.md").write_bytes(b"\n\n")
     (inputs / "world.md").write_bytes(WORLD.encode())
+    (inputs / "links.md").write_bytes(LINKS.encode())
+
+
+# The first link leads to the end, the fourth, out of view, to the second line.
+LINKS = ("[ir ao fim](#fim) [nada](#falta) [fora](https://example.org)\n\n# Topo\n\n" +
+         "".join(f"Parágrafo {i} com texto que chega para quebrar quando a janela fica estreita de verdade.\n\n" for i in range(30)) +
+         "Aqui [meio](#topo) está.\n\n"
+         "| Um | Dois |\n|---|---|\n| [" + "alfa " * 12 + "a](#topo) | [" + "beta " * 12 + "b](#fim) |\n\n" +
+         "```\n" + "x" * 120 + "\n```\n\n[longe](#topo)\n\n" +
+         "".join(f"Linha {i}.\n\n" for i in range(30)) + "## Fim\n\núltima linha\n")
+
+
+def check_links(report, out):
+    """Links when shown as text. A step is: settled, picture, top, left, is `meio` in view."""
+    def steps(name):
+        path = out / name
+        log = path.read_text(encoding="latin-1") if path.exists() else ""
+        return "\ncomplete" in log, {f[0]: f[1:] for f in (line.split("\t") for line in log.splitlines()) if len(f) == 6}
+
+    done, s = steps("links.log")
+    report(done and all(f[0] == "1" for f in s.values()), "links: every step finished", f"{len(s)} steps")
+    if done:
+        pic, top, left, seen = ({k: f[i] for k, f in s.items()} for i in (1, 2, 3, 4))
+        end = top["click0"]
+        report(pic["tab1"] != pic["start"] and top["tab1"] == "0", "links: the first is shown without scrolling")
+        report(int(top["tab4"]) > 0 and seen["tab4"] == "1", "links: one out of view is scrolled to", f"top {top['tab4']}")
+        report(0 < int(top["open"]) < 5, "links: followed to a heading", f"top {top['open']}")
+        report(s["back"] == s["tab4"] == s["next"] and pic["previous"] != pic["back"], "links: back to the exact place, previous and next")
+        report(len({pic[k] for k in ("next", "cell1", "cell2", "last", "round")}) == 5, "links: in cells, wrapped, each is shown once")
+        report(left["right"] == "20" and left["right-open"] == "0" and int(left["cell1"]) < 5 and s["right-back"] == s["right"],
+               "links: scrolled to the right, followed, back and on", f"left {left['right']}, {left['right-open']}, {left['right-back']}, {left['cell1']}")
+        report(s["round"][1:] == s["tab1"][1:] == s["from-view"][1:] and s["again"] == s["tab4"], "links: round to the first, and from what is in view")
+        report(0 <= int(top["paragraph"]) < 80 and top["narrow-back"] != top["tab4"] and s["wide"][1:3] != s["narrow-back"][1:3],
+               "links: back to the same text after a new layout", f"top {top['tab4']} -> {top['narrow-back']}, paragraph at {top['paragraph']} px")
+        report(int(end) > int(top["tab4"]) and s["click-back"] == s["start"], "links: a click follows, back returns", f"top {end}")
+        report(s["click1"] == s["click2"] == s["start"], "links: a missing heading and an address outside do nothing")
+        report(s["drag"] == s["start"], "links: a drag over one is not a click")
+        report(top["back16"] == "1" and top["back17"] == "0", "links: 16 places are kept, then a page up", f"tops {top['back16']}, {top['back17']}")
+    done, k = steps("linkkeys.log")
+    pic = {name[5:]: f[1] for name, f in k.items()}
+    report(done and all(f[0] == "ok" for f in k.values()), "MultiView links: every step finished", " ".join(n for n, f in k.items() if f[0] != "ok"))
+    if done:
+        report(pic["start"] != pic["tab"] != pic["return"] != pic["start"], "MultiView links: Tab shows one, Return follows it")
+        report(pic["back"] == pic["tab"] == pic["next"] != pic["previous"], "MultiView links: Backspace, Shift-Tab and Tab")
+        report(pic["click"] not in (pic["home"], pic["start"]) and pic["click-back"] == pic["start"], "MultiView links: a click follows, Backspace returns")
 
 
 # Text on the clipboard after each selection
@@ -151,6 +196,8 @@ def check(inputs, out, tool, ftxt):
         got = mouse.get(step, ["missing", ""])
         report(got[0] == "ok", f"mouse {step} survives", repr(got[1]))
 
+    check_links(report, out)
+
     got = (out / "clip.txt").read_text().strip()
     report(got.startswith("ok "), "Markdown text from the clipboard opens", got)
 
@@ -206,11 +253,253 @@ def make_rich(inputs):
     (inputs / "latin.mdfault").write_text("".join(c for c in text.decode() if ord(c) < 0x180), encoding="utf-8")
     (inputs / "big.md").write_bytes(text * 60)
     (inputs / "plain.txt").write_text("Plain text\n" * 20)
+    (inputs / "deep.md").write_text("> " * 118 + "as deep as the parser goes\n")
     (inputs / "world.md").write_bytes(WORLD.encode())
 
 
 def pixels(path, *operations):
     return subprocess.run(["convert", path, *operations, "-depth", "8", "rgb:-"], check=True, capture_output=True).stdout
+
+
+def check_keys(report, log, out, source, ftxt):
+    k = {f[0][5:]: f[1:] for f in (line.split("\t") for line in log.splitlines()) if len(f) == 6}
+    see = {name: f[1] for name, f in k.items()}
+    report("\ncomplete" in log and all(f[0] == "ok" for f in k.values()), "MultiView: every key step finished",
+           " ".join(n for n, f in k.items() if f[0] != "ok"))
+    if "\ncomplete" in log:
+        report(see["tab"] != see["start"] != see["return"], "MultiView: Tab shows a link, Return follows it")
+        report(see["return"] != see["tab"] == see["back"], "MultiView: Backspace returns to the exact place")
+        report(see["previous"] != see["back"] == see["next"], "MultiView: Shift-Tab and Tab go back and forth")
+        report(see["extend"] != see["click"], "MultiView: Shift and a cursor key select", k["extend-copy"][4])
+        text = (out / "clips-keys" / "0").exists() and k["extend-copy"][4].encode("latin-1").decode("utf-8", "replace").replace("\\n", "\n")
+        report(text and len(text) == 5 and text in "".join(source.read_text(encoding="utf-8").split("**")), "MultiView: five steps copy five characters", repr(text))
+        report(see["plain-down"] != see["home"] == see["plain-home"], "MultiView: the window scrolls the view by key")
+        report(see["active-down"] != see["extend"] == see["active-home"], "MultiView: and while the object is active")
+        report(see["scroll"] != see["extend-copy"] == see["home2"], "MultiView: and after a copy")
+        report(see["down"] != see["click2"] and see["all"] != see["down"], "MultiView: Shift-Down and Select All are seen")
+        want = subprocess.run([ftxt, source], check=True, capture_output=True).stdout
+        unit = out / "clips-keys" / "0"
+        report(unit.exists() and unit.read_bytes() == want, "MultiView: Select All and Copy give the whole document", f"{len(want)} bytes")
+        report(len({see["all-copy"], see["more0"], see["more1"], see["more2"]}) == 4, "MultiView: Tab goes on after a selection")
+
+
+def check_web(run, profiles):
+    """Links to the web and to mail: what openurl.library handed on, and what the user is told without it."""
+    results = []
+    first = "https://example.org/a?b=1&c=2#d"
+    want = [first, "https://example.org/%C3%A9", "http://example.org/%2A%24x%7Cy", "mail a@example.org, x y", first]
+    for p in profiles:
+        out = run / p / "upper" / "out"
+        lines = (out / "links.txt").read_text().splitlines() if (out / "links.txt").exists() else []
+        got = (out / "addresses.txt").read_text().splitlines() if (out / "addresses.txt").exists() else []
+        for ok, what, detail in (
+            ([l for l in lines if "opened" in l] == [f"{m} rich={int(m == 'view')} opened={n}" for m, n in (("view", 0), ("text", 0), ("view", 0), ("text", 5))],
+             "opening a document follows no link", ""),
+            *((f"{m} told=1 moved=0 rich={int(m == 'view')}" in lines, f"{m}: without the library the user is told, and nothing else changes", "") for m in ("view", "text")),
+            *((f"{m} keys=4 click=1 same=" in "\n".join(lines), f"{m}: every link once by key, the first by a click", "") for m in ("view", "text")),
+            (got == want * 2, "the addresses, checked and encoded; mail that breaks out, scripts and files refused", " | ".join(got))):
+            results.append(ok)
+            print(f"{'PASS' if ok else 'FAIL'} {p}: {what}{': ' + detail if detail else ''}")
+        if not all(results):
+            print("\n".join(lines))
+    print(f"{sum(results)}/{len(results)} link checks passed")
+    return not results or not all(results)
+
+
+def check_answers(run, profiles):
+    """What the window title of MultiView says after each step, and whether the picture shows it."""
+    results = []
+    first, refused = "Link: https://example.org/first", "Not followed, "
+    for p in profiles:
+        path = run / p / "upper" / "out" / "answers.txt"
+        rows = [l.split("\t") for l in path.read_text(encoding="latin-1").splitlines()] if path.exists() else []
+        got = {r[0]: r[1:] for r in rows if len(r) == 3}
+        for m in ("view", "text"):
+            plain = f"{m}.md: 2 characters have no glyph"
+            want = {"start": plain, "pressed": first, "dragged": plain, "tab": first,
+                    "missing": refused + "no heading has this name: #missing",
+                    "script": refused + "this kind of address is not allowed: javascript:alert(1)",
+                    "file": refused + "object not found: other.md",
+                    "inside": "Link: #part", "back": "Link: #part", "next": first, "all": r"Copied \d+ characters"}
+            if m == "view":
+                want |= {"active": plain, "over": first, "off": plain, "dragged": r"Copied \d+ characters", "code": "Copy this code", "copied": "Copied 7 characters",
+                         "refused": "Not copied, the clipboard did not take it"}
+            wrong = {k: got.get(f"{m}-{k}", ["missing"])[0] for k, v in want.items()
+                     if not re.fullmatch(v if "\\d" in v else re.escape(v), got.get(f"{m}-{k}", [""])[0])}
+            results.append(not wrong)
+            print(f"{'PASS' if not wrong else 'FAIL'} {p} {m}: the title tells it at {len(want)} steps{': ' + str(wrong) if wrong else ''}")
+            look = {k: got.get(f"{m}-{k}", ["", k])[1] for k in ("active", "over", "off", "pressed", "dragged", "start")}
+            good = len({look["start"], look["pressed"]}) == 2 and (m == "text" or (
+                look["active"] == look["off"] and len({look["off"], look["over"], look["pressed"]}) == 3))
+            results.append(good)
+            print(f"{'PASS' if good else 'FAIL'} {p} {m}: a target {'under the pointer and ' if m == 'view' else ''}held down looks different{'' if good else ': ' + str(look)}")
+    print(f"{sum(results)}/{len(results)} answer checks passed")
+    return not results or not all(results)
+
+
+def check_search(run, profiles):
+    """What the title says after each search in MultiView, and what is copied then: what was found."""
+    results = []
+    for p in profiles:
+        path = run / p / "upper" / "out" / "finds.txt"
+        rows = [l.split("\t") for l in path.read_text(encoding="latin-1").splitlines()] if path.exists() else []
+        got, looks = {r[0]: r[1] for r in rows if len(r) == 3}, {r[0]: r[2] for r in rows if len(r) == 3}
+        for m in ("find-view", "find-text"):
+            plain = f"{m}.md"
+            want = {"start": plain, "first": plain, "next": plain, "round": "Found, from the start again: needle",
+                    "back": "Found, from the end again: needle", "none": "Not found: (nneedle|needlen)",
+                    "first-copy": "1 needle", "next-copy": "1 neeDLE", "round-copy": "1 needle",
+                    "back-copy": "1 neeDLE", "none-copy": "1 neeDLE", "given-up-copy": "1 neeDLE", "closed": "1"}
+            wrong = {k: got.get(f"{m}-{k}", "missing") for k, v in want.items() if not re.fullmatch(v, got.get(f"{m}-{k}", "").removeprefix("SYS:"))}
+            results.append(not wrong)
+            print(f"{'PASS' if not wrong else 'FAIL'} {p} {m}: found across styles, both ways and round, told and selected{': ' + str(wrong) if wrong else ''}")
+            look = [looks.get(f"{m}-{k}", k) for k in ("start", "first", "next", "round", "back")]
+            # found again from below, the first place is scrolled to with some lines above it
+            good = len(set(look[:3])) == 3 and look[2] == look[4] and look[3] not in (look[0], look[2])
+            results.append(good)
+            print(f"{'PASS' if good else 'FAIL'} {p} {m}: what is found is drawn as selected, and the same when found again{'' if good else ': ' + str(look)}")
+    print(f"{sum(results)}/{len(results)} search checks passed")
+    return not results or not all(results)
+
+
+def check_documents(run, modes, profiles):
+    """Titles and looks of MultiView after each link to another document, and back."""
+    results = []
+    no = "Not followed, "
+    index, other = "DOCS:index.md", "DOCS:sub/other.md"
+    want = {"start": index, "second": other, "othertab": "Link: ../index.md", "up": index, "top": other, "back": index, "missing": no + "object not found: nowhere.md",
+            "notes": no + "it is no Markdown document: notes.txt", "none": "Opened, but no heading there has the name asked for", "again": index,
+            "latin": "DOCS:l\xedngua x.md", "home": index, "above": no + "this is no name of a file here: ../../x.md",
+            "volume": no + "this kind of address is not allowed: RAM:x.md", "copy": "Index", "closed": "1",
+            "cd-start": "other.md", "cd-up": ".*:docs/index.md", "cd-copy": "Index", "cd-closed": "1",
+            "link-beside": ".*:docs/beside.md", "link-copy": "Beside the link", "link-closed": "1",
+            "note-start": "DOCS:notes.md", "note-mark": "Link: [^a]", "note-note": "Link: [^a]", "note-back": "Link: [^a]", "note-again": "Link: [^a]",
+            "note-way": "Link: [^a]", "note-up": "Link: [^a]", "note-copy": "mark[1]", "note-closed": "1"}
+    for p in profiles:
+        path = run / p / "upper" / "out" / "moves.txt"
+        rows = [l.split("\t") for l in path.read_text(encoding="latin-1").splitlines()] if path.exists() else []
+        got, looks = {r[0]: r[1] for r in rows if len(r) == 3}, {r[0]: r[2] for r in rows if len(r) == 3}
+        for m in modes.split():
+            wrong = {k: got.get(f"{m}-{k}", "missing") for k, v in want.items()
+                     if not re.fullmatch(v if v.startswith(".*") else re.escape(v), got.get(f"{m}-{k}", ""))}
+            results.append(not wrong)
+            print(f"{'PASS' if not wrong else 'FAIL'} {p} {m}: opened, told and copied at {len(want)} steps{': ' + str(wrong) if wrong else ''}")
+            look = lambda k: looks.get(f"{m}-{k}", k)
+            for what, good in (("back is the same picture, of either document", look("tab") == look("back") and look("othertab") == look("top") and
+                                (got.get("text-first") == "Link: #part" if m == "text" else look("first") == look("start"))),
+                               ("at the heading, and at the start without one", look("second") not in (look("none"), look("start"), look("tab")) and look("up") == look("start")),
+                               ("to a footnote, and back both ways", look("note-note") not in (look("note-mark"), look("note-start")) and look("note-back") == look("note-mark") and
+                                look("note-again") == look("note-note") and look("note-way") != look("note-note") and look("note-up") not in (look("note-way"), look("note-note"), "note-up")),
+                               ("what fails leaves the document", len({look("missing"), look("tab"), look("second")}) == 3 and look("volume") not in (look("second"), look("start")))):
+                results.append(good)
+                print(f"{'PASS' if good else 'FAIL'} {p} {m}: {what}{'' if good else ': ' + str({k: look(k) for k in ('start', 'tab', 'second', 'othertab', 'up', 'top', 'back', 'missing', 'none', 'volume', 'first', 'note-start', 'note-mark', 'note-note', 'note-back', 'note-again', 'note-way', 'note-up')})}")
+    print(f"{sum(results)}/{len(results)} document checks passed")
+    return not results or not all(results)
+
+
+def make_pictures(docs):
+    """What tests/fixtures/pictures.md shows, beside its square.png."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    def png(width, height, rows):
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) +
+                chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+    clear, magenta = b"\0\0\0\0", b"\xff\0\xff\xff"
+    (docs / "glass.png").write_bytes(png(20, 20, b"".join(
+        b"\0" + (clear * 5 + magenta * 10 + clear * 5 if 5 <= y < 15 else clear * 20) for y in range(20))))
+    (docs / "huge.png").write_bytes(png(30000, 30000, b"\0" * 1000))
+    good = png(64, 64, b"".join(b"\0" + bytes((x * y) & 255 for x in range(256)) for y in range(64)))
+    (docs / "damaged.png").write_bytes(good[:60] + bytes(b ^ 0x5a for b in good[60:200]))
+    subprocess.run(["convert", "-size", "30x30", "xc:#0000ff", str(docs / "img" / "blue one.gif")], check=True)
+    subprocess.run(["convert", "-size", "1200x60", "xc:#00ff00", "-type", "TrueColor", "BMP3:" + str(docs / "wide.bmp")], check=True)
+    (docs / "sub" / "other.md").write_text("# Other\n\n![up](../square.png)\n")
+
+
+def check_pictures(run, profiles):
+    results = []
+
+    def report(ok, what, detail=""):
+        results.append(ok)
+        print(f"{'PASS' if ok else 'FAIL'} {what}{'' if ok else ': ' + str(detail)}")
+
+    for p in profiles:
+        out = run / p / "upper" / "out"
+        path = out / "pictures.txt"
+        rows = {}
+        for line in path.read_text().splitlines() if path.exists() else []:
+            name, quiet, rich, width, top, pixels, *patches = line.split("\t")
+            found = [tuple(int(n) for n in re.split("[:x]", patch)) for patch in patches]
+            rows[name.split("-", 1)[1]] = dict(quiet=quiet, rich=rich, width=int(width), top=int(top), pixels=pixels,
+                                               **dict(zip(("red", "green", "blue", "magenta"), found)))
+        if len(rows) != 7 or any(r["quiet"] != "1" or r["rich"] != "1" for r in rows.values()):
+            report(False, f"{p}: seven steps in the view", rows)
+            continue
+        r = rows["open"]
+        report(r["red"][0] == 3200 and r["red"][1] < 60, f"{p}: a PNG in its size, in a paragraph and in a cell", r)
+        report(r["blue"] == (900, 30, 30), f"{p}: a GIF as a link, its name with a space", r)
+        report(r["magenta"] == (100, 10, 10), f"{p}: what is transparent shows the page", r)
+        count, wide, high = r["green"]
+        report(r["width"] - 60 <= wide <= r["width"] and abs(high - wide / 20) <= 1 and count == wide * high,
+               f"{p}: a BMP wider than the window is made smaller", r)
+        n = rows["narrow"]
+        count, thin, high = n["green"]
+        report(thin == wide - 200 and abs(high - thin / 20) <= 1 and count == thin * high and n["red"][0] == 3200,
+               f"{p}: smaller still in a narrow window", n)
+        report(rows["again"]["pixels"] == r["pixels"], f"{p}: the same after a new layout", rows)
+        report(rows["link"]["top"] > 0 and rows["back"]["top"] == 0, f"{p}: a click on the picture follows its link", rows)
+        report(rows["other"]["red"] == (1600, 40, 40) and not rows["other"]["green"][0], f"{p}: the picture of another document", rows["other"])
+        report(all(rows["home"][k] == r[k] for k in ("red", "green", "blue", "magenta")), f"{p}: and those of this one again, on the way back", rows["home"])
+        text = (out / "stress.txt").read_text() if (out / "stress.txt").exists() else "missing"
+        lost = re.search(r"lost=(-?\d+)", text)
+        report(bool(lost) and int(lost[1]) < 20000, f"{p}: opened and closed 22 times, also while they load", text)
+        print("    " + text.strip())
+    print(f"{sum(results)}/{len(results)} picture checks passed")
+    return not results or not all(results)
+
+
+def check_drawn(run, ftxt):
+    """The view of the native profile: the guest compares its own pictures."""
+    out, results = run / "upper" / "out", []
+
+    def report(ok, what, detail=""):
+        results.append(bool(ok))
+        print(f"{'PASS' if ok else 'FAIL'} {what}{': ' + detail if detail else ''}")
+
+    def read(name):
+        path = out / name
+        return path.read_text(encoding="latin-1") if path.exists() else ""
+
+    for name in ("default", "arial"):
+        log = read(f"look-{name}.txt")
+        v = {k: int(n) for k, n in re.findall(r"(\w+)=(-?\d+)", log.splitlines()[0])} if log else {}
+        report(v.get("rich") == 1 and v["total"] > v["visible"], f"{name} font: drawn by the class", log.splitlines()[0] if log else "missing")
+        m = re.search(r"scrolled=(\d+) same=(\d+)", log)
+        report(m and m[1] == m[2] == "34", f"{name} font: scrolling gives what a new drawing gives", m[0] if m else "missing")
+        m = re.search(r"dragged=(\d+) same=(\d+) seen=(\d+)", log)
+        report(m and m[1] == m[2] == "6" and int(m[3]) >= 5, f"{name} font: and so does selecting", m[0] if m else "missing")
+    m = re.search(r"pictures=(\d+) equal=(\d+)", read("several.log"))
+    report(m and m[1] == m[2] and int(m[1]) == 40, "four objects at once: pictures equal those made alone", m[0] if m else "missing")
+    line = read("richfaults.log").strip()
+    v = {k: int(n) for k, n in re.findall(r"(\w+)=(-?\d+)", line)}
+    report(v and v["hits"] > 20 and v["wrong"] == v["stuck"] == 0 and v["text"] and v["recovered"], "refused memory never shows a wrong picture", line or "missing")
+    report(0 < v.get("stack", 0) < 32 * 1024, "stack used by the view", f"{v.get('stack', 0)} of 49152 bytes")
+    flushes = re.findall(r"flush (\S+) rounds=(\d+) used=(\d+) gone=(\d+) lost=(-?\d+) blocks=(-?\d+) bytes=(-?\d+)", read("flush.txt"))
+    report(len(flushes) == 2, "classes unloaded")
+    for name, rounds, used, gone, lost, blocks, count in flushes:
+        report(rounds == used == gone and int(lost) < 65536 and blocks == "0", f"unused {name} leaves with its memory",
+               f"lost {lost}, not freed {blocks} blocks, {count} bytes")
+    stress = read("stress.txt").splitlines()
+    report(len(stress) == 3, "all repeated runs reported")
+    for line in stress:
+        m = re.match(r"(\S+) rounds=(\d+) lost=(-?\d+)", line)
+        report(m and int(m[3]) < 65536, "repeated open and dispose", line)
+    costs = read("cost.txt").splitlines()
+    report(len(costs) == 2 and all("rich=1" in line for line in costs), "costs measured", "; ".join(costs))
+    check_keys(report, read("keys.log"), out, run / "inputs" / "rich.md", ftxt)
+    print(f"{sum(results)}/{len(results)} view checks passed")
+    return 0 if all(results) else 1
 
 
 def check_rich(run, tool, ftxt):
@@ -340,26 +629,7 @@ def check_rich(run, tool, ftxt):
         else:
             print(f"INFO {script}: no installed font has it, marks {alone} -> {with_them}")
 
-    log = read("keys.log")
-    k = {f[0][5:]: f[1:] for f in (line.split("\t") for line in log.splitlines()) if len(f) == 6}
-    see = {name: f[1] for name, f in k.items()}
-    report("\ncomplete" in log and all(f[0] == "ok" for f in k.values()), "MultiView: every key step finished",
-           " ".join(n for n, f in k.items() if f[0] != "ok"))
-    if "\ncomplete" in log:
-        report(see["tab"] != see["start"] != see["return"], "MultiView: Tab shows a link, Return follows it")
-        report(see["return"] != see["tab"] == see["back"], "MultiView: Backspace returns to the exact place")
-        report(see["previous"] != see["back"] == see["next"], "MultiView: Shift-Tab and Tab go back and forth")
-        report(see["extend"] != see["click"], "MultiView: Shift and a cursor key select", k["extend-copy"][4])
-        text = (out / "clips-keys" / "0").exists() and k["extend-copy"][4].encode("latin-1").decode("utf-8", "replace").replace("\\n", "\n")
-        report(text and len(text) == 5 and text in "".join(source.read_text(encoding="utf-8").split("**")), "MultiView: five steps copy five characters", repr(text))
-        report(see["plain-down"] != see["home"] == see["plain-home"], "MultiView: the window scrolls the view by key")
-        report(see["active-down"] != see["extend"] == see["active-home"], "MultiView: and while the object is active")
-        report(see["scroll"] != see["extend-copy"] == see["home2"], "MultiView: and after a copy")
-        report(see["down"] != see["click2"] and see["all"] != see["down"], "MultiView: Shift-Down and Select All are seen")
-        want = subprocess.run([ftxt, source], check=True, capture_output=True).stdout
-        unit = out / "clips-keys" / "0"
-        report(unit.exists() and unit.read_bytes() == want, "MultiView: Select All and Copy give the whole document", f"{len(want)} bytes")
-        report(len({see["all-copy"], see["more0"], see["more1"], see["more2"]}) == 4, "MultiView: Tab goes on after a selection")
+    check_keys(report, read("keys.log"), out, source, ftxt)
     print(f"{sum(results)}/{len(results)} view checks passed")
     return 0 if all(results) else 1
 
@@ -369,6 +639,20 @@ if __name__ == "__main__":
         sys.exit(make_rich(pathlib.Path(sys.argv[2])))
     if len(sys.argv) == 5 and sys.argv[1] == "checkrich":
         sys.exit(check_rich(pathlib.Path(sys.argv[2]), *sys.argv[3:]))
+    if len(sys.argv) >= 4 and sys.argv[1] == "checkanswers":
+        sys.exit(check_answers(pathlib.Path(sys.argv[2]), sys.argv[3:]))
+    if len(sys.argv) >= 5 and sys.argv[1] == "checkdocuments":
+        sys.exit(check_documents(pathlib.Path(sys.argv[2]), sys.argv[3], sys.argv[4:]))
+    if len(sys.argv) == 3 and sys.argv[1] == "pictures":
+        sys.exit(make_pictures(pathlib.Path(sys.argv[2])))
+    if len(sys.argv) >= 4 and sys.argv[1] == "checkpictures":
+        sys.exit(check_pictures(pathlib.Path(sys.argv[2]), sys.argv[3:]))
+    if len(sys.argv) >= 4 and sys.argv[1] == "checksearch":
+        sys.exit(check_search(pathlib.Path(sys.argv[2]), sys.argv[3:]))
+    if len(sys.argv) >= 4 and sys.argv[1] == "checklinks":
+        sys.exit(check_web(pathlib.Path(sys.argv[2]), sys.argv[3:]))
+    if len(sys.argv) == 4 and sys.argv[1] == "checkdrawn":
+        sys.exit(check_drawn(pathlib.Path(sys.argv[2]), sys.argv[3]))
     if len(sys.argv) == 3 and sys.argv[1] == "make":
         make(pathlib.Path(sys.argv[2]))
     elif len(sys.argv) == 6 and sys.argv[1] == "check":

@@ -6,7 +6,9 @@ Date: 2026-12-18. Advances the R2/R3/R4/R5 portable parts of the
 
 ## Controller and ownership
 
-`amdt_viewer.h` / `src/amdt_viewer.c` provide an optional, serialized
+`amdt_viewer.h` / `src/amdt_viewer.c` (the controller, `amdt_controller.h`,
+which asks its page through the functions of `amdt_page.h`) and
+`src/amdt_viewer_cairo.c` (the pages of Cairo) provide an optional, serialized
 controller above the Cairo page, not a new OS library or BOOPSI class.
 The constructor borrows an immutable parsed document and font portfolio,
 owns one current Cairo page, and allocates no history entries dynamically.

@@ -16,6 +16,7 @@ amdt_status amdt_display_unicode_build(const amdt_display *d,amdt_display_unicod
     amdt_display_unicode *a;
     amdt_view v=amdt_display_text(d);
     amdt_status status;
+    uint32_t i;
     if(!out) return AMDT_INVALID_ARGUMENT;
     *out=NULL;
     if(!d) return AMDT_INVALID_ARGUMENT;
@@ -27,6 +28,13 @@ amdt_status amdt_display_unicode_build(const amdt_display *d,amdt_display_unicod
         if(!a->flags) { amdt_display_unicode_free(a); return AMDT_OUT_OF_MEMORY; }
         status=amdt_unicode_boundaries(v.data,v.length,a->flags,v.length);
         if(status!=AMDT_OK) { amdt_display_unicode_free(a); return status; }
+        /* A mark behind a picture has nothing to combine with. */
+        for(i=0;i<amdt_display_run_count(d);i++) {
+            const amdt_display_run *r=amdt_display_get_run(d,i);
+            if(!(r->flags&AMDT_DISPLAY_PICTURE)) continue;
+            a->flags[r->offset+r->length-1]|=AMDT_U_GRAPHEME;
+            if(r->offset) a->flags[r->offset-1]|=AMDT_U_GRAPHEME;
+        }
     }
     *out=a; return AMDT_OK;
 }

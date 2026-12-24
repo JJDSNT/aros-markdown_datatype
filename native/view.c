@@ -25,6 +25,8 @@
 #include "memory_faults.h"
 #include "view.h"
 
+#include "viewpress.h"
+
 ADD2LIBS("cybergraphics.library", 0, struct Library *, CyberGfxBase)
 
 /* Cairo's words are in the byte order of the machine. */
@@ -92,6 +94,7 @@ struct MarkdownView
     const amdt_document *doc;
     struct FontSet      *set;
     amdt_viewer         *viewer;
+    const amdt_pictures *pictures;
     ULONG                width, height;
     amdt_cairo_fonts     fonts; /* those of the set, with substitutes for this document */
     LONG                 top, left; /* the units last seen or given */
@@ -108,7 +111,12 @@ struct Operation
     struct FontSet      *set;
     LONG                 top, left, x, y;
     ULONG                width, height;
+    const amdt_pictures *pictures;
     enum ViewInput       input;
+    amdt_selection      *place;
+    ULONG                heading;
+    const amdt_viewer_history *history;
+    amdt_viewer_history *left_as;
     struct ViewResult   *result;
     amdt_cairo_bitmap   *bitmap;
     UBYTE               *bytes[FACES];
@@ -136,7 +144,17 @@ static amdt_status Run(struct Operation *op)
     memset(stack, 0xA5, VIEW_STACK);
 #endif
 
-    ObtainSemaphore(&render_lock);
+    if (op->input == VIEW_HOVER)
+    {
+        /* The pointer does not wait for the layout of another document. */
+        if (!AttemptSemaphore(&render_lock))
+        {
+            FreeVec(stack);
+            return AMDT_OK;
+        }
+    }
+    else
+        ObtainSemaphore(&render_lock);
     if (set->spoiled)
         op->status = AMDT_OUT_OF_MEMORY;
     else
@@ -676,6 +694,12 @@ static void Publish(struct MarkdownView *view)
     view->left = range.left;
 }
 
+static void SetPictures(struct MarkdownView *view, const amdt_pictures *pictures)
+{
+    view->pictures = pictures;
+    amdt_viewer_bidi_pictures(view->viewer, pictures);
+}
+
 static amdt_status DoLayout(struct Operation *op)
 {
     struct MarkdownView *view = op->view;
@@ -683,8 +707,22 @@ static amdt_status DoLayout(struct Operation *op)
 
     if (view->viewer)
     {
+        const amdt_pictures *before = view->pictures;
+
         MoveTo(view, op->top, op->left);
-        status = amdt_viewer_resize(view->viewer, op->width, op->height);
+        SetPictures(view, op->pictures);
+        status = AMDT_OK;
+        if (before != op->pictures && op->width == view->width)
+        {
+            status = amdt_viewer_refresh(view->viewer);
+            /* What the caller asked for is now where the page has it. */
+            if (status == AMDT_OK)
+                Publish(view);
+        }
+        if (status == AMDT_OK)
+            status = amdt_viewer_resize(view->viewer, op->width, op->height);
+        if (status != AMDT_OK)
+            SetPictures(view, before);
     }
     else
     {
@@ -693,6 +731,7 @@ static amdt_status DoLayout(struct Operation *op)
         amdt_bidi_page_options_init(&options);
         options.cancel         = Pause;
         options.cancel_context = view;
+        options.pictures       = view->pictures = op->pictures;
         status = amdt_viewer_create_bidi(view->doc, &view->fonts, op->width, op->height, &options, &view->viewer);
         if (status == AMDT_OK)
             MoveTo(view, op->top, op->left);
@@ -706,8 +745,8 @@ static amdt_status DoLayout(struct Operation *op)
     return status;
 }
 
-amdt_status ViewLayout(struct MarkdownView **place, const amdt_document *doc, struct Screen *screen,
-                       LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable)
+amdt_status ViewLayout(struct MarkdownView **place, const amdt_document *doc, const amdt_pictures *pictures, struct Screen *screen,
+                       struct TextFont *font, LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable)
 {
     struct MarkdownView *view = *place;
     struct Operation     op;
@@ -746,6 +785,7 @@ amdt_status ViewLayout(struct MarkdownView **place, const amdt_document *doc, st
     op.left   = left;
     op.width  = width;
     op.height = height;
+    op.pictures = pictures;
     view->cancellable = cancellable;
     status = Run(&op);
     view->cancellable = FALSE;
@@ -794,13 +834,18 @@ void ViewGetRange(struct MarkdownView *view, struct ViewRange *range)
         range->left = last;
 }
 
+ULONG ViewMissing(struct MarkdownView *view)
+{
+    return amdt_cairo_bidi_page_statistics(amdt_viewer_bidi_page(view->viewer)).missing;
+}
+
 static amdt_status DoDraw(struct Operation *op)
 {
     MoveTo(op->view, op->top, op->left);
     return amdt_viewer_render(op->view->viewer, 1, &op->bitmap);
 }
 
-amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LONG y, LONG top, LONG left)
+amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LONG y, LONG top, LONG left, BOOL update)
 {
     struct Operation op;
     amdt_status      status;
@@ -817,6 +862,7 @@ amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LON
         const void *pixels = amdt_cairo_bitmap_data(op.bitmap, &stride);
 
         WritePixelArray((APTR)pixels, 0, 0, stride, rp, x, y, view->width, view->height, CAIRO_PIXELS);
+        DrawPressed(view->viewer, rp, x, y, x, y, x + view->width - 1, y + view->height - 1);
     }
     ObtainSemaphore(&render_lock);
     amdt_cairo_bitmap_free(op.bitmap);
@@ -824,169 +870,9 @@ amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LON
     return status;
 }
 
-static amdt_status TakeSelection(struct MarkdownView *view, char **text, ULONG *length)
-{
-    size_t      size;
-    amdt_status status;
+/* ---- input ---- */
 
-    *text = NULL;
-    if (!amdt_viewer_selection(view->viewer))
-        return AMDT_OK;
-    status = amdt_viewer_copy_selection(view->viewer, NULL, 0, &size);
-    if (status != AMDT_OK)
-        return status;
-    if (!(*text = malloc(size + 1)))
-        return AMDT_OUT_OF_MEMORY;
-    *length = size;
-    return amdt_viewer_copy_selection(view->viewer, *text, size + 1, &size);
-}
-
-/* Links inside the document are followed by the viewer itself. */
-static amdt_status Opened(struct MarkdownView *view, const amdt_viewer_event *event, struct ViewResult *result)
-{
-    size_t      size;
-    amdt_status status;
-
-    if (event->action.kind != AMDT_ACTION_COPY_CODE)
-        return AMDT_OK;
-    status = amdt_action_copy_code(view->doc, event->action, NULL, 0, &size);
-    if (status != AMDT_OK)
-        return status;
-    if (!(result->text = malloc(size + 1)))
-        return AMDT_OUT_OF_MEMORY;
-    result->length = size;
-    return amdt_action_copy_code(view->doc, event->action, result->text, size + 1, &size);
-}
-
-static amdt_status DoHandle(struct Operation *op)
-{
-    struct MarkdownView  *view   = op->view;
-    amdt_viewer          *viewer = view->viewer;
-    struct ViewResult    *result = op->result;
-    const amdt_selection *s;
-    amdt_selection        before;
-    amdt_viewer_state     was, is;
-    amdt_viewer_event     event;
-    amdt_status           status = AMDT_OK;
-    BOOL                  had;
-
-    s = amdt_viewer_selection(viewer);
-    if ((had = s != NULL))
-        before = *s;
-    amdt_viewer_state_get(viewer, &was);
-
-    switch (op->input)
-    {
-    case VIEW_DOWN:
-        status = amdt_viewer_down(viewer, op->x, op->y);
-        break;
-    case VIEW_WORD:
-        status = amdt_viewer_bidi_select_word(viewer, op->x, op->y);
-        break;
-    case VIEW_MOVE:
-        status = amdt_viewer_move(viewer, op->x, op->y);
-        break;
-    case VIEW_TICK:
-        status = amdt_viewer_drag_scroll(viewer, op->x, op->y);
-        break;
-    case VIEW_UP:
-        status = amdt_viewer_up(viewer, op->x, op->y, &event);
-        if (status == AMDT_OK)
-            status = Opened(view, &event, result);
-        break;
-    case VIEW_CANCEL:
-        amdt_viewer_cancel(viewer);
-        break;
-    case VIEW_CLEAR:
-        status = amdt_viewer_selection_set(viewer, NULL);
-        break;
-    case VIEW_NEXT:
-    case VIEW_PREVIOUS:
-        status = amdt_viewer_bidi_focus_step(viewer, op->input == VIEW_NEXT ? 1 : -1);
-        break;
-    case VIEW_OPEN:
-        if (amdt_viewer_bidi_focus(viewer))
-        {
-            status = amdt_viewer_activate(viewer, amdt_viewer_bidi_focus(viewer), &event);
-            if (status == AMDT_OK)
-                status = Opened(view, &event, result);
-        }
-        break;
-    case VIEW_BACK:
-        if (!amdt_viewer_back(viewer))
-        {
-            ULONG page = was.height > 2 * VIEW_VERT_UNIT ? was.height - VIEW_VERT_UNIT : VIEW_VERT_UNIT;
-
-            status = amdt_viewer_scroll(viewer, was.scroll_x, was.scroll_y > page ? was.scroll_y - page : 0);
-        }
-        break;
-    case VIEW_STEP:
-    case VIEW_LINE:
-        status = op->input == VIEW_STEP ? amdt_viewer_bidi_step(viewer, op->x, 1) : amdt_viewer_bidi_vertical(viewer, op->x, 1);
-        if (status == AMDT_INVALID_ARGUMENT)
-            status = AMDT_OK; /* a document without text */
-        break;
-    case VIEW_ALL:
-        status = amdt_viewer_bidi_select_all(viewer);
-        if (status == AMDT_INVALID_ARGUMENT)
-            status = AMDT_OK;
-        break;
-    }
-
-    amdt_viewer_state_get(viewer, &is);
-    s = amdt_viewer_selection(viewer);
-    if (is.scroll_x != was.scroll_x || is.scroll_y != was.scroll_y)
-    {
-        Publish(view);
-        result->scrolled = result->redraw = TRUE;
-    }
-    if (had != (s != NULL) || (s && memcmp(&before, s, sizeof(before))) || op->input == VIEW_UP ||
-        op->input == VIEW_DOWN || op->input >= VIEW_NEXT) /* the caret and the focus are not compared */
-        result->redraw = TRUE;
-    return status;
-}
-
-amdt_status ViewHandle(struct MarkdownView *view, enum ViewInput input, LONG x, LONG y, struct ViewResult *result)
-{
-    struct Operation op;
-
-    memset(result, 0, sizeof(*result));
-    memset(&op, 0, sizeof(op));
-    op.run    = DoHandle;
-    op.view   = view;
-    op.input  = input;
-    op.x      = x;
-    op.y      = y;
-    op.result = result;
-    return Run(&op);
-}
-
-static amdt_status DoSelection(struct Operation *op)
-{
-    return TakeSelection(op->view, &op->result->text, &op->result->length);
-}
-
-amdt_status ViewSelection(struct MarkdownView *view, char **text, ULONG *length)
-{
-    struct Operation  op;
-    struct ViewResult result;
-    amdt_status       status;
-
-    memset(&result, 0, sizeof(result));
-    memset(&op, 0, sizeof(op));
-    op.run    = DoSelection;
-    op.view   = view;
-    op.result = &result;
-    status    = Run(&op);
-    if (status != AMDT_OK)
-    {
-        free(result.text);
-        result.text = NULL;
-    }
-    *text   = result.text;
-    *length = result.length;
-    return status;
-}
+#include "viewinput.h"
 
 /* ---- the module ---- */
 

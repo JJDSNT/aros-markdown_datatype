@@ -36,6 +36,15 @@ typedef int (*amdt_measure_fn)(void *context, const char *utf8,
                                 size_t available, amdt_style style,
                                 amdt_metrics *metrics);
 
+/* Optional, for fonts in which the advance of a text is the sum of its units:
+ * measure a whole span at once (metrics->bytes = length). Words then become
+ * one fragment and are divided into units only where they do not fit; with
+ * `merge` the spaces between them join it as well; and the
+ * columns of a table are not made narrower than their longest word as long as
+ * there is room. */
+typedef int (*amdt_span_fn)(void *context, const char *utf8, size_t length,
+                            amdt_style style, amdt_metrics *metrics);
+
 /* Optional soft-break provider, called once per ASCII-whitespace-delimited
  * ordinary prose span within a semantic leaf. Zero/one output per byte:
  * 1 marks a permitted break AFTER that byte; final byte must be zero.
@@ -44,6 +53,13 @@ typedef int (*amdt_measure_fn)(void *context, const char *utf8,
 typedef amdt_status (*amdt_break_fn)(void *context,const char *utf8,
                                     size_t length,amdt_style style,
                                     unsigned char *break_after);
+/* Optional: the space between two blocks that follow each other, instead of
+ * block_gap. `previous` is the block of the last line, which for a table is a
+ * row; `block` that of the next one, or a table. */
+typedef uint32_t (*amdt_gap_fn)(void *context,const amdt_document *document,uint32_t previous,uint32_t block);
+/* Optional: the size of the picture of an IMAGE node in a line with this room.
+ * 0 = none: its alternative text. */
+typedef int (*amdt_picture_fn)(void *context,uint32_t image,uint32_t room,uint32_t *width,uint32_t *height);
 #define AMDT_LAYOUT_BREAK_LIMIT (64u*1024u)
 #define AMDT_DEFAULT_TAB_COLUMNS 4u
 
@@ -56,15 +72,21 @@ typedef struct {
     uint32_t origin_y;    /* height at which the first line goes */
     int merge;            /* join neighbouring units of a line in one fragment */
     amdt_measure_fn measure;
+    amdt_span_fn span; /* same context */
     void *measure_context;
     amdt_break_fn breaks;
     void *break_context;
+    amdt_gap_fn gap;
+    void *gap_context;
+    amdt_picture_fn picture;
+    void *picture_context;
     int (*cancel)(void *context);
     void *cancel_context;
     amdt_allocator allocator;
 } amdt_layout_options;
 
-enum { AMDT_FRAGMENT_SPACE = 1u, AMDT_FRAGMENT_TAB = 2u }; /* tab: blank advance, original byte retained */
+enum { AMDT_FRAGMENT_SPACE = 1u, AMDT_FRAGMENT_TAB = 2u, /* tab: blank advance, original byte retained */
+       AMDT_FRAGMENT_PICTURE = 4u }; /* advance * ascent large, for amdt_picture_range(); node, offset: its start */
 enum { AMDT_LINE_OVERFLOW = 1u, AMDT_LINE_TABLE = 2u, AMDT_LINE_CODE_HEADER = 4u }; /* table band may overflow */
 enum { AMDT_CELL_HEADER = 1u };
 
@@ -107,6 +129,8 @@ amdt_status amdt_layout_build_literal(const amdt_document *document,uint32_t blo
 amdt_status amdt_layout_build_subtree(const amdt_document *document,uint32_t root,
                                       const amdt_layout_options *options,amdt_layout **out);
 void amdt_layout_free(amdt_layout *layout);
+/* Give back what its arrays have to spare, for one that is kept. */
+void amdt_layout_trim(amdt_layout *layout);
 const amdt_document *amdt_layout_document(const amdt_layout *layout);
 uint32_t amdt_layout_line_count(const amdt_layout *layout);
 uint32_t amdt_layout_fragment_count(const amdt_layout *layout);
@@ -114,6 +138,9 @@ uint32_t amdt_layout_cell_count(const amdt_layout *layout);
 const amdt_cell_box *amdt_layout_cell(const amdt_layout *layout, uint32_t index);
 uint32_t amdt_layout_width(const amdt_layout *layout); /* actual rightmost advance/table box edge */
 uint32_t amdt_layout_height(const amdt_layout *layout);
+/* Did nothing have to give way to the width? Then every width that is not less
+ * than amdt_layout_width() gives this same layout. */
+int amdt_layout_free_of_width(const amdt_layout *layout);
 const amdt_line *amdt_layout_line(const amdt_layout *layout, uint32_t index);
 const amdt_fragment *amdt_layout_fragment(const amdt_layout *layout, uint32_t index);
 /* Advance-box hit test in line/band order, not glyph ink or bidi hit testing.
