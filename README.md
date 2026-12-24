@@ -9,8 +9,9 @@ HTML, no external viewer. The source bytes are never changed.
 ## Status
 
 **Experimental.** Qualified on Linux (the portable core) and on hosted AROS
-x86-64 only. Nothing is claimed for other systems: m68k, big-endian machines,
-native i386 and several processors have not been run. Not ready for
+x86-64. `native` also runs on m68k, in an emulator only
+([figures](docs/renderer-comparison.md#on-m68k)). Nothing is claimed for real
+Amigas, native i386 or several processors. Not ready for
 production: FreeType on AROS can crash when memory runs out, and its source
 shows a risk when several processes use it at once
 ([open issues](docs/aros-bugs-and-limitations.md)).
@@ -21,16 +22,16 @@ What works today, in MultiView on hosted AROS x86-64, with automatic tests
 - CommonMark 0.31.2 (652 of 652 examples) and the GFM extensions MD4C reads
   (691 of 703 examples): headings, emphasis, lists, tasks, quotes, rules,
   tables with alignment and wrapped cells, code blocks, inline code.
-- Heading sizes, framed code, struck text and colours for C, C++, Java,
-  JavaScript, TypeScript, Python and JSON code †.
+- Heading sizes, code on its own background, struck text, and colours † for C, C++, Java,
+  JavaScript, TypeScript, Python and JSON code.
 - Greek and Cyrillic †, Hebrew and text in both directions ‡, with the fonts
   already installed: the class brings none. A character no installed font
   has is shown as a visible mark †, never as a wrong glyph.
 - Links inside the document, with the mouse or the keyboard (Tab, Return), and
   back with Backspace.
-- Selection with the mouse; with the keyboard and select all †. Copy to the
-  clipboard as IFF FTXT with the original UTF-8 (`native` copies a selection in
-  ISO-8859-1); copy a code block with its button †.
+- Selection with the mouse and the keyboard, select all. Copy to the clipboard as
+  IFF FTXT with the original UTF-8; copy a code block with its button. (Where a
+  document falls back to text: the mouse only, and ISO-8859-1.)
 - Scrolling, resizing, raw and IFF saving.
 
 Not there yet, and planned ([roadmap](docs/native-next.md#functional-work)):
@@ -46,12 +47,13 @@ One source; the profile is chosen when the class is built.
 
 | Profile | What it shows | Size, x86-64 |
 |---|---|---:|
-| `native` | text drawn by `text.datatype`: ISO-8859-1, one font | 165 KB |
+| `native` | a light view on `graphics.library` with the system's fonts, for classic Amigas: ISO-8859-1 | 232 KB |
 | `cairo` | the rich view, left-to-right scripts | 3.5 MB |
 | `bidi` (default) | the rich view, both directions | 3.6 MB |
 
-The rich profiles fall back to text when they cannot draw: a screen of fewer
-than 15 bits, no TrueType fonts, or not enough memory.
+All fall back to the text of `text.datatype` when they cannot draw: not enough
+memory and, in the rich profiles, a screen of fewer than 15 bits or no TrueType
+fonts.
 [Details](docs/build-profiles.md).
 
 ## Installing

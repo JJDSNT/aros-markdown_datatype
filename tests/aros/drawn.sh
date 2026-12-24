@@ -5,14 +5,14 @@
 #
 # usage: tests/aros/drawn.sh      (after `make deps`)
 #   TARGET        x86_64 (default) or m68k
-#   PROFILE       the profile that has the view (default drawn)
+#   PROFILE       the profile that has the view (default native)
 #   AROS_RUN_TIMEOUT  seconds before a guest is killed (default 240, m68k 1500)
 set -eu
 cd "$(dirname "$0")/../.."
-root=$PWD cpu=${TARGET:-x86_64} profile=${PROFILE:-drawn}
+root=$PWD cpu=${TARGET:-x86_64} profile=${PROFILE:-native}
 case $cpu in
-x86_64) pair=hosted-x86_64; obj=build/aros; run=$root/build/aros-$profile; limit=240; quiet= ;;
-m68k) pair=amiga-m68k; obj=build/aros-m68k; run=$root/build/aros-m68k-$profile; limit=1500; quiet=-Wno-volatile-register-var ;;
+x86_64) pair=hosted-x86_64; obj=build/aros; run=$root/build/aros-drawn; limit=240; quiet= ;;
+m68k) pair=amiga-m68k; obj=build/aros-m68k; run=$root/build/aros-drawn-m68k; limit=1500; quiet=-Wno-volatile-register-var ;;
 *) echo "TARGET is x86_64 or m68k" >&2; exit 2 ;;
 esac
 pair=$(realpath -e "$HOME/aros-sdk/$pair/current")
@@ -25,6 +25,7 @@ make -j4 -f native/Makefile PROFILE=$profile PAIR="$pair" PREFIX="$tool" BUILD=$
 make -s BUILD=build/host build/host/libamdt.a
 gcc -O2 -Wall -Wextra -Werror -Iinclude tests/aros/host_ftxt.c build/host/libamdt.a -o $obj/$profile/host-ftxt
 
+[ "${BUILD_ONLY:-0}" = 0 ] || exit 0
 rm -rf "$run"
 mkdir -p "$run/inputs/C" "$run/inputs/S" "$run/inputs/out" "$run/inputs/new" "$run/inputs/Classes/DataTypes" "$run/upper/out"
 cp $obj/$profile/dtview "$run/inputs/C/"

@@ -10,16 +10,18 @@ tests/qualify.sh                                     # the matrix, all three
 
 | | native | cairo | bidi |
 |---|---|---|---|
-| Drawn by | `text.datatype` | our view, Cairo | our view, Cairo |
+| Drawn by | our view, `graphics.library` and system fonts | our view, Cairo | our view, Cairo |
 | Libraries linked in | none | Cairo, Pixman, HarfBuzz, FreeType, libunibreak | the same and SheenBidi |
-| Code and data, hosted x86-64 | 165 KB | 3487 KB | 3568 KB |
-| Our own code, compiled for i386 | 48 KB | 144 KB | 145 KB |
-| Heading sizes, cells, code colours | no | yes | yes |
+| Code and data, hosted x86-64 | 232 KB | 3487 KB | 3568 KB |
+| Our own code, compiled for i386 | 97 KB | 144 KB | 145 KB |
+| Heading sizes, table borders, code backgrounds | yes | yes | yes |
+| Code colours | no | yes | yes |
 | Links inside the document, with mouse and keys | yes | yes | yes |
 | Accented Latin, Greek, Cyrillic | ISO-8859-1 only, else an equivalent or `?` | yes | yes |
 | Hebrew, Arabic and the like | `?` | a visible mark for each grapheme | yes |
 | Character no font has | `?` | the same mark | the same mark |
-| Screens under 15 bits, no fonts, little memory | normal use | shown as text | shown as text |
+| Screens under 15 bits, no TrueType fonts | normal use | shown as text | shown as text |
+| Little memory | shown as text | shown as text | shown as text |
 
 ## Qualified scope
 

@@ -82,8 +82,8 @@ be taken back.
 | 1, **done** | The controller over a table of page functions: `amdt_controller.h`, `amdt_page.h`; Cairo's pages in `amdt_viewer_cairo.c` | the same pictures and the same results of every test of `cairo` and `bidi`, on both systems; no slower |
 | 2, **done** | `amdt_plain.c`, `gfxview.c`: fonts, widths, paragraphs, headings, lists, quotes, links; drawing and scrolling | pictures looked at beside `md4a` on x86-64 and m68k; positions tested on the host with a font of known widths |
 | 3, **done** | Tables with borders, alignment and columns by contents; code on a background with its copy sign; spacing | no word cut while the table has room; the same tables as `md4a` side by side |
-| 4 | Selection, copying, keyboard, going back; the contingency; becomes what `native` shows | the checks `run.sh` and `rich.sh` make of these, for `native`; refused memory and leaks |
-| 5 | Measured on the A3000 with `dtview cost` against `md4a` and `ascii.datatype`; screens of 4, 16 and 256 colours | the goals above, or the difference explained to the owner |
+| 4, **done** | Selection, copying, keyboard, going back; the contingency; becomes what `native` shows | the checks `run.sh` and `rich.sh` make of these, for `native`; refused memory and leaks |
+| 5, **done** | Measured on the A3000 with `dtview cost` against `md4a` and `ascii.datatype`; screens of 4, 16 and 256 colours | the goals above, or the difference explained to the owner |
 
 Not in this scope: pictures (U6), footnotes (U14), colours in code, scripts
 outside ISO-8859-1.
@@ -121,8 +121,8 @@ Two parts, so that what decides can be tested without AROS:
 - `native/gfxview.c`: fonts, pens, clipping, moving the window. It opens
   `diskfont.library` and nothing else beyond what the class had.
 
-It is the profile `drawn` until `native` takes it over:
-`make -f native/Makefile PROFILE=drawn`.
+It is what `native` shows since 2026-12-24. `MarkdownFonts=none` turns it off, as
+in the other profiles, and shows the text; that is how `run.sh` tests it.
 
 **Fonts.** The text has the font the user set. Bold and italic faces of that size
 are taken if they exist; else bold is drawn twice, one pixel apart, and italic is

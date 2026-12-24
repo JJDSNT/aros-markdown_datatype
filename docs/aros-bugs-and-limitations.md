@@ -242,7 +242,7 @@ systems, not a programming error, but today it loses data.
   written with both `CHRS` and `UTF8`
   ([format](native-class.md#clipboard-and-iff)). In the rich view the
   selection is ours too. **Still affected:** the mouse selection when the
-  document is shown as text (`PROFILE=native`, or the rich profiles without a
+  document is shown as text (any profile without memory, or the rich ones without a
   view). Printing too.
 - **At the origin:** [X1](upstream-contributions.md#marked-text-from-the-subclass-x1),
   in a local branch: the superclass asks the subclass for the text. Our class

@@ -5,15 +5,18 @@ Date: 2026-12-19. Measured on hosted x86-64 AROS only.
 | File | Contents |
 |---|---|
 | `native/markdownclass.c` | BOOPSI methods; the choice between view and text |
-| `native/view.c` | the rich view (not in `PROFILE=native`): fonts, stack, serialization, input |
+| `native/view.c` | the rich view of `cairo` and `bidi`: fonts, stack, serialization |
+| `native/gfxview.c` | the view of `native`, on `graphics.library`: [how](native-graphics.md) |
+| `native/viewinput.h` | mouse, keys and selection, the same for both views |
 | `native/clip.c` | clipboard and IFF FTXT |
 | `native/memory.c` | allocation for the class and the libraries, budget |
 | `native/libc.c` | runtime functions that must not come from AROS libraries: [why](c-runtime-in-modules.md) |
 
 ## View and text
 
-This describes the rich [profiles](build-profiles.md). In `native` there is no
-view, and everything is text.
+This describes the rich [profiles](build-profiles.md). The view of `native` is
+made, replaced and tried again in the same way, but needs neither TrueType fonts
+nor 15 bits: [native-graphics.md](native-graphics.md).
 
 A layout makes the view. If it cannot, the superclass shows the document as
 text: no font found, memory refused, a screen of fewer than 15 bits, or a side
@@ -67,7 +70,7 @@ write, print and trigger, in the three profiles. It does not pass on the search
 triggers and `DTM_SELECT` of `text.datatype`, which do nothing here. A click
 takes the outline away.
 
-Shown as text (`native`, and the contingency of the others), a link is in the
+Shown as text (the contingency of the three profiles), a link is in the
 colours of a marked text instead of an outline, and code blocks have no button.
 The class draws it over what the superclass drew, as the pens of a line also
 fill the rest of its row. A click follows a link inside the document if the

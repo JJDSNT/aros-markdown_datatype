@@ -37,12 +37,12 @@ cp "$@" "$run/upper/data/"
 	echo 'AddDataTypes REFRESH >NIL:'
 	[ $cpu = x86_64 ] || { echo 'Wait 15'; echo 'Run >NIL: C:dtview >SYS:out/screen.txt screen 16'; echo 'Wait 5'; }
 	echo 'C:drawing >SYS:out/cost.txt'
-	# On m68k a rich profile is measured as such only: its text is that of native.
-	case $cpu$native in m68k*/drawn/*|m68k*/cairo/*|m68k*/bidi/*) text= ;; *) text=1 ;; esac
+	# On m68k only the view is measured: the text is the same in the three profiles.
+	case $cpu$native in m68k*/native/*|m68k*/cairo/*|m68k*/bidi/*) text= ;; *) text=1 ;; esac
 	[ -z "$text" ] || echo 'SetEnv MarkdownFonts none'
 	[ -z "$text" ] || for f in "$@"; do echo "C:dtview cost >>SYS:out/cost.txt SYS:data/$(basename "$f")"; done
 	[ -z "$text" ] || echo 'UnSetEnv MarkdownFonts'
-	case $cpu$native in m68k*/native/*|m68k*/md4a|m68k*/ascii) ;; *) for f in "$@"; do echo "C:dtview cost >>SYS:out/cost.txt SYS:data/$(basename "$f")"; done ;; esac
+	case $cpu$native in m68k*/md4a|m68k*/ascii) ;; *) for f in "$@"; do echo "C:dtview cost >>SYS:out/cost.txt SYS:data/$(basename "$f")"; done ;; esac
 	echo 'Echo done >SYS:out/done.log'
 	[ $cpu = m68k ] || echo 'Shutdown'
 } > "$run/inputs/S/class-run"

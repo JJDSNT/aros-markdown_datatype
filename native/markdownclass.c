@@ -29,9 +29,7 @@
 #include <proto/layers.h>
 #include <proto/utility.h>
 #include <proto/datatypes.h>
-#ifndef AMDT_NO_VIEW
 #include <proto/keymap.h>
-#endif
 
 #include <aros/atomic.h>
 #include <aros/symbolsets.h>
@@ -42,9 +40,7 @@
 #include "amdt_action.h"
 
 ADD2LIBS("datatypes/text.datatype", 0, struct Library *, TextBase)
-#ifndef AMDT_NO_VIEW
 ADD2LIBS("keymap.library", 0, struct Library *, KeymapBase)
-#endif
 
 #define G(o) ((struct Gadget *)(o))
 
@@ -781,7 +777,6 @@ static IPTR Key(Class *cl, Object *o, struct gpInput *msg)
         Handle(cl, o, msg->gpi_GInfo, VIEW_LINE, 1, 0);
         return GMR_MEACTIVE;
     }
-#ifndef AMDT_NO_VIEW
     if (qualifier == IEQUALIFIER_CONTROL || qualifier == IEQUALIFIER_RCOMMAND)
     {
         struct InputEvent plain = *event;
@@ -795,7 +790,6 @@ static IPTR Key(Class *cl, Object *o, struct gpInput *msg)
             return GMR_MEACTIVE;
         }
     }
-#endif
     return GMR_REUSE;
 }
 

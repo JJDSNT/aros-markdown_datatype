@@ -193,7 +193,7 @@ research 0001 asked of it for a reader of documents.
 | U2, U12 | Keyboard: focus, links, back; selection and Select All in the rich view | M | | **done 2026-12-20** for `cairo` and `bidi`, [how](native-class.md#keyboard). Open: forward, which no client asks for; Select All from MultiView's menu (D12) |
 | U8 | Fonts already installed used as substitutes for one another | M | | **done 2026-12-20**, [how](native-class.md#view-and-text): Greek and Cyrillic drawn in `bidi` and `cairo`, Hebrew in `bidi`, with the fonts of the image. Latin text costs what it did; the first document with other scripts 460 ms and 0.9 MB more, once ([measured](../research/u8-performance/README.md)) |
 | U18 | Links and navigation in `native`: a link inside the document followed with the mouse, Tab, Shift-Tab, Return and Backspace, with the engine `native` already has and the drawing of `text.datatype` | M | | **done 2026-12-24**, [how](native-class.md#keyboard), also for the text contingency of `cairo` and `bidi`: in MultiView Tab shows a link, also when it must scroll; Return follows it; Backspace returns to the exact place; a click follows it |
-| U19 | `native` drawn with `graphics.library` and system fonts: heading sizes, tables, code backgrounds, spacing | L | the figures of m68k; [approved](native-graphics.md) on 2026-12-24 | steps 1 to 3 **done 2026-12-24**; the rest and the conditions are there |
+| U19 | `native` drawn with `graphics.library` and system fonts: heading sizes, tables, code backgrounds, spacing | L | the figures of m68k; [approved](native-graphics.md) on 2026-12-24 | **done 2026-12-24**, all five steps, [checks](native-graphics.md#steps-2-to-4-how-it-is-built) |
 | U3 | External links through `openurl.library` | M | | Only after a click or Return; `http`, `https`, `mailto`; no shell; address checked; without the library the user is told and nothing else changes |
 | U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | Each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
 | U5 | Relative links to documents and parts of them, with the way back between documents | L | | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
@@ -236,7 +236,7 @@ Order: U1, then U2 with U12, U8, U18, U19, U3, U4, U7, U5, U6, U14 (U18 and U14 
    font in the product, no extra package, nothing that installs fonts. To keep in
    mind: since 2026-12-13 AROS has DejaVu Sans, but the regular face alone, so a
    whole family comes first and the others are substitutes.
-2. `native` gets no selection of its own while X1 is considered
+2. (Replaced on 2026-12-24, below.) `native` gets no selection of its own while X1 is considered
    ([state](upstream-contributions.md#marked-text-from-the-subclass-x1)).
 3. MD4C becomes a common dependency in contrib, static, by `%fetch`
    ([state](upstream-contributions.md#md4c-as-a-port-x6)).

@@ -11,13 +11,12 @@ MODULE ?= markdown
 DESCRIPTOR ?= native/Markdown.dtd
 MODULE_DEFS ?=
 # What the class can show, chosen here and never at run time:
-#   native  text drawn by text.datatype; no graphics library
+#   native  the view of gfxview.c, on graphics.library and system fonts
 #   cairo   the rich view, for left-to-right text
 #   bidi    the rich view, for text of both directions
 PROFILE ?= bidi
-# Until it is accepted (docs/native-graphics.md), what native will be:
-#   drawn   the view of native/gfxview.c, on graphics.library
-ifeq ($(filter native drawn cairo bidi,$(PROFILE)),)
+# Each falls back to the text of text.datatype.
+ifeq ($(filter native cairo bidi,$(PROFILE)),)
 $(error PROFILE is native, cairo or bidi, not "$(PROFILE)")
 endif
 OUT = $(BUILD)/$(PROFILE)/$(MODULE)
@@ -26,11 +25,6 @@ PORTS ?= $(CURDIR)/build/ports/aros
 RENDER ?= build/render-aros$(if $(filter cairo,$(PROFILE)),-cairo)
 PORTS_CONFIG = PKG_CONFIG_LIBDIR=$(PORTS)/lib/pkgconfig pkg-config
 ifeq ($(PROFILE),native)
-PROFILE_CFLAGS = -DAMDT_NO_VIEW
-PROFILE_LIBS = -lstdc
-VIEW =
-VIEW_OBJECTS =
-else ifeq ($(PROFILE),drawn)
 PROFILE_CFLAGS =
 PROFILE_LIBS = -lstdc
 VIEW =
