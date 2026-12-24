@@ -253,11 +253,77 @@ def make_rich(inputs):
     (inputs / "latin.mdfault").write_text("".join(c for c in text.decode() if ord(c) < 0x180), encoding="utf-8")
     (inputs / "big.md").write_bytes(text * 60)
     (inputs / "plain.txt").write_text("Plain text\n" * 20)
+    (inputs / "deep.md").write_text("> " * 118 + "as deep as the parser goes\n")
     (inputs / "world.md").write_bytes(WORLD.encode())
 
 
 def pixels(path, *operations):
     return subprocess.run(["convert", path, *operations, "-depth", "8", "rgb:-"], check=True, capture_output=True).stdout
+
+
+def check_keys(report, log, out, source, ftxt):
+    k = {f[0][5:]: f[1:] for f in (line.split("\t") for line in log.splitlines()) if len(f) == 6}
+    see = {name: f[1] for name, f in k.items()}
+    report("\ncomplete" in log and all(f[0] == "ok" for f in k.values()), "MultiView: every key step finished",
+           " ".join(n for n, f in k.items() if f[0] != "ok"))
+    if "\ncomplete" in log:
+        report(see["tab"] != see["start"] != see["return"], "MultiView: Tab shows a link, Return follows it")
+        report(see["return"] != see["tab"] == see["back"], "MultiView: Backspace returns to the exact place")
+        report(see["previous"] != see["back"] == see["next"], "MultiView: Shift-Tab and Tab go back and forth")
+        report(see["extend"] != see["click"], "MultiView: Shift and a cursor key select", k["extend-copy"][4])
+        text = (out / "clips-keys" / "0").exists() and k["extend-copy"][4].encode("latin-1").decode("utf-8", "replace").replace("\\n", "\n")
+        report(text and len(text) == 5 and text in "".join(source.read_text(encoding="utf-8").split("**")), "MultiView: five steps copy five characters", repr(text))
+        report(see["plain-down"] != see["home"] == see["plain-home"], "MultiView: the window scrolls the view by key")
+        report(see["active-down"] != see["extend"] == see["active-home"], "MultiView: and while the object is active")
+        report(see["scroll"] != see["extend-copy"] == see["home2"], "MultiView: and after a copy")
+        report(see["down"] != see["click2"] and see["all"] != see["down"], "MultiView: Shift-Down and Select All are seen")
+        want = subprocess.run([ftxt, source], check=True, capture_output=True).stdout
+        unit = out / "clips-keys" / "0"
+        report(unit.exists() and unit.read_bytes() == want, "MultiView: Select All and Copy give the whole document", f"{len(want)} bytes")
+        report(len({see["all-copy"], see["more0"], see["more1"], see["more2"]}) == 4, "MultiView: Tab goes on after a selection")
+
+
+def check_drawn(run, ftxt):
+    """The view of the native profile: the guest compares its own pictures."""
+    out, results = run / "upper" / "out", []
+
+    def report(ok, what, detail=""):
+        results.append(bool(ok))
+        print(f"{'PASS' if ok else 'FAIL'} {what}{': ' + detail if detail else ''}")
+
+    def read(name):
+        path = out / name
+        return path.read_text(encoding="latin-1") if path.exists() else ""
+
+    for name in ("default", "arial"):
+        log = read(f"look-{name}.txt")
+        v = {k: int(n) for k, n in re.findall(r"(\w+)=(-?\d+)", log.splitlines()[0])} if log else {}
+        report(v.get("rich") == 1 and v["total"] > v["visible"], f"{name} font: drawn by the class", log.splitlines()[0] if log else "missing")
+        m = re.search(r"scrolled=(\d+) same=(\d+)", log)
+        report(m and m[1] == m[2] == "34", f"{name} font: scrolling gives what a new drawing gives", m[0] if m else "missing")
+        m = re.search(r"dragged=(\d+) same=(\d+) seen=(\d+)", log)
+        report(m and m[1] == m[2] == "6" and int(m[3]) >= 5, f"{name} font: and so does selecting", m[0] if m else "missing")
+    m = re.search(r"pictures=(\d+) equal=(\d+)", read("several.log"))
+    report(m and m[1] == m[2] and int(m[1]) == 40, "four objects at once: pictures equal those made alone", m[0] if m else "missing")
+    line = read("richfaults.log").strip()
+    v = {k: int(n) for k, n in re.findall(r"(\w+)=(-?\d+)", line)}
+    report(v and v["hits"] > 20 and v["wrong"] == v["stuck"] == 0 and v["text"] and v["recovered"], "refused memory never shows a wrong picture", line or "missing")
+    report(0 < v.get("stack", 0) < 32 * 1024, "stack used by the view", f"{v.get('stack', 0)} of 49152 bytes")
+    flushes = re.findall(r"flush (\S+) rounds=(\d+) used=(\d+) gone=(\d+) lost=(-?\d+) blocks=(-?\d+) bytes=(-?\d+)", read("flush.txt"))
+    report(len(flushes) == 2, "classes unloaded")
+    for name, rounds, used, gone, lost, blocks, count in flushes:
+        report(rounds == used == gone and int(lost) < 65536 and blocks == "0", f"unused {name} leaves with its memory",
+               f"lost {lost}, not freed {blocks} blocks, {count} bytes")
+    stress = read("stress.txt").splitlines()
+    report(len(stress) == 3, "all repeated runs reported")
+    for line in stress:
+        m = re.match(r"(\S+) rounds=(\d+) lost=(-?\d+)", line)
+        report(m and int(m[3]) < 65536, "repeated open and dispose", line)
+    costs = read("cost.txt").splitlines()
+    report(len(costs) == 2 and all("rich=1" in line for line in costs), "costs measured", "; ".join(costs))
+    check_keys(report, read("keys.log"), out, run / "inputs" / "rich.md", ftxt)
+    print(f"{sum(results)}/{len(results)} view checks passed")
+    return 0 if all(results) else 1
 
 
 def check_rich(run, tool, ftxt):
@@ -387,26 +453,7 @@ def check_rich(run, tool, ftxt):
         else:
             print(f"INFO {script}: no installed font has it, marks {alone} -> {with_them}")
 
-    log = read("keys.log")
-    k = {f[0][5:]: f[1:] for f in (line.split("\t") for line in log.splitlines()) if len(f) == 6}
-    see = {name: f[1] for name, f in k.items()}
-    report("\ncomplete" in log and all(f[0] == "ok" for f in k.values()), "MultiView: every key step finished",
-           " ".join(n for n, f in k.items() if f[0] != "ok"))
-    if "\ncomplete" in log:
-        report(see["tab"] != see["start"] != see["return"], "MultiView: Tab shows a link, Return follows it")
-        report(see["return"] != see["tab"] == see["back"], "MultiView: Backspace returns to the exact place")
-        report(see["previous"] != see["back"] == see["next"], "MultiView: Shift-Tab and Tab go back and forth")
-        report(see["extend"] != see["click"], "MultiView: Shift and a cursor key select", k["extend-copy"][4])
-        text = (out / "clips-keys" / "0").exists() and k["extend-copy"][4].encode("latin-1").decode("utf-8", "replace").replace("\\n", "\n")
-        report(text and len(text) == 5 and text in "".join(source.read_text(encoding="utf-8").split("**")), "MultiView: five steps copy five characters", repr(text))
-        report(see["plain-down"] != see["home"] == see["plain-home"], "MultiView: the window scrolls the view by key")
-        report(see["active-down"] != see["extend"] == see["active-home"], "MultiView: and while the object is active")
-        report(see["scroll"] != see["extend-copy"] == see["home2"], "MultiView: and after a copy")
-        report(see["down"] != see["click2"] and see["all"] != see["down"], "MultiView: Shift-Down and Select All are seen")
-        want = subprocess.run([ftxt, source], check=True, capture_output=True).stdout
-        unit = out / "clips-keys" / "0"
-        report(unit.exists() and unit.read_bytes() == want, "MultiView: Select All and Copy give the whole document", f"{len(want)} bytes")
-        report(len({see["all-copy"], see["more0"], see["more1"], see["more2"]}) == 4, "MultiView: Tab goes on after a selection")
+    check_keys(report, read("keys.log"), out, source, ftxt)
     print(f"{sum(results)}/{len(results)} view checks passed")
     return 0 if all(results) else 1
 
@@ -416,6 +463,8 @@ if __name__ == "__main__":
         sys.exit(make_rich(pathlib.Path(sys.argv[2])))
     if len(sys.argv) == 5 and sys.argv[1] == "checkrich":
         sys.exit(check_rich(pathlib.Path(sys.argv[2]), *sys.argv[3:]))
+    if len(sys.argv) == 4 and sys.argv[1] == "checkdrawn":
+        sys.exit(check_drawn(pathlib.Path(sys.argv[2]), sys.argv[3]))
     if len(sys.argv) == 3 and sys.argv[1] == "make":
         make(pathlib.Path(sys.argv[2]))
     elif len(sys.argv) == 6 and sys.argv[1] == "check":

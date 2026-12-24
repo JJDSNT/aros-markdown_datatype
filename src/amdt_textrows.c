@@ -1,5 +1,6 @@
 #include "amdt_textrows.h"
 #include "amdt_layout.h"
+#include "amdt_pool.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,6 +65,9 @@ static size_t convert(const unsigned char *s, size_t n, char out[4], size_t *cou
     return used;
 }
 
+size_t amdt_text_unit(const char *utf8, size_t length, char bytes[4], size_t *count)
+{ return convert((const unsigned char *)utf8, length, bytes, count); }
+
 size_t amdt_text_latin1(const char *utf8, size_t length, char *out)
 {
     const unsigned char *s = (const unsigned char *)utf8;
@@ -88,6 +92,27 @@ static int measure(void *context, const char *utf8, size_t available, amdt_style
     m->bytes = convert((const unsigned char *)utf8, available, bytes, &count);
     m->advance = 0;
     for (i = 0; i < count; ++i) m->advance += o->advance[(unsigned char)bytes[i]];
+    m->ascent = o->baseline;
+    m->descent = o->height - o->baseline;
+    return 1;
+}
+
+/* A word or line at once: every font of text.datatype adds up. */
+static int span(void *context, const char *utf8, size_t length, amdt_style style, amdt_metrics *m)
+{
+    const amdt_textrows_options *o = context;
+    const unsigned char *s = (const unsigned char *)utf8;
+    uint32_t advance = 0;
+    size_t i = 0;
+    (void)style;
+    while (i < length) {
+        char bytes[4];
+        size_t count, k;
+        if (s[i] >= 0x20 && s[i] < 0x7f) { advance += o->advance[s[i++]]; continue; }
+        i += convert(s + i, length - i, bytes, &count);
+        for (k = 0; k < count; ++k) advance += o->advance[(unsigned char)bytes[k]];
+    }
+    m->bytes = length; m->advance = advance;
     m->ascent = o->baseline;
     m->descent = o->height - o->baseline;
     return 1;
@@ -299,6 +324,21 @@ static int put_line(builder *b, const amdt_layout *layout, const amdt_line *line
             continue;
         }
         text = amdt_string(b->doc, amdt_get_node(b->doc, f->node)->text);
+        if (!b->locate && f->advance <= AMDT_TEXTROWS_MAX_X - x) { /* nothing to note or drop */
+            for (at = 0; at < f->length;) {
+                char bytes[64];
+                size_t count = 0, k, one;
+                while (at < f->length && count + 4 <= sizeof(bytes)) {
+                    unsigned char c = (unsigned char)text.data[f->offset + at];
+                    if (c >= 0x20 && c < 0x7f) { bytes[count++] = (char)c; ++at; continue; }
+                    at += convert((const unsigned char *)text.data + f->offset + at, f->length - at, bytes + count, &one);
+                    count += one;
+                }
+                if (!put(b, x, style, bytes, (uint32_t)count)) return 0;
+                for (k = 0; k < count; ++k) x += b->opt->advance[(unsigned char)bytes[k]];
+            }
+            continue;
+        }
         for (at = 0; at < f->length; at += used) {
             char bytes[4];
             size_t count, k;
@@ -325,6 +365,7 @@ static amdt_status build(const amdt_document *doc, const amdt_textrows_options *
     amdt_textrows_options opt;
     amdt_layout_options lo;
     amdt_layout *layout = NULL;
+    amdt_pool pool;
     builder b;
     uint32_t i, n, id, previous = AMDT_NONE;
     if (!out) return AMDT_INVALID_ARGUMENT;
@@ -342,7 +383,9 @@ static amdt_status build(const amdt_document *doc, const amdt_textrows_options *
     lo.table_padding = b.digit;
     lo.min_ascent = opt.baseline; lo.min_descent = opt.height - opt.baseline;
     lo.merge = 1;
-    lo.measure = measure; lo.measure_context = &opt;
+    memset(&pool, 0, sizeof(pool));
+    lo.allocator = amdt_pool_allocator(&pool);
+    lo.measure = measure; lo.span = span; lo.measure_context = &opt;
     lo.cancel = opt.cancel; lo.cancel_context = opt.cancel_context;
     /* One child of the document at a time: the layout of the whole is many
      * times larger than the rows that remain. */
@@ -370,6 +413,7 @@ static amdt_status build(const amdt_document *doc, const amdt_textrows_options *
         }
         amdt_layout_free(layout); layout = NULL;
     }
+    amdt_pool_trim(&pool);
     if (b.error != AMDT_OK) { amdt_textrows_free(&b.out); return b.error; }
     *out = b.out;
     return AMDT_OK;

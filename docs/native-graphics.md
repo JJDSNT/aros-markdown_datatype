@@ -80,8 +80,8 @@ be taken back.
 | Step | Contents | Accepted when |
 |---|---|---|
 | 1, **done** | The controller over a table of page functions: `amdt_controller.h`, `amdt_page.h`; Cairo's pages in `amdt_viewer_cairo.c` | the same pictures and the same results of every test of `cairo` and `bidi`, on both systems; no slower |
-| 2 | `gfxview.c`: fonts, widths, paragraphs, headings, lists, quotes, links; drawing and scrolling | pictures looked at beside `md4a` on x86-64 and m68k; positions tested on the host with a font of known widths |
-| 3 | Tables with borders, alignment and columns by contents; code on a background with its copy sign; spacing | no word cut while the table has room; the same tables as `md4a` side by side |
+| 2, **done** | `amdt_plain.c`, `gfxview.c`: fonts, widths, paragraphs, headings, lists, quotes, links; drawing and scrolling | pictures looked at beside `md4a` on x86-64 and m68k; positions tested on the host with a font of known widths |
+| 3, **done** | Tables with borders, alignment and columns by contents; code on a background with its copy sign; spacing | no word cut while the table has room; the same tables as `md4a` side by side |
 | 4 | Selection, copying, keyboard, going back; the contingency; becomes what `native` shows | the checks `run.sh` and `rich.sh` make of these, for `native`; refused memory and leaks |
 | 5 | Measured on the A3000 with `dtview cost` against `md4a` and `ascii.datatype`; screens of 4, 16 and 256 colours | the goals above, or the difference explained to the owner |
 
@@ -111,17 +111,77 @@ They hold for every step, not only for the one that touches them:
 - Not run: the new controller on m68k. The figures of the rich profiles there are
   of the version before it.
 
+## Steps 2 to 4: how it is built
+
+Two parts, so that what decides can be tested without AROS:
+
+- `src/amdt_plain.c`, portable: the page behind the controller. It measures with
+  256 widths for each face, keeps the height of every block and the layouts of
+  the last ones used, and draws by two functions, a rectangle and a text.
+- `native/gfxview.c`: fonts, pens, clipping, moving the window. It opens
+  `diskfont.library` and nothing else beyond what the class had.
+
+It is the profile `drawn` until `native` takes it over:
+`make -f native/Makefile PROFILE=drawn`.
+
+**Fonts.** The text has the font the user set. Bold and italic faces of that size
+are taken if they exist; else bold is drawn twice, one pixel apart, and italic is
+made by the system. Headings are about 2, 1.5 and 1.25 times the text, only from
+sizes that were drawn as such: of the user's family, else of `helvetica`, `arial`
+or `times`, else the bold text. Code is in a fixed font.
+
+**What made it cheap**
+
+| Found | Done |
+|---|---|
+| The layout asked for the width of one letter at a time | whole words (`span`), divided only when they do not fit |
+| It asked the system for memory for every cell of a table, at up to 1 ms a call | blocks are used again (`amdt_pool.c`). The text of 100 KB: 28.9 s to 9.3 s |
+| Every cell was laid out twice, to measure and to wrap | once, if it fits its column |
+| A new width laid out all blocks | not those in which nothing had to give way to the width |
+| Scrolling drew the window | it moves it and draws the strip that appears |
+| Selecting drew the window | only the rows whose look changed |
+
+The first three also serve the text of `text.datatype`. The columns of its tables
+no longer cut a word while another has room.
+
+**Stack.** `GM_RENDER` can come on the small stack of `input.device`, so the view
+brings its own, 48 KB. 118 quotes one inside the other needed 70 KB of it; now a
+level costs 112 bytes in place of 576 and the worst document the parser accepts
+needs less than 20 KB on x86-64.
+
+**Tests.** `tests/test_plain.c`, on the host: any part drawn equals the same part
+of the whole; a page that went through other widths equals a fresh one; a
+selection changes only the rows it says; the keys reach every place forth and
+back. `tests/aros/drawn.sh`, in the guest (`TARGET=m68k` for a 68030): what scrolling and selecting leave on
+the window equals a new drawing, also with a part hidden; refused memory; leaks;
+MultiView by its keys.
+
+**Checked on 2026-12-24**
+
+- Hosted AROS x86-64: `drawn.sh` 29 of 29. No regression of the others: `run.sh`
+  101 of 101 in the three profiles, `rich.sh` 57 of 57 (`bidi`) and 56 of 56
+  (`cairo`), one step of scrolling 0.85 ms, 44 documents with the same pictures as
+  on the host.
+- m68k, emulated 68030 without a graphics card, on the Workbench screen: 28 of 29
+  in one run. The one that failed, four windows at once, was a defect of the test:
+  it also read the part of a window that hangs over the edge of the screen. With
+  the test corrected that part gives 40 pictures of 40, twice, where the old one
+  gave 20 and 23.
+- Screens of 4, 16 and 256 colours on the A3000: scrolling and selecting give what
+  a new drawing gives. With 4 colours the background of code and of table heads
+  is lost, and the borders stay.
+- Figures against `md4a.datatype`: [on m68k](renderer-comparison.md#on-m68k). The
+  goals of condition 5 are met with the three documents.
+- No real machine, and no 68000, 68020 or 68040, has run it.
+
 ## Risks
 
-- **Selection is ours.** Now `text.datatype` does it for `native`. The engine
-  exists and is tested in the rich profiles, but not with system fonts.
 - **Fonts differ between machines.** A plain Amiga may have `topaz` alone. The
   view must be good with it, not only with outline fonts.
 - **Times of the emulator are optimistic**, so the comparison with `md4a` in the
   same guest decides, not the figure alone.
 
-## Two defects of the text that stay to be corrected
+## A defect of the text that stays
 
-They are of the contingency as well and need no new architecture: a word cut in
-a narrow column while another has room ("Alinhamen / to"), and no space between
-rows with a small font.
+No space between rows with a small font: `text.datatype` sets the rows at the
+height of the font. It is of the contingency alone.

@@ -300,7 +300,7 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
     if (data->failed)
         data->failed = FALSE;
     else
-        status = ViewLayout(&data->view, data->doc, msg->gpl_GInfo ? msg->gpl_GInfo->gi_Screen : NULL,
+        status = ViewLayout(&data->view, data->doc, msg->gpl_GInfo ? msg->gpl_GInfo->gi_Screen : NULL, font,
                             data->view ? si->si_TopVert  : (LONG)(si->si_TopVert  * si->si_VertUnit  / VIEW_VERT_UNIT),
                             data->view ? si->si_TopHoriz : (LONG)(si->si_TopHoriz * si->si_HorizUnit / VIEW_HORIZ_UNIT),
                             width, height, cancellable);
@@ -421,14 +421,14 @@ static void GiveUpView(Class *cl, Object *o, struct GadgetInfo *ginfo)
 }
 
 /* The caller holds si_Lock. */
-static void DrawView(Class *cl, Object *o, struct GadgetInfo *ginfo, struct RastPort *rp)
+static void DrawView(Class *cl, Object *o, struct GadgetInfo *ginfo, struct RastPort *rp, BOOL update)
 {
     struct MarkdownData  *data = INST_DATA(cl, o);
     struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
     struct IBox          *domain = NULL;
 
     if (GetDTAttrs(o, DTA_Domain, (IPTR)&domain, TAG_DONE) == 1 && domain &&
-        ViewDraw(data->view, rp, domain->Left, domain->Top, si->si_TopVert, si->si_TopHoriz) != AMDT_OK)
+        ViewDraw(data->view, rp, domain->Left, domain->Top, si->si_TopVert, si->si_TopHoriz, update) != AMDT_OK)
         GiveUpView(cl, o, ginfo);
 }
 
@@ -705,7 +705,7 @@ IPTR Markdown__GM_RENDER(Class *cl, Object *o, struct gpRender *msg)
             return 0;
     }
     if (data->view && !(si->si_Flags & DTSIF_LAYOUT))
-        DrawView(cl, o, msg->gpr_GInfo, msg->gpr_RPort);
+        DrawView(cl, o, msg->gpr_GInfo, msg->gpr_RPort, msg->gpr_Redraw == GREDRAW_UPDATE);
     Unlock(cl, o, msg->gpr_GInfo);
 
     return 1;
@@ -735,7 +735,7 @@ static void Handle(Class *cl, Object *o, struct GadgetInfo *ginfo, enum ViewInpu
     }
     if (result.redraw && (rp = ObtainGIRPort(ginfo)))
     {
-        DrawView(cl, o, ginfo, rp);
+        DrawView(cl, o, ginfo, rp, TRUE);
         ReleaseGIRPort(rp);
     }
     if (result.scrolled)

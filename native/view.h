@@ -7,7 +7,8 @@
 
 #include "amdt.h"
 
-/* The rich view of one object: the portable viewer, drawn by Cairo.
+/* The view of one object: the portable viewer, drawn by Cairo (view.c) or by
+ * graphics.library (gfxview.c, which needs no semaphore but for its fonts).
  *
  * The caller holds the object's si_Lock exclusively in every call. Inside,
  * one semaphore for all objects surrounds each use of the graphics libraries,
@@ -48,22 +49,23 @@ struct ViewResult
  * other failure means that this document, screen or system has no rich view
  * now: free the view and show text. */
 #ifndef AMDT_NO_VIEW
-amdt_status ViewLayout(struct MarkdownView **view, const amdt_document *doc, struct Screen *screen,
+amdt_status ViewLayout(struct MarkdownView **view, const amdt_document *doc, struct Screen *screen, struct TextFont *font,
                        LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable);
 void        ViewFree(struct MarkdownView *view);
 void        ViewGetRange(struct MarkdownView *view, struct ViewRange *range);
-amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LONG y, LONG top, LONG left);
+/* update: the window still shows what the last call drew. */
+amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LONG y, LONG top, LONG left, BOOL update);
 amdt_status ViewHandle(struct MarkdownView *view, enum ViewInput input, LONG x, LONG y, struct ViewResult *result);
 /* The selected text, or *text = NULL without a selection. */
 amdt_status ViewSelection(struct MarkdownView *view, char **text, ULONG *length);
 #else
 /* PROFILE=native: every document is shown by the superclass. */
-static inline amdt_status ViewLayout(struct MarkdownView **view, const amdt_document *doc, struct Screen *screen,
+static inline amdt_status ViewLayout(struct MarkdownView **view, const amdt_document *doc, struct Screen *screen, struct TextFont *font,
                                      LONG top, LONG left, ULONG width, ULONG height, BOOL cancellable)
 { return AMDT_LIMIT; }
 static inline void ViewFree(struct MarkdownView *view) { }
 static inline void ViewGetRange(struct MarkdownView *view, struct ViewRange *range) { *range = (struct ViewRange){ 0 }; }
-static inline amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LONG y, LONG top, LONG left)
+static inline amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LONG y, LONG top, LONG left, BOOL update)
 { return AMDT_LIMIT; }
 static inline amdt_status ViewHandle(struct MarkdownView *view, enum ViewInput input, LONG x, LONG y, struct ViewResult *result)
 { *result = (struct ViewResult){ 0 }; return AMDT_LIMIT; }

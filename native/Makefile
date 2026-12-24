@@ -15,7 +15,9 @@ MODULE_DEFS ?=
 #   cairo   the rich view, for left-to-right text
 #   bidi    the rich view, for text of both directions
 PROFILE ?= bidi
-ifeq ($(filter native cairo bidi,$(PROFILE)),)
+# Until it is accepted (docs/native-graphics.md), what native will be:
+#   drawn   the view of native/gfxview.c, on graphics.library
+ifeq ($(filter native drawn cairo bidi,$(PROFILE)),)
 $(error PROFILE is native, cairo or bidi, not "$(PROFILE)")
 endif
 OUT = $(BUILD)/$(PROFILE)/$(MODULE)
@@ -28,6 +30,11 @@ PROFILE_CFLAGS = -DAMDT_NO_VIEW
 PROFILE_LIBS = -lstdc
 VIEW =
 VIEW_OBJECTS =
+else ifeq ($(PROFILE),drawn)
+PROFILE_CFLAGS =
+PROFILE_LIBS = -lstdc
+VIEW =
+VIEW_OBJECTS = $(OUT)/gfxview.o
 else
 PORTS_CFLAGS := $(shell $(PORTS_CONFIG) --cflags cairo freetype2 harfbuzz)
 # What native/libc.c replaces must not be linked; it says why.
@@ -64,7 +71,7 @@ $(OUT)/.generated: native/markdown.conf $(GENMODULE)
 $(OUT)/start.o $(OUT)/end.o: $(OUT)/%.o: $(OUT)/.generated native/markdown_intern.h
 	$(CC) $(NATIVE_CFLAGS) -Wno-unused -include $(MODULE)_libdefs.h -c $(OUT)/$(MODULE)_$*.c -o $@
 
-$(OUT)/markdownclass.o $(OUT)/view.o $(OUT)/clip.o $(OUT)/libc.o $(OUT)/atomics.o: $(OUT)/%.o: native/%.c $(wildcard native/*.h include/*.h) $(OUT)/.generated
+$(OUT)/markdownclass.o $(OUT)/view.o $(OUT)/gfxview.o $(OUT)/clip.o $(OUT)/libc.o $(OUT)/atomics.o: $(OUT)/%.o: native/%.c $(wildcard native/*.h include/*.h) $(OUT)/.generated
 	$(CC) $(NATIVE_CFLAGS) $(PROFILE_CFLAGS) -Werror -c $< -o $@
 
 $(OUT)/memory.o: native/memory.c native/memory_faults.h | $(OUT)/.generated

@@ -193,7 +193,7 @@ research 0001 asked of it for a reader of documents.
 | U2, U12 | Keyboard: focus, links, back; selection and Select All in the rich view | M | | **done 2026-12-20** for `cairo` and `bidi`, [how](native-class.md#keyboard). Open: forward, which no client asks for; Select All from MultiView's menu (D12) |
 | U8 | Fonts already installed used as substitutes for one another | M | | **done 2026-12-20**, [how](native-class.md#view-and-text): Greek and Cyrillic drawn in `bidi` and `cairo`, Hebrew in `bidi`, with the fonts of the image. Latin text costs what it did; the first document with other scripts 460 ms and 0.9 MB more, once ([measured](../research/u8-performance/README.md)) |
 | U18 | Links and navigation in `native`: a link inside the document followed with the mouse, Tab, Shift-Tab, Return and Backspace, with the engine `native` already has and the drawing of `text.datatype` | M | | **done 2026-12-24**, [how](native-class.md#keyboard), also for the text contingency of `cairo` and `bidi`: in MultiView Tab shows a link, also when it must scroll; Return follows it; Backspace returns to the exact place; a click follows it |
-| U19 | `native` drawn with `graphics.library` and system fonts: heading sizes, tables, code backgrounds, spacing | L | the figures of m68k; [approved](native-graphics.md) on 2026-12-24 | the steps and their conditions are there |
+| U19 | `native` drawn with `graphics.library` and system fonts: heading sizes, tables, code backgrounds, spacing | L | the figures of m68k; [approved](native-graphics.md) on 2026-12-24 | steps 1 to 3 **done 2026-12-24**; the rest and the conditions are there |
 | U3 | External links through `openurl.library` | M | | Only after a click or Return; `http`, `https`, `mailto`; no shell; address checked; without the library the user is told and nothing else changes |
 | U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | Each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
 | U5 | Relative links to documents and parts of them, with the way back between documents | L | | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
@@ -273,6 +273,15 @@ Order: U1, then U2 with U12, U8, U18, U19, U3, U4, U7, U5, U6, U14 (U18 and U14 
 
 It comes before U3. The table of [profiles](build-profiles.md) changes when it
 is done.
+
+**Put off, so that U19 goes on** (owner, 2026-12-24). None of them blocks it:
+
+- m68k: the stack of the rich profiles and their figures with the two larger
+  documents; `TARGET=m68k tests/aros/run.sh` to its end; the figures in
+  [build-profiles](build-profiles.md) and the state of m68k in the README.
+- `native/atomics.c`: its `__sync_*` part goes when AROS pull request 2901 is in
+  the central SDK.
+- The text contingency has no space between the rows of a table.
 
 **Decisions open**
 

@@ -14,7 +14,7 @@ run=$1 pair=$2
 if [ -d "$pair/guest/boot/amiga" ]; then
 	emu=${EMU:-$HOME/emu/amiberry-dl/squashfs-root}
 	case ${AMIGA:-fast} in
-	fast) machine="-s cpu_type=68030 -s cpu_model=68030 -s fpu_model=0 -s mmu_model=0 -s cpu_speed=max -s cpu_compatible=false -s cachesize=16384
+	fast) machine="-s cpu_type=68030 -s cpu_model=68030 -s fpu_model=0 -s mmu_model=0 -s cpu_speed=max -s cpu_compatible=false -s cachesize=0
 		-s cycle_exact=false -s cpu_cycle_exact=false -s cpu_memory_cycle_exact=false -s blitter_cycle_exact=false -s chipmem_size=4 -s z3mem_size=64" ;;
 	a3000) machine="-s chipmem_size=4 -s z3mem_size=${FAST_MB:-64} -s cpu_speed=real -s cpu_multiplier=0 -s cpu_frequency=25000000 -s gfxcard_type=ZorroIII -s gfxcard_size=8" ;;
 	esac

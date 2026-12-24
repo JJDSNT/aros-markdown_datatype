@@ -38,7 +38,7 @@ cp "$@" "$run/upper/data/"
 	[ $cpu = x86_64 ] || { echo 'Wait 15'; echo 'Run >NIL: C:dtview >SYS:out/screen.txt screen 16'; echo 'Wait 5'; }
 	echo 'C:drawing >SYS:out/cost.txt'
 	# On m68k a rich profile is measured as such only: its text is that of native.
-	case $cpu$native in m68k*/cairo/*|m68k*/bidi/*) text= ;; *) text=1 ;; esac
+	case $cpu$native in m68k*/drawn/*|m68k*/cairo/*|m68k*/bidi/*) text= ;; *) text=1 ;; esac
 	[ -z "$text" ] || echo 'SetEnv MarkdownFonts none'
 	[ -z "$text" ] || for f in "$@"; do echo "C:dtview cost >>SYS:out/cost.txt SYS:data/$(basename "$f")"; done
 	[ -z "$text" ] || echo 'UnSetEnv MarkdownFonts'

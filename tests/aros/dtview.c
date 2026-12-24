@@ -14,6 +14,10 @@
  *   dtview perf X            first and later objects, class, layout, drawing:
  *                            SYS:latin.md, SYS:rich.md, SYS:big.md, SYS:vera
  *   dtview cost FILE         time of layout and scrolling, memory of an object
+ *   dtview look FILE NAME [FONT SIZE]  pictures from the top to the end; and is what
+ *                            scrolling moves the same as a new drawing, also
+ *                            with a part of the window hidden? The same for
+ *                            what the mouse selects
  *   dtview expunge NAME      a class loaded by an earlier program leaves; is the C
  *                            library of this program still whole?
  *   dtview flush FILE        the unused class leaves with all its memory
@@ -139,8 +143,13 @@ static void event(struct IOStdReq *io, UBYTE class, UWORD code, UWORD qualifier,
 static int inject(const char *input)
 {
     static const struct { const char *name; UWORD code; } codes[] = {
-        { "Tab", 0x42 }, { "Return", 0x44 }, { "BackSpace", 0x41 }, { "Home", RAWKEY_HOME }, { "Down", CURSORDOWN }
+        { "Tab", 0x42 }, { "Return", 0x44 }, { "BackSpace", 0x41 }, { "Home", RAWKEY_HOME }, { "Down", CURSORDOWN },
+        { "Right", CURSORRIGHT }, { "a", 0x20 }, { "c", 0x33 }
     };
+    static const struct { const char *name; UWORD flag; } held_with[] = {
+        { "shift+", IEQUALIFIER_LSHIFT }, { "ctrl+", IEQUALIFIER_CONTROL }, { "Super_R+", IEQUALIFIER_RCOMMAND }
+    };
+    enum { CODES = sizeof(codes) / sizeof(codes[0]) };
     static int warm;
     char words[1024], *word;
     int typing = 0, ok = 0, x, y, i;
@@ -166,11 +175,14 @@ static int inject(const char *input)
         else if (!strcmp(word, "mousedown")) { strtok(NULL, " "); held = IEQUALIFIER_LEFTBUTTON; event(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, held, 0, 0); }
         else if (!strcmp(word, "mouseup")) { strtok(NULL, " "); held = 0; event(io, IECLASS_RAWMOUSE, IECODE_LBUTTON | IECODE_UP_PREFIX, 0, 0, 0); }
         else if (typing) {
-            UWORD shift = strncmp(word, "shift+", 6) ? 0 : IEQUALIFIER_LSHIFT;
-            for (i = 0; i < 5 && strcmp(word + (shift ? 6 : 0), codes[i].name); ++i) ;
-            if (i == 5) { ok = 0; break; }
-            event(io, IECLASS_RAWKEY, codes[i].code, shift, 0, 0);
-            event(io, IECLASS_RAWKEY, codes[i].code | IECODE_UP_PREFIX, shift, 0, 0);
+            const char *name = word;
+            UWORD with = 0;
+            for (i = 0; i < 3; ++i)
+                if (!strncmp(name, held_with[i].name, strlen(held_with[i].name))) { with |= held_with[i].flag; name += strlen(held_with[i].name); }
+            for (i = 0; i < CODES && strcmp(name, codes[i].name); ++i) ;
+            if (i == CODES) { ok = 0; break; }
+            event(io, IECLASS_RAWKEY, codes[i].code, with, 0, 0);
+            event(io, IECLASS_RAWKEY, codes[i].code | IECODE_UP_PREFIX, with, 0, 0);
             Delay(2);
         }
         else ok = 0;
@@ -763,16 +775,41 @@ static int faults(const char *file)
 
 static int is_rich(Object *o) { return info(o)->si_VertUnit == VIEW_UNIT; }
 
+/* What of the object is on the screen: AROS lets a window go over its edge, and
+ * reading there gives whatever the memory after the bitmap holds. */
+static struct IBox on_screen(struct Window *w, Object *o)
+{
+    struct IBox b = *(struct IBox *)get(o, DTA_Domain);
+    if (w->LeftEdge + b.Left + b.Width > w->WScreen->Width) b.Width = w->WScreen->Width - w->LeftEdge - b.Left;
+    if (w->TopEdge + b.Top + b.Height > w->WScreen->Height) b.Height = w->WScreen->Height - w->TopEdge - b.Top;
+    return b;
+}
+
 static ULONG window_pixels(struct Window *w, Object *o)
 {
-    struct IBox *d = (struct IBox *)get(o, DTA_Domain);
-    ULONG *p = AllocVec(d->Width * d->Height * 4, MEMF_ANY), sum = 5381;
+    struct IBox d = on_screen(w, o);
+    ULONG *p = d.Width > 0 && d.Height > 0 ? AllocVec(d.Width * d.Height * 4, MEMF_ANY) : NULL, sum = 5381;
     int i;
     if (!p) return 0;
-    ReadPixelArray(p, 0, 0, d->Width * 4, w->RPort, d->Left, d->Top, d->Width, d->Height, RECTFMT_ARGB32);
-    for (i = 0; i < d->Width * d->Height; ++i) sum = (sum ^ p[i]) * 16777619u;
+    ReadPixelArray(p, 0, 0, d.Width * 4, w->RPort, d.Left, d.Top, d.Width, d.Height, RECTFMT_ARGB32);
+    for (i = 0; i < d.Width * d.Height; ++i) sum = (sum ^ p[i]) * 16777619u;
     FreeVec(p);
     return sum;
+}
+
+/* The picture itself, for a comparison that failed. */
+static void keep_pixels(struct Window *w, Object *o, const char *name)
+{
+    struct IBox d = on_screen(w, o);
+    UBYTE *p = AllocVec(d.Width * d.Height * 3, MEMF_ANY);
+    FILE *f = p ? fopen(name, "w") : NULL;
+    if (f) {
+        ReadPixelArray(p, 0, 0, d.Width * 3, w->RPort, d.Left, d.Top, d.Width, d.Height, RECTFMT_RGB);
+        fprintf(f, "P6 %d %d 255\n", d.Width, d.Height);
+        fwrite(p, 3, d.Width * d.Height, f);
+        fclose(f);
+    }
+    FreeVec(p);
 }
 
 static void rich_state(FILE *log, struct Window *w, Object *o, const char *part)
@@ -1102,6 +1139,15 @@ static int rich(const char *file, const char *steps)
     return 0;
 }
 
+/* Intuition moves it later, on a slow machine much later. */
+static void to_front(struct Window *w, Object *o)
+{
+    int i;
+    WindowToFront(w);
+    for (i = 0; i < 500 && w->WLayer->front; ++i) { Delay(1); messages(w, o); }
+    Delay(5); messages(w, o);
+}
+
 #define SEVERAL 4
 static int several(int n, char **files)
 {
@@ -1110,7 +1156,8 @@ static int several(int n, char **files)
     Object *o[SEVERAL];
     ULONG alone[SEVERAL];
     FILE *log = fopen("SYS:out/several.log", "w");
-    int i, round, good = 0, all = 0;
+    char name[64];
+    int i, round, good = 0, all = 0, wrong = 0;
     if (!log) return 20;
     for (i = 0; i < SEVERAL; ++i) {
         if (!(w[i] = window()) || !(o[i] = show(w[i], files[i % n]))) return 20;
@@ -1118,10 +1165,12 @@ static int several(int n, char **files)
         resized(w[i], o[i], w[i]->Width);
     }
     for (i = 0; i < SEVERAL; ++i) { /* the picture of each, with nothing else running */
-        WindowToFront(w[i]); Delay(5);
+        to_front(w[i], o[i]);
         resize(w[i], width[i]); resized(w[i], o[i], width[i]);
         RefreshDTObjects(o[i], w[i], NULL, TAG_DONE);
         alone[i] = window_pixels(w[i], o[i]);
+        snprintf(name, sizeof(name), "SYS:out/several-%d-alone.ppm", i);
+        keep_pixels(w[i], o[i], name);
     }
     for (round = 0; round < 10; ++round) {
         for (i = 0; i < SEVERAL; ++i) resize(w[i], width[i] + 40 + round);
@@ -1130,10 +1179,24 @@ static int several(int n, char **files)
         for (i = 0; i < SEVERAL; ++i) resize(w[i], width[i]);
         for (i = 0; i < SEVERAL; ++i) resized(w[i], o[i], width[i]);
         for (i = 0; i < SEVERAL; ++i) {
-            WindowToFront(w[i]); Delay(5); messages(w[i], o[i]);
+            to_front(w[i], o[i]);
             RefreshDTObjects(o[i], w[i], NULL, TAG_DONE);
+            settle(w[i], o[i]);
             ++all;
-            if (is_rich(o[i]) && window_pixels(w[i], o[i]) == alone[i]) ++good;
+            if (is_rich(o[i]) && window_pixels(w[i], o[i]) == alone[i]) { ++good; continue; }
+            if (!(wrong & 1 << i)) {
+                wrong |= 1 << i;
+                snprintf(name, sizeof(name), "SYS:out/several-%d-wrong.ppm", i);
+                keep_pixels(w[i], o[i], name);
+            }
+            /* what is wrong: the width, the place, or only what was drawn? */
+            fprintf(log, "round=%d object=%d rich=%d window=%d of %d domain=%ld top=%ld total=%ld front=%d", round, i, is_rich(o[i]),
+                    w[i]->Width, width[i], (long)((struct IBox *)get(o[i], DTA_Domain))->Width, (long)get(o[i], DTA_TopVert),
+                    (long)get(o[i], DTA_TotalVert), !w[i]->WLayer->front);
+            Delay(50); settle(w[i], o[i]);
+            fprintf(log, " later=%d", window_pixels(w[i], o[i]) == alone[i]);
+            RefreshDTObjects(o[i], w[i], NULL, TAG_DONE); settle(w[i], o[i]);
+            fprintf(log, " again=%d\n", window_pixels(w[i], o[i]) == alone[i]);
         }
     }
     for (i = 0; i < SEVERAL; ++i) { RemoveDTObject(w[i], o[i]); DisposeDTObject(o[i]); CloseWindow(w[i]); }
@@ -1332,6 +1395,87 @@ static int cost(const char *file)
     }
     printf("cost %s rich=%d units=%d memory=%lu first_ms=%.0f open_ms=%.0f resize_ms=%.1f scroll_ms=%.2f drawn=%d\n", file, is_rich(o), total,
            (unsigned long)before, first_time * 1e3, open_time * 1e3, resize_time * 1e3, scroll_time * 1e3, drawn);
+    RemoveDTObject(w, o); DisposeDTObject(o); CloseWindow(w);
+    return 0;
+}
+
+static int look(const char *file, const char *name)
+{
+    static const int steps[] = { 1, 1, 2, 7, 1, -1, -2, 3, 15, -9, -1, 1, 40, -40, 5, 5, -1 };
+    char part[64];
+    struct Window *w = window(), *over;
+    Object *o;
+    int i, page, total, round, same = 0, all = 0;
+    if (!w || !(o = show(w, file)) || !settle(w, o)) return 20;
+    page = get(o, DTA_VisibleVert); total = get(o, DTA_TotalVert);
+    printf("look %s rich=%d total=%d visible=%d htotal=%ld hvisible=%ld\n", name, is_rich(o), total, page,
+           (long)get(o, DTA_TotalHoriz), (long)get(o, DTA_VisibleHoriz));
+    for (i = 0; i < 6; ++i) {
+        SetDTAttrs(o, w, NULL, DTA_TopVert, i * (page - 1), TAG_DONE);
+        settle(w, o);
+        snprintf(part, sizeof(part), "%s-%d", name, i);
+        shot(part);
+        if (i * (page - 1) + page >= total) break;
+    }
+    for (round = 0; round < 2; ++round) {
+        int top = 0;
+        SetDTAttrs(o, w, NULL, DTA_TopVert, 0, TAG_DONE);
+        settle(w, o);
+        for (i = 0; i < (int)(sizeof(steps) / sizeof(*steps)); ++i) {
+            ULONG moved, drawn;
+            over = round ? OpenWindowTags(NULL, WA_Left, w->LeftEdge + 100, WA_Top, w->TopEdge + 60, WA_Width, 200, WA_Height, 90, TAG_DONE) : NULL;
+            top += steps[i];
+            if (top + page > total) top = total - page;
+            if (top < 0) top = 0;
+            SetDTAttrs(o, w, NULL, DTA_TopVert, top, TAG_DONE);
+            if (over) CloseWindow(over);
+            Delay(3);
+            if (round) { /* what came to light is asked for */
+                struct IntuiMessage *m;
+                while ((m = (struct IntuiMessage *)GetMsg(w->UserPort))) {
+                    ULONG class = m->Class;
+                    ReplyMsg((struct Message *)m);
+                    if (class == IDCMP_REFRESHWINDOW) { BeginRefresh(w); EndRefresh(w, TRUE); }
+                }
+            }
+            moved = window_pixels(w, o);
+            RefreshDTObjects(o, w, NULL, TAG_DONE);
+            settle(w, o);
+            drawn = window_pixels(w, o);
+            ++all; same += moved == drawn;
+            if (moved != drawn) printf("look %s round=%d step=%d differs\n", name, round, i);
+        }
+    }
+    printf("look %s scrolled=%d same=%d\n", name, all, same);
+    {   /* X1 Y1 X2 Y2, in the view; the last two with the view scrolled */
+        static const WORD drags[][5] = { { 30, 20, 300, 60, 0 }, { 400, 300, 40, 30, 0 }, { 100, 100, 104, 101, 0 }, { 60, 200, 60, 200, 0 },
+                                         { 30, 60, 480, 330, 7 }, { 500, 200, 20, 90, 19 } };
+        struct IBox *d = (struct IBox *)get(o, DTA_Domain);
+        int seen = 0;
+        ULONG fresh;
+        all = same = 0;
+        ActivateWindow(w); Delay(10);
+        for (i = 0; i < (int)(sizeof(drags) / sizeof(*drags)); ++i) {
+            const WORD *m = drags[i];
+            int dx = w->LeftEdge + d->Left, dy = w->TopEdge + d->Top;
+            char input[512];
+            ULONG before, moved;
+            SetDTAttrs(o, w, NULL, DTA_TopVert, m[4], TAG_DONE); settle(w, o);
+            before = window_pixels(w, o);
+            snprintf(input, sizeof(input), "mousemove %d %d sleep 0.06 mousedown 1 sleep 0.06 mousemove %d %d sleep 0.06 mousemove %d %d sleep 0.06 "
+                     "mousemove %d %d sleep 0.06 mouseup 1 sleep 0.06 mousemove 700 550", dx + m[0], dy + m[1], dx + (m[0] + m[2]) / 2, dy + (m[1] + m[3]) / 2,
+                     dx + m[2], dy + m[3] + 9, dx + m[2], dy + m[3]);
+            snprintf(part, sizeof(part), "%s-drag%d", name, i);
+            host(part, input); Delay(15); settle(w, o);
+            moved = window_pixels(w, o);
+            RefreshDTObjects(o, w, NULL, TAG_DONE); settle(w, o);
+            fresh = window_pixels(w, o);
+            ++all; same += moved == fresh; seen += moved != before;
+            if (i == 1 || i == 4) shot(part);
+            Delay(60); /* not a double click */
+        }
+        printf("look %s dragged=%d same=%d seen=%d\n", name, all, same, seen);
+    }
     RemoveDTObject(w, o); DisposeDTObject(o); CloseWindow(w);
     return 0;
 }
@@ -1543,12 +1687,14 @@ static int wait_window(const char *text)
  * than 15 bits, as on the chipset of an Amiga. It stays until Ctrl-C. */
 static int screen(int depth)
 {
-    ULONG mode = BestCModeIDTags(CYBRBIDTG_Depth, depth, CYBRBIDTG_NominalWidth, 800, CYBRBIDTG_NominalHeight, 600, TAG_DONE);
+    /* Up to 16 colours: the chips of the Amiga, planes and all. */
+    int chips = depth <= 4;
+    ULONG mode = chips ? HIRESLACE_KEY : BestCModeIDTags(CYBRBIDTG_Depth, depth, CYBRBIDTG_NominalWidth, 800, CYBRBIDTG_NominalHeight, 600, TAG_DONE);
     struct Screen *s = mode == (ULONG)INVALID_ID ? NULL : OpenScreenTags(NULL, SA_DisplayID, mode, SA_Depth, depth,
-        SA_Width, 800, SA_Height, 600, SA_PubName, (IPTR)"DTVIEW", SA_Title, (IPTR)"dtview", SA_SharePens, TRUE, TAG_DONE);
+        SA_Width, chips ? 640 : 800, SA_Height, chips ? 400 : 600, SA_PubName, (IPTR)"DTVIEW", SA_Title, (IPTR)"dtview", SA_SharePens, TRUE, TAG_DONE);
     printf("mode=%08lx", (unsigned long)mode);
     if (!s) { printf(" no screen\n"); return 20; }
-    printf(" screen=%dx%d bits=%ld\n", s->Width, s->Height, (long)GetCyberMapAttr(s->RastPort.BitMap, CYBRMATTR_DEPTH));
+    printf(" screen=%dx%d bits=%ld\n", s->Width, s->Height, (long)GetBitMapAttr(s->RastPort.BitMap, BMA_DEPTH));
     fflush(stdout);
     PubScreenStatus(s, 0);
     SetDefaultPubScreen("DTVIEW");
@@ -1564,7 +1710,15 @@ int main(int argc, char **argv)
     if (argc < 3) return 20;
     if (!(DataTypesBase = OpenLibrary("datatypes.library", 39))) return 20;
     if (!(CyberGfxBase = OpenLibrary("cybergraphics.library", 0))) return 20;
-    if (!strcmp(argv[1], "view") && (argc == 4 || argc == 6)) {
+    if (!strcmp(argv[1], "look") && (argc == 4 || argc == 6)) {
+        struct TextAttr look_font;
+        if (argc == 6) {
+            look_font.ta_Name = argv[4]; look_font.ta_YSize = atoi(argv[5]);
+            look_font.ta_Style = FS_NORMAL; look_font.ta_Flags = 0;
+            wanted_font = &look_font;
+        }
+        rc = look(argv[2], argv[3]);
+    } else if (!strcmp(argv[1], "view") && (argc == 4 || argc == 6)) {
         static struct TextAttr font;
         if (argc == 6) { font.ta_Name = argv[4]; font.ta_YSize = atoi(argv[5]); wanted_font = &font; }
         rc = view(argv[2], argv[3]);

@@ -446,29 +446,29 @@ same conditions, by `TARGET=m68k research/compositor-comparison/class.sh`.
 68030. The times are a lower limit and serve to compare the columns. Memory does
 not depend on it. No real machine has been measured.
 
-| | `native` | `md4a.datatype` | `ascii.datatype` |
-|---|---:|---:|---:|
-| render.md, 1.7 KB: memory | 45 KB | 92 KB | 8 KB |
-| layout for a new width | 1.33 s | 0.82 s | 0.46 s |
-| scroll by a jump | 0.23 s | 0.30 s | 0.14 s |
-| portable-bidi-wrap.md, 10 KB: memory | 118 KB | 266 KB | 21 KB |
-| layout for a new width | 2.52 s | 1.72 s | 0.53 s |
-| scroll by a jump | 0.47 s | 0.77 s | 0.36 s |
-| big.md, 100 KB: memory | 2430 KB | 2230 KB | 326 KB |
-| layout for a new width | **39.3 s** | 5.0 s | 0.47 s |
-| scroll by a jump | 0.53 s | 0.36 s | 0.31 s |
+| | [new view](native-graphics.md) | `native` as text, before it | `md4a.datatype` | `ascii.datatype` |
+|---|---:|---:|---:|---:|
+| render.md, 1.7 KB: memory | 43 KB | 45 KB | 92 KB | 8 KB |
+| layout for a new width | 0.83 s | 1.33 s | 0.82 s | 0.46 s |
+| scroll by a jump | 0.06 s | 0.23 s | 0.30 s | 0.14 s |
+| portable-bidi-wrap.md, 10 KB: memory | 109 KB | 118 KB | 266 KB | 21 KB |
+| layout for a new width | 1.06 s | 2.52 s | 1.72 s | 0.53 s |
+| scroll by a jump | 0.31 s | 0.47 s | 0.77 s | 0.36 s |
+| big.md, 100 KB: memory | 1878 KB | 2430 KB | 2230 KB | 326 KB |
+| layout for a new width | 2.9 s | 39.3 s | 5.0 s | 0.47 s |
+| scroll by a jump | 0.25 s | 0.53 s | 0.36 s | 0.31 s |
 
 "Layout for a new width" includes drawing. `ascii.datatype` shows the source of
 the file and formats nothing: it is the least that a text class costs.
 `md4a.datatype` is the one of upstream pull request 2847, at `34f1049a15`.
 
-- With small documents `native` uses half the memory of `md4a.datatype` and
-  scrolls faster, and takes 1.5 to 1.6 times as long to lay out.
-- With 100 KB both advantages are gone, and the layout takes **8 times** as long.
-  Not explained yet: ten times the text of the second document costs 16 times the
-  time and 20 times the memory.
-- The [new view](native-graphics.md) is to keep the memory and the scrolling of the
-  small documents and must not lay out the whole document to show a part of it.
+- The new view needs less memory than the text and than `md4a.datatype` with all
+  three documents, and scrolls faster than both. Its layout takes as long as that
+  of `md4a.datatype` with the smallest one and about 0.6 of it with the others.
+- The 39 s of the text came mostly from asking the system for memory for every
+  cell of a table. With that corrected the same text takes 9.3 s.
+- Opening 100 KB takes 8.8 s, of which a layout is 2.9 s, against 11.1 s in
+  `md4a.datatype`.
 
 ## The rich profiles
 

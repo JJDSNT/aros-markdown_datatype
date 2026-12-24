@@ -75,6 +75,9 @@ int amdt_textrows_anchor_row(const amdt_textrows *rows, uint32_t anchor, uint32_
  * of one document: the same block, and in it the same row if it has so many. */
 uint32_t amdt_textrows_same_row(const amdt_textrows *before, uint32_t row, const amdt_textrows *after);
 
+/* One character of valid UTF-8 as the 0 to 4 bytes that stand for it. Returns
+ * its length. */
+size_t amdt_text_unit(const char *utf8, size_t length, char bytes[4], size_t *count);
 /* The same conversion for plain text, keeping line feeds and tabs. The
  * output can have 4 bytes for 3 of the input: give it 2 * length. Returns
  * its length. */
