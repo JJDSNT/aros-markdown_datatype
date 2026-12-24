@@ -117,7 +117,7 @@ and `UTF8` with everything. It is the convention to keep.
 
 | Id | What | State and evidence | Solution | Effort, risk | Priority |
 |---|---|---|---|---|---|
-| X1 (was D13) | A subclass of `text.datatype` cannot give the text of a selection | shown: `?` in every subclass. **Corrected in a local branch**, [below](#marked-text-from-the-subclass-x1) | a method, `TDTM_GETMARKED`, asks the object for the text of the marked range; who does not answer gets what it got before | M, low: nothing changes for a class that does not know the method | P2. **The one that saves us code**. Approved by the owner, prepared, not proposed |
+| X1 (was D13) | A subclass of `text.datatype` cannot give the text of a selection | shown: `?` in every subclass. **Corrected in a local branch**, [below](#marked-text-from-the-subclass-x1) | a method, `TDTM_GETMARKED`, asks the object for the text of the marked range; who does not answer gets what it got before | M, low: nothing changes for a class that does not know the method | P2. **The one that saves us code**. Proposed 2026-12-24: [2900](https://github.com/aros-development-team/AROS/pull/2900) |
 | X2 | `text.datatype` could show UTF-8 lines | read | an attribute for the character set of the lines, drawing and hit test through `unitext.library` | L, medium; waits for 2156, and has no right-to-left text nor several fonts | P3: little gain for us |
 | X3 | Readers of the clipboard ignore `UTF8` and `CSET` | shown with Editor | support 1909, 2156 and 2158; **do not duplicate**. Then ConClip, Clip, Edit, NList | S each, low | P2, not ours first |
 | X4 | The X11 clipboard does not say or convert the character set | read | convert where `CHRS` is made or read, or carry `UTF8` | S, low | P3: no program of the system uses it yet |
@@ -127,7 +127,7 @@ and `UTF8` with everything. It is the convention to keep.
 
 | Id | Component, version now, newest | Depends on | Benefit | Accepted when | To qualify |
 |---|---|---|---|---|---|
-| X1 | text.datatype 50.2; 50.3 in the branch | none | `native` copies a mouse selection in Unicode, with its tabs, without a selection of its own | **met on x86-64**: a subclass that answers gets its text into the clipboard; `ascii`, `html` and `binary` write the same bytes as before | x86-64 done; i386 compiled; m68k, big-endian, SMP open |
+| X1 | text.datatype 50.2; 50.3 in the branch | none | `native` copies a mouse selection in Unicode, with its tabs, without a selection of its own | **met on x86-64**: a subclass that answers gets its text into the clipboard; `ascii`, `html` and `binary` write the same bytes as before | x86-64 and emulated m68k (big-endian) done; i386 compiled; SMP open |
 | X2 | text.datatype 50.2; unitext.library 1.0, not merged | 2156 | plain text files in UTF-8 readable in MultiView | the same text in both forms gives the same picture for ISO-8859-1; old classes unchanged | the same, and big-endian |
 | X3 | each program | 1909, 2156, 2158 | text goes between programs unharmed | Greek, Han and an emoji copied here come out of the other program; a clip with `CHRS` alone as before | the same |
 | X4 | x11gfx | none | the same with the host | an accent goes both ways | hosted only |
@@ -158,8 +158,9 @@ evolution of AROS, not begun here.
 
 #### Marked text from the subclass (X1)
 
-Local branch `text-marked-text` of AROS, from `ac8f8469ba`: `f30bfa614c` the
-method, `a92b2e9324` its test. Not proposed yet.
+Branch `text-marked-text` of AROS, from `8ccf1f6826`: `10e0632af7` the method,
+`b7da608871` its test. Proposed on 2026-12-24 as
+[2900](https://github.com/aros-development-team/AROS/pull/2900), by the owner's word.
 
 | Subject | How |
 |---|---|
@@ -170,7 +171,8 @@ method, `a92b2e9324` its test. Not proposed yet.
 | `unitext.library` (2156) | not needed: this is about which text, not how it is drawn. X2 would be |
 | Rule for the class | no `si_Lock` in the method: the copy runs on its own process while the one that holds the lock waits for it |
 
-Run on hosted x86-64, the program of the branch, `textmarked`:
+Run on hosted x86-64 and on m68k in Amiberry, the program of the branch,
+`textmarked`, by [`research/marked-text/run.sh`](../research/marked-text/run.sh):
 
 | Class | Version 50.2 | 50.3 |
 |---|---|---|
@@ -259,13 +261,19 @@ the picture classes, MD4C fetched and not copied, and the design discussed first
 
 | What | x86-64 hosted | i386 | m68k | big-endian | SMP |
 |---|---|---|---|---|---|
-| X1 in `text.datatype`, and its test | **run** | changed file and test compiled | no | no | no |
+| X1 in `text.datatype`, and its test | **run** | changed file and test compiled | **run**, emulated 68030 | **run** (m68k) | no |
 | MD4C port, patched | built by AROS, not called by a program there; MD4C's own tests **run on Linux** | compiled | compiled | compiled (PowerPC) | not affected: it keeps no state |
 | Our class with the patched parser, three profiles | **run**: text, rich view, pictures, refused memory | compiled | no | no | no |
 | Comparison with `md4a` | **run** | by its author, not here | no | no | no |
 
 Compiled is not tested. The open ones stay in the roadmap as conditions, not as
-wishes: before X1 is proposed, i386 and m68k; before SMP is claimed, R6.
+wishes: before SMP is claimed, R6. X1 was proposed with m68k run and i386 only
+compiled, which the pull request says: there is no central i386 pair to run it.
+
+On the emulated Amiga the first press of the mouse button after booting takes
+the pointer to the corner of the screen, with the `text.datatype` of the image
+too. The test presses once before it begins; where this comes from, AROS or the
+emulator, was not looked into.
 
 ### F. FreeType in AROS
 
@@ -335,7 +343,7 @@ next: it changes no behaviour and would have saved two projects the diagnosis.
 | 7 | C3, C6, then C7 and C1c | recipes | step 4 | 8 processes without our semaphore for a long run, on SMP as well |
 | 8 | D7, D6, D5, D10, D11, T1, T2 | text.datatype 50.3 and others | a decision of the maintainers on D6 | as stated for each |
 | 9 | C8 in HarfBuzz, C12 in libunibreak | theirs | an answer from each project | no wrong picture without an error under refused allocations |
-| 10 | X1, and X7 apart from it | text.datatype 50.3 | X1 prepared; the owner's word to propose it. D5 touches the same function | as stated for each |
+| 10 | X1, and X7 apart from it | text.datatype 50.3 | X1 proposed, 2900. D5 touches the same function | as stated for each |
 | 11 | X6 | contrib | prepared; the owner's word to propose it, and an understanding on 2847 | as stated for each |
 
 Steps 1 to 3 and 5 do not depend on each other. D5 and D6 share a version of
@@ -373,7 +381,7 @@ on hosted x86-64 only:
 |---|---|---|
 | `freetype2-alloc-failure` (`8d3f89e322`) | F1, F2, F5 in one commit with the test; freetype2 7.2 | old library fails, new one passes in three runs; text in an outline font has the same pixels; the changed file and the test compile for i386 |
 | `datatypes-errors` (`8442d5443a`) | D1, D2, D3, a commit each, and the test; datatypes 45.5 | the same: old fails, new passes; MultiView draws the same; the test compiles for i386 |
-| `text-marked-text` (`a92b2e9324`) | X1 and its test; text.datatype 50.3. Adds the same `mmakefile.src` for tests as `datatypes-errors`: whichever comes second joins them | [above](#marked-text-from-the-subclass-x1); the changed file and the test compile for i386 |
+| `text-marked-text` (`b7da608871`, on master `8ccf1f6826`, open as 2900) | X1 and its test; text.datatype 50.3. Adds the same `mmakefile.src` for tests as `datatypes-errors`: whichever comes second joins them | [above](#marked-text-from-the-subclass-x1); the changed file and the test compile for i386 |
 | contrib, `md4c` (`3ad0e5cb12`) | X6 | [above](#md4c-as-a-port-x6) |
 
 Not done yet for either: a full build for i386 and m68k, and a run there. The
