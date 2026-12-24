@@ -1,4 +1,5 @@
 #include "amdt_action.h"
+#include "amdt_textrows.h"
 #include <string.h>
 
 #define ANCHOR_LIMIT 1024u
@@ -232,6 +233,43 @@ amdt_status amdt_action_address(const amdt_navigation *nav,char *out,size_t cap,
     }
     out[n]=0;
     return AMDT_OK;
+}
+const char *amdt_action_refusal(const amdt_navigation *nav)
+{
+    size_t n;
+    if(!nav || !nav->document) return NULL;
+    switch(nav->kind) {
+    case AMDT_NAV_ANCHOR: return NULL;
+    case AMDT_NAV_MISSING_ANCHOR: return "no heading has this name";
+    case AMDT_NAV_RELATIVE: return "links to other files are not supported";
+    case AMDT_NAV_EXTERNAL:
+        switch(amdt_action_address(nav,NULL,0,&n)) {
+        case AMDT_OK: return NULL;
+        case AMDT_LIMIT: return "the address is too long";
+        default: return "the address is not safe to pass on";
+        }
+    default: return nav->target.length?"this kind of address is not allowed":"it has no address";
+    }
+}
+size_t amdt_action_describe(const amdt_document *doc,uint32_t node,char *out,size_t cap)
+{
+    amdt_action a=amdt_action_for_node(doc,node);
+    amdt_view v={"Copy this code",14};
+    size_t i=0,n=0,count;
+    char bytes[4];
+    if(!cap) return 0;
+    if(a.kind==AMDT_ACTION_LINK) {
+        static const char prefix[]="Link: ";
+        v=amdt_string(doc,amdt_get_node(doc,node)->target);
+        for(;n+1<cap && prefix[n];++n) out[n]=prefix[n];
+    }
+    else if(a.kind!=AMDT_ACTION_COPY_CODE) v.length=0;
+    while(i<v.length) {
+        i+=amdt_text_unit(v.data+i,v.length-i,bytes,&count);
+        if(n+count>=cap) break;
+        memcpy(out+n,bytes,count); n+=count;
+    }
+    out[n]=0; return n;
 }
 int amdt_action_anchor_y(const amdt_layout *l,const amdt_navigation *nav,uint32_t *y)
 {

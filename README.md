@@ -29,6 +29,8 @@ What works today, in MultiView on hosted AROS x86-64, with automatic tests
   has is shown as a visible mark †, never as a wrong glyph.
 - Links inside the document, with the mouse or the keyboard (Tab, Return), and
   back with Backspace.
+- The window title tells the target of a link, why one is not followed, what was
+  copied, and how many characters have no glyph.
 - Links to web addresses and mail, through `openurl.library` if it is installed.
 - Selection with the mouse and the keyboard, select all. Copy to the clipboard as
   IFF FTXT with the original UTF-8; copy a code block with its button. (Where a

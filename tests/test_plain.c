@@ -263,6 +263,36 @@ static void targets(void)
     puts("PASS links, code, anchors and going back");
 }
 
+/* The pointer over a target, and a press on it. */
+static void pointer(void)
+{
+    amdt_document *doc;
+    amdt_viewer *v;
+    amdt_page_rect box[4];
+    uint32_t link, code, n;
+    int32_t x, y;
+    const void *page = open_page("[link](#x)\n\n```\ncode\n```\n", 300, &doc, &v);
+    CHECK(amdt_viewer_focus_step(v, 1) == AMDT_OK && (link = amdt_viewer_focus(v)));
+    CHECK(amdt_viewer_focus_step(v, 1) == AMDT_OK && (code = amdt_viewer_focus(v)) != link);
+    CHECK(amdt_plain_ops.target(page, link, box, 4, &n) == AMDT_OK && n == 1);
+    CHECK(amdt_viewer_scroll(v, 0, 0) == AMDT_OK);
+    x = (int32_t)box[0].x + 2; y = (int32_t)box[0].y + 2;
+    CHECK(amdt_viewer_outlined(v) == code);
+    CHECK(amdt_viewer_hover(v, x, y) == AMDT_OK && amdt_viewer_outlined(v) == link && amdt_viewer_focus(v) == code);
+    CHECK(amdt_viewer_hover(v, -1, -1) == AMDT_OK && amdt_viewer_outlined(v) == code && !amdt_viewer_pressed(v));
+    CHECK(amdt_viewer_down(v, x, y) == AMDT_OK && amdt_viewer_pressed(v) == link && amdt_viewer_outlined(v) == link);
+    CHECK(amdt_viewer_pressed_boxes(v, box, 4, &n) == AMDT_OK && n == 1 && box[0].x + 2 == (uint32_t)x);
+    CHECK(amdt_viewer_move(v, x + 9, y) == AMDT_OK && !amdt_viewer_pressed(v) && !amdt_viewer_outlined(v));
+    amdt_viewer_cancel(v);
+    CHECK(amdt_plain_ops.button(page, code, box, &n) == AMDT_OK && n == 1);
+    x = (int32_t)(box[0].x + box[0].width / 2); y = (int32_t)(box[0].y + box[0].height / 2);
+    CHECK(amdt_viewer_down(v, x, y) == AMDT_OK && amdt_viewer_pressed(v) == code);
+    CHECK(amdt_viewer_pressed_boxes(v, box, 4, &n) == AMDT_OK && n == 1 && box[0].width < 40);
+    amdt_viewer_cancel(v); CHECK(!amdt_viewer_pressed(v) && amdt_viewer_outlined(v) == code);
+    amdt_viewer_free(v); amdt_free(doc);
+    puts("PASS the target under the pointer and held down");
+}
+
 static void limits(void)
 {
     static const char *const odd[] = { "", "---\n", "\n\n", "```\n```\n", "|a|\n|-|\n", "- \n- \n", "![](x)\n", "a\\\nb\n" };
@@ -307,7 +337,7 @@ int main(int argc, char **argv)
     expect("columns keep their words", "|Alignment|text|\n|-|-|\n|Alignment|one two three four five|\n", 180,
            "1.1:Alignment\n1.1:text\n0.1:Alignment\n0.1:one two\n0.1:three four\n0.1:five\n");
     expect("characters of other sets", "a\xe2\x80\x94" "b \xc3\xa9 \xe2\x82\xac \xe6\xbc\xa2\n", 560, "0.1:a-b \xe9 EUR ?\n");
-    targets(); limits();
+    targets(); pointer(); limits();
     for (i = 0; i < 2; ++i) {
         fonts(i);
         parts("the sample", sample, strlen(sample));

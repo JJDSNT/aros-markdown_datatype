@@ -23,9 +23,12 @@
 #include "markdown_intern.h"
 #include "amdt_controller.h"
 #include "amdt_plain.h"
+#include "amdt_textrows.h"
 #ifdef AMDT_TEST_FAULTS
 #include "memory_faults.h"
 #endif
+
+#include "viewpress.h"
 
 ADD2LIBS("diskfont.library", 0, struct Library *, DiskfontBase)
 
@@ -74,7 +77,7 @@ struct MarkdownView
         BOOL               selected, caret;
         amdt_selection     selection;
         amdt_page_position at;
-        ULONG              focus;
+        ULONG              focus, pressed; /* outlined, and held down */
     }                    look;
 };
 
@@ -547,6 +550,11 @@ void ViewGetRange(struct MarkdownView *view, struct ViewRange *range)
         range->left = last;
 }
 
+ULONG ViewMissing(struct MarkdownView *view)
+{
+    return amdt_text_missing(view->doc);
+}
+
 /* ---- drawing ---- */
 
 struct Canvas
@@ -651,7 +659,7 @@ static amdt_status Paint(struct Operation *op, const amdt_viewer_state *at, stru
     old    = Clip(op->rp->Layer, clip);
     status = amdt_plain_paint(amdt_viewer_page_of(view->viewer, &amdt_plain_ops), &painter, &part,
                               op->x - (LONG)at->scroll_x, op->y - (LONG)at->scroll_y,
-                              amdt_viewer_selection(view->viewer), amdt_viewer_focus(view->viewer));
+                              amdt_viewer_selection(view->viewer), view->look.focus);
     if (status == AMDT_OK && view->look.caret)
     {
         amdt_page_rect r;
@@ -660,6 +668,8 @@ static amdt_status Paint(struct Operation *op, const amdt_viewer_state *at, stru
             DrawFill(canvas, op->x + (LONG)r.x - (LONG)at->scroll_x, op->y + (LONG)r.y - (LONG)at->scroll_y,
                      r.width, r.height, AMDT_COLOUR_TEXT);
     }
+    if (status == AMDT_OK)
+        DrawPressed(view->viewer, op->rp, op->x, op->y, canvas->left, canvas->top, canvas->right, canvas->bottom);
     Clip(op->rp->Layer, old);
     DisposeRegion(clip);
     return status;
@@ -721,7 +731,8 @@ static void Look(struct MarkdownView *view, struct Rows *rows)
     memset(now, 0, sizeof(*now));
     if ((now->selected = s != NULL))
         now->selection = *s;
-    now->focus = amdt_viewer_focus(view->viewer);
+    now->focus   = amdt_viewer_outlined(view->viewer);
+    now->pressed = amdt_viewer_pressed(view->viewer);
     now->caret = !now->selected && amdt_viewer_caret_get(view->viewer, &now->at) == AMDT_OK;
 
     rows->from = 0xffffffff;
@@ -751,6 +762,11 @@ static void Look(struct MarkdownView *view, struct Rows *rows)
     {
         AddTarget(page, rows, old.focus);
         AddTarget(page, rows, now->focus);
+    }
+    if (old.pressed != now->pressed)
+    {
+        AddTarget(page, rows, old.pressed);
+        AddTarget(page, rows, now->pressed);
     }
     if (old.caret != now->caret || (now->caret && memcmp(&old.at, &now->at, sizeof(old.at))))
     {

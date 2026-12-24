@@ -47,6 +47,7 @@ static amdt_status DoHandle(struct Operation *op)
     amdt_viewer_state     was, is;
     amdt_viewer_event     event;
     amdt_status           status = AMDT_OK;
+    ULONG                 outlined = amdt_viewer_outlined(viewer), pressed = amdt_viewer_pressed(viewer);
     BOOL                  had;
 
     s = amdt_viewer_selection(viewer);
@@ -75,6 +76,10 @@ static amdt_status DoHandle(struct Operation *op)
         break;
     case VIEW_CANCEL:
         amdt_viewer_cancel(viewer);
+        amdt_viewer_hover(viewer, -1, -1);
+        break;
+    case VIEW_HOVER:
+        status = amdt_viewer_hover(viewer, op->x, op->y);
         break;
     case VIEW_CLEAR:
         status = amdt_viewer_selection_set(viewer, NULL);
@@ -120,8 +125,10 @@ static amdt_status DoHandle(struct Operation *op)
         result->scrolled = result->redraw = TRUE;
     }
     if (had != (s != NULL) || (s && memcmp(&before, s, sizeof(before))) || op->input == VIEW_UP ||
-        op->input == VIEW_DOWN || op->input >= VIEW_NEXT) /* the caret and the focus are not compared */
+        op->input == VIEW_DOWN || op->input >= VIEW_NEXT || /* the caret is not compared */
+        outlined != amdt_viewer_outlined(viewer) || pressed != amdt_viewer_pressed(viewer))
         result->redraw = TRUE;
+    result->target = amdt_viewer_outlined(viewer);
     return status;
 }
 
@@ -137,6 +144,7 @@ amdt_status ViewHandle(struct MarkdownView *view, enum ViewInput input, LONG x, 
     op.x      = x;
     op.y      = y;
     op.result = result;
+    result->target = amdt_viewer_outlined(view->viewer);
     return Run(&op);
 }
 

@@ -47,7 +47,7 @@ typedef struct {
     uint32_t scopes,lines,glyphs,probes,probe_bytes;
     uint32_t literal_blocks,literal_bytes,literal_fragments;
     uint32_t literal_rtl_fragments,literal_escaped_fragments;
-    uint32_t missing; /* prose graphemes shown by a substitute mark */
+    uint32_t missing; /* graphemes shown by a substitute mark, also in code */
     uint32_t reused; /* blocks measured from the previous page */
     uint32_t cached_glyphs,remade; /* now kept; blocks remade since the build */
 } amdt_bidi_page_stats; /* cumulative fit work, including provisional table pass */

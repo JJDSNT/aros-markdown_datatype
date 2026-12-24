@@ -101,6 +101,16 @@ amdt_status amdt_viewer_select_all(amdt_viewer *);
  * scrolls it into view without a history entry. A press of the pointer takes
  * the focus away; scrolling, activating and going back do not. */
 uint32_t amdt_viewer_focus(const amdt_viewer *);
+/* The pointer without a button held: remembers the link or copy button under
+ * it. Outside of the viewport there is none. A drag, a scroll, a new layout and
+ * a followed link forget it. */
+amdt_status amdt_viewer_hover(amdt_viewer *,int32_t x,int32_t y);
+/* What to outline, 0 = none: the target under the pointer, else the focus. */
+uint32_t amdt_viewer_outlined(const amdt_viewer *);
+/* The target that a press holds down, 0 = none or it became a drag; its boxes,
+ * in document pixels, are those of a button. */
+uint32_t amdt_viewer_pressed(const amdt_viewer *);
+amdt_status amdt_viewer_pressed_boxes(const amdt_viewer *,amdt_page_rect *,uint32_t capacity,uint32_t *count);
 amdt_status amdt_viewer_focus_step(amdt_viewer *,int direction);
 /* Select the word at a point of the viewport, as a double click does: the
  * run of letters, digits, '_' and non-ASCII characters around the position,

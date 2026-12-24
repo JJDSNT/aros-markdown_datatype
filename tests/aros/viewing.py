@@ -306,6 +306,37 @@ def check_web(run, profiles):
     return not results or not all(results)
 
 
+def check_answers(run, profiles):
+    """What the window title of MultiView says after each step, and whether the picture shows it."""
+    results = []
+    first, refused = "Link: https://example.org/first", "Not followed, "
+    for p in profiles:
+        path = run / p / "upper" / "out" / "answers.txt"
+        rows = [l.split("\t") for l in path.read_text(encoding="latin-1").splitlines()] if path.exists() else []
+        got = {r[0]: r[1:] for r in rows if len(r) == 3}
+        for m in ("view", "text"):
+            plain = f"{m}.md: 2 characters have no glyph"
+            want = {"start": plain, "pressed": first, "dragged": plain, "tab": first,
+                    "missing": refused + "no heading has this name: #missing",
+                    "script": refused + "this kind of address is not allowed: javascript:alert(1)",
+                    "file": refused + "links to other files are not supported: other.md",
+                    "inside": "Link: #part", "back": "Link: #part", "next": first, "all": r"Copied \d+ characters"}
+            if m == "view":
+                want |= {"active": plain, "over": first, "off": plain, "dragged": r"Copied \d+ characters", "code": "Copy this code", "copied": "Copied 7 characters",
+                         "refused": "Not copied, the clipboard did not take it"}
+            wrong = {k: got.get(f"{m}-{k}", ["missing"])[0] for k, v in want.items()
+                     if not re.fullmatch(v if "\\d" in v else re.escape(v), got.get(f"{m}-{k}", [""])[0])}
+            results.append(not wrong)
+            print(f"{'PASS' if not wrong else 'FAIL'} {p} {m}: the title tells it at {len(want)} steps{': ' + str(wrong) if wrong else ''}")
+            look = {k: got.get(f"{m}-{k}", ["", k])[1] for k in ("active", "over", "off", "pressed", "dragged", "start")}
+            good = len({look["start"], look["pressed"]}) == 2 and (m == "text" or (
+                look["active"] == look["off"] and len({look["off"], look["over"], look["pressed"]}) == 3))
+            results.append(good)
+            print(f"{'PASS' if good else 'FAIL'} {p} {m}: a target {'under the pointer and ' if m == 'view' else ''}held down looks different{'' if good else ': ' + str(look)}")
+    print(f"{sum(results)}/{len(results)} answer checks passed")
+    return not results or not all(results)
+
+
 def check_drawn(run, ftxt):
     """The view of the native profile: the guest compares its own pictures."""
     out, results = run / "upper" / "out", []
@@ -486,6 +517,8 @@ if __name__ == "__main__":
         sys.exit(make_rich(pathlib.Path(sys.argv[2])))
     if len(sys.argv) == 5 and sys.argv[1] == "checkrich":
         sys.exit(check_rich(pathlib.Path(sys.argv[2]), *sys.argv[3:]))
+    if len(sys.argv) >= 4 and sys.argv[1] == "checkanswers":
+        sys.exit(check_answers(pathlib.Path(sys.argv[2]), sys.argv[3:]))
     if len(sys.argv) >= 4 and sys.argv[1] == "checklinks":
         sys.exit(check_web(pathlib.Path(sys.argv[2]), sys.argv[3:]))
     if len(sys.argv) == 4 and sys.argv[1] == "checkdrawn":

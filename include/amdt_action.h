@@ -50,6 +50,12 @@ amdt_status amdt_action_navigation(const amdt_document *doc,amdt_action action,
  * longer than AMDT_ADDRESS_LIMIT, or than the buffer. */
 #define AMDT_ADDRESS_LIMIT 2048u
 amdt_status amdt_action_address(const amdt_navigation *nav,char *buffer,size_t capacity,size_t *length);
+/* Why a followed link leads nowhere, for the user; NULL if it does lead. */
+const char *amdt_action_refusal(const amdt_navigation *nav);
+/* What activating a link or a code block does, in one line of ISO-8859-1: the
+ * target as written after "Link: ", or that the code is copied. Cut to fit, NUL-terminated;
+ * returns its length, 0 for anything else. */
+size_t amdt_action_describe(const amdt_document *doc,uint32_t node,char *out,size_t capacity);
 /* Resolve the logical Y of an anchor on the current layout; reflow-safe. */
 int amdt_action_anchor_y(const amdt_layout *layout,const amdt_navigation *nav,uint32_t *y);
 #ifdef __cplusplus

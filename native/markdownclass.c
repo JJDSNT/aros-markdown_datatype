@@ -71,6 +71,138 @@ static void NotifyBusy(Object *o, struct GadgetInfo *ginfo, BOOL busy)
     Notify(o, ginfo, tags);
 }
 
+/* ---- the window title, where a DataType can tell the user something ---- */
+
+static ULONG Append(char *line, ULONG n, const char *text)
+{
+    while (*text && n + 1 < TITLE_LENGTH)
+        line[n++] = *text++;
+    line[n] = 0;
+    return n;
+}
+
+static ULONG AppendNumber(char *line, ULONG n, ULONG number)
+{
+    char  digits[12];
+    ULONG i = sizeof(digits) - 1;
+
+    digits[i] = 0;
+    do
+        digits[--i] = '0' + number % 10;
+    while (number /= 10);
+    return Append(line, n, digits + i);
+}
+
+/* The client takes DTA_Title for its window, as MultiView does, and keeps the
+ * pointer: the text stays in the object. It can be written by input.device,
+ * by the layout and by the process of a copy. */
+static STRPTR SetTitle(struct MarkdownData *data, const char *line)
+{
+    Forbid();
+    strcpy(data->title, line);
+    Permit();
+    return data->title;
+}
+
+/* The name of the document, and what of it is not seen as it should be. */
+static STRPTR PlainTitle(Class *cl, Object *o)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+    char                 line[TITLE_LENGTH];
+    STRPTR               name = NULL;
+    ULONG                n;
+
+    GetDTAttrs(o, DTA_ObjName, (IPTR)&name, TAG_DONE);
+    if (!data->missing || !name)
+        return name;
+    n = Append(line, 0, FilePart(name));
+    if (n > TITLE_LENGTH / 2)
+        n = TITLE_LENGTH / 2;
+    n = Append(line, n, ": ");
+    n = AppendNumber(line, n, data->missing);
+    Append(line, n, data->missing == 1 ? " character has no glyph" : " characters have no glyph");
+    return SetTitle(data, line);
+}
+
+/* line NULL: the plain title. */
+static void Say(Class *cl, Object *o, struct GadgetInfo *ginfo, const char *line)
+{
+    struct TagItem tags[] =
+    {
+        { GA_ID,     G(o)->GadgetID },
+        { DTA_Title, (IPTR)(line ? SetTitle(INST_DATA(cl, o), line) : PlainTitle(cl, o)) },
+        { TAG_DONE,  0              }
+    };
+
+    Notify(o, ginfo, tags);
+}
+
+/* Names the target that is pressed, under the pointer or in focus. `next`: the
+ * user did something else, which ends a message. */
+static void SayTarget(Class *cl, Object *o, struct GadgetInfo *ginfo, ULONG node, BOOL next)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+    char                 line[TITLE_LENGTH];
+
+    if (node == data->told && !(next && data->message))
+        return;
+    data->told    = node;
+    data->message = FALSE;
+    Say(cl, o, ginfo, amdt_action_describe(data->doc, node, line, sizeof(line)) ? line : NULL);
+}
+
+/* A followed link that leads out of the document, or nowhere: opened, or the
+ * user is told why not. FALSE: nothing was said. */
+static BOOL Leave(Class *cl, Object *o, struct GadgetInfo *ginfo, const amdt_navigation *link)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+    const char          *why  = amdt_action_refusal(link);
+    char                 line[TITLE_LENGTH];
+    ULONG                n;
+    size_t               count;
+    amdt_view            v = link->target;
+
+    if (!why && (link->kind != AMDT_NAV_EXTERNAL || OpenLink(link)))
+        return FALSE;
+    n = Append(line, 0, "Not followed, ");
+    n = Append(line, n, why ? why : "memory is short");
+    n = Append(line, n, ": ");
+    while (v.length && n + 5 < TITLE_LENGTH)
+    {
+        size_t used = amdt_text_unit(v.data, v.length, line + n, &count);
+
+        v.data   += used;
+        v.length -= used;
+        n        += count;
+    }
+    line[n] = 0;
+    data->message = TRUE;
+    Say(cl, o, ginfo, line);
+    if (ginfo)
+        DisplayBeep(ginfo->gi_Screen);
+    return TRUE;
+}
+
+/* A ClipDone. */
+static void SayCopied(Class *cl, Object *o, struct GadgetInfo *ginfo, BOOL done, ULONG characters)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+    char                 line[TITLE_LENGTH];
+    ULONG                n;
+
+    if (done)
+    {
+        n = AppendNumber(line, Append(line, 0, "Copied "), characters);
+        Append(line, n, characters == 1 ? " character" : " characters");
+    }
+    else
+        Append(line, 0, "Not copied, the clipboard did not take it");
+    data->message = TRUE;
+    Say(cl, o, ginfo, line);
+    if (!done && ginfo)
+        DisplayBeep(ginfo->gi_Screen);
+}
+
 static int Cancelled(void *unused)
 {
     /* Not cleared here: the layout process clears it before a restart. */
@@ -270,16 +402,14 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
     struct List          *linelist;
     struct IBox          *domain;
     struct ViewRange      range;
-    STRPTR                title;
     amdt_status           status = AMDT_LIMIT;
     ULONG                 width, height, vunit, hunit, nominalv, nominalh, missed;
     struct MarkdownView  *before;
 
     if (GetDTAttrs(o, DTA_TextFont,  (IPTR)&font,
                       DTA_Domain,    (IPTR)&domain,
-                      DTA_ObjName,   (IPTR)&title,
                       TDTA_LineList, (IPTR)&linelist,
-                      TAG_DONE) != 4 || !font || !domain || !linelist)
+                      TAG_DONE) != 3 || !font || !domain || !linelist)
     {
         NotifyBusy(o, msg->gpl_GInfo, FALSE);
         return 0;
@@ -368,12 +498,19 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
             { DTA_NominalHoriz, nominalh       },
             { DTA_HorizUnit,    hunit          },
             { DTA_TopHoriz,     range.left     },
-            { DTA_Title,        (IPTR)title    },
+            { DTA_Title,        0              },
             { DTA_Busy,         FALSE          },
             { DTA_Sync,         TRUE           },
             { TAG_DONE,         0              }
         };
 
+        ULONG i;
+
+        data->missing = data->view ? ViewMissing(data->view) : amdt_text_missing(data->doc);
+        data->told    = 0;
+        data->message = FALSE;
+        for (i = 0; tags[i].ti_Tag != DTA_Title; i++);
+        tags[i].ti_Data = (IPTR)PlainTitle(cl, o);
         if (!data->view && si->si_VertUnit != (LONG)vunit)
             SetAttrs(o, DTA_TopVert, range.top, DTA_TopHoriz, range.left, TAG_DONE); /* was in the view's unit */
         si->si_VertUnit  = vunit;
@@ -529,7 +666,8 @@ static void FollowText(Class *cl, Object *o, struct GadgetInfo *ginfo, ULONG lin
     if (link == AMDT_NONE ||
         amdt_action_navigation(data->doc, amdt_action_for_node(data->doc, link), &to) != AMDT_OK)
         return;
-    OpenLink(&to);
+    if (Leave(cl, o, ginfo, &to))
+        return;
     if (to.kind != AMDT_NAV_ANCHOR || !amdt_textrows_anchor_row(rows, to.anchor, &row))
         return;
     if ((LONG)row > last)
@@ -582,6 +720,7 @@ static void HandleText(Class *cl, Object *o, struct GadgetInfo *ginfo, enum View
         data->focus = link;
         ShowText(o, ginfo, Reveal(top, visible, box.first, box.last),
                  Reveal(left, columns, box.x / unit, (box.x + (box.width ? box.width - 1 : 0)) / unit));
+        SayTarget(cl, o, ginfo, link, TRUE);
         break;
     case VIEW_OPEN:
         FollowText(cl, o, ginfo, data->focus);
@@ -604,14 +743,30 @@ static void HandleText(Class *cl, Object *o, struct GadgetInfo *ginfo, enum View
         else
             top = top > visible ? top - visible : 0; /* a page up, as the key does without this class */
         ShowText(o, ginfo, top, left);
+        SayTarget(cl, o, ginfo, data->focus == AMDT_NONE ? 0 : data->focus, TRUE);
         break;
     default:
         break;
     }
 }
 
+/* The link shown as marked, AMDT_NONE = none; the caller holds si_Lock. */
+static void FocusText(Class *cl, Object *o, struct GadgetInfo *ginfo, ULONG link)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+
+    if (data->focus != link)
+    {
+        data->focus = link;
+        ShowText(o, ginfo, si->si_TopVert, si->si_TopHoriz);
+    }
+    SayTarget(cl, o, ginfo, link == AMDT_NONE ? 0 : link, TRUE);
+}
+
 /* After the superclass has had a mouse event: a click on a link follows it, and
- * any press takes the link shown with the keys away. A drag is a selection. */
+ * any press takes the link shown with the keys away. While it is held down the
+ * link is shown the same way. A drag is a selection. */
 static void ClickText(Class *cl, Object *o, struct gpInput *msg)
 {
     struct MarkdownData  *data  = INST_DATA(cl, o);
@@ -644,19 +799,19 @@ static void ClickText(Class *cl, Object *o, struct gpInput *msg)
             data->linking = link;
             data->press_x = x;
             data->press_y = y;
-            if (data->focus != AMDT_NONE)
-            {
-                data->focus = AMDT_NONE;
-                ShowText(o, msg->gpi_GInfo, si->si_TopVert, si->si_TopHoriz);
-            }
+            FocusText(cl, o, msg->gpi_GInfo, link);
         }
         else if (x - data->press_x >= TEXT_DRAG || data->press_x - x >= TEXT_DRAG ||
                  y - data->press_y >= TEXT_DRAG || data->press_y - y >= TEXT_DRAG)
+        {
             data->linking = AMDT_NONE;
+            FocusText(cl, o, msg->gpi_GInfo, AMDT_NONE);
+        }
         else if (button && event->ie_Code == SELECTUP)
         {
             pressed       = data->linking;
             data->linking = AMDT_NONE;
+            FocusText(cl, o, msg->gpi_GInfo, AMDT_NONE);
             if (pressed == link)
                 FollowText(cl, o, msg->gpi_GInfo, link);
         }
@@ -748,9 +903,12 @@ static void Handle(Class *cl, Object *o, struct GadgetInfo *ginfo, enum ViewInpu
         };
         Notify(o, ginfo, tags);
     }
+    if (result.link.document && Leave(cl, o, ginfo, &result.link))
+        data->told = result.target;
+    else
+        SayTarget(cl, o, ginfo, result.target, input == VIEW_DOWN || input == VIEW_WORD || input >= VIEW_NEXT);
     if (result.text)
-        ClipTextLater(result.text, result.length);
-    OpenLink(&result.link);
+        ClipTextLater(cl, o, ginfo, SayCopied, result.text, result.length);
 }
 
 /* A key while the object is active, which it is after a click on it. Only what
@@ -862,13 +1020,13 @@ IPTR Markdown__GM_GOACTIVE(Class *cl, Object *o, struct gpInput *msg)
              * unless the client uses drag selection for itself. */
             if (!data->failed && !(si->si_Flags & DTSIF_DRAGSELECT) &&
                 ViewSelection(data->view, &text, &length) == AMDT_OK && text)
-                ClipTextLater(text, length);
+                ClipTextLater(cl, o, msg->gpi_GInfo, SayCopied, text, length);
         }
         if (data->failed || (si->si_Flags & DTSIF_DRAGSELECT))
             retval = GMR_NOREUSE;
     }
-    else if (event->ie_Class == IECLASS_RAWMOUSE && data->pressed)
-        Handle(cl, o, msg->gpi_GInfo, VIEW_MOVE, x, y);
+    else if (event->ie_Class == IECLASS_RAWMOUSE)
+        Handle(cl, o, msg->gpi_GInfo, data->pressed ? VIEW_MOVE : VIEW_HOVER, x, y);
     Unlock(cl, o, msg->gpi_GInfo);
 
     return retval;
@@ -888,7 +1046,7 @@ IPTR Markdown__GM_GOINACTIVE(Class *cl, Object *o, struct gpGoInactive *msg)
         BOOL pressed = data->pressed;
 
         data->pressed = FALSE;
-        if (data->view && pressed)
+        if (data->view && (pressed || data->told))
             Handle(cl, o, msg->gpgi_GInfo, VIEW_CANCEL, 0, 0);
         Unlock(cl, o, msg->gpgi_GInfo);
     }
@@ -930,6 +1088,7 @@ IPTR Markdown__OM_DISPOSE(Class *cl, Object *o, Msg msg)
     struct MarkdownData *data = INST_DATA(cl, o);
     struct List         *linelist = NULL;
 
+    ClipForget(o);
     /* The list is in the superclass data, its nodes are ours. */
     if (GetDTAttrs(o, TDTA_LineList, (IPTR)&linelist, TAG_DONE) && linelist)
         NewList(linelist);
@@ -938,6 +1097,13 @@ IPTR Markdown__OM_DISPOSE(Class *cl, Object *o, Msg msg)
     FreeLines(data->retired);
     amdt_free(data->doc);
 
+    return DoSuperMethodA(cl, o, msg);
+}
+
+/* The window can close next: nobody may use it any more. */
+IPTR Markdown__DTM_REMOVEDTOBJECT(Class *cl, Object *o, Msg msg)
+{
+    ClipForget(o);
     return DoSuperMethodA(cl, o, msg);
 }
 
@@ -1135,6 +1301,8 @@ IPTR Markdown__DTM_COPY(Class *cl, Object *o, struct dtGeneral *msg)
     if (!text && !(text = WholeText(cl, o, &length)))
         return 0;
     done = length && ClipText(text, length); /* no text: the clipboard keeps its own */
+    if (length)
+        SayCopied(cl, o, msg->dtg_GInfo, done, Characters(text, length));
     free(text);
     return done;
 }

@@ -18,7 +18,7 @@ struct amdt_viewer {
     int has_caret,has_anchor;
     uint32_t preferred_x;
     int has_preferred_x;
-    uint32_t focus; /* 0 = none */
+    uint32_t focus,hover; /* 0 = none */
     uint32_t width,height,max_x,max_y;
     location history[AMDT_VIEWER_HISTORY_LIMIT];
     unsigned count,index;
@@ -141,7 +141,7 @@ amdt_status amdt_viewer_resize(amdt_viewer *v,uint32_t width,uint32_t height)
         status=rebuild(v,width);
         if(status!=AMDT_OK) return status;
     }
-    amdt_viewer_cancel(v);
+    amdt_viewer_cancel(v); v->hover=0;
     v->width=width; v->height=height;
     limits(v); restore(v); return AMDT_OK;
 }
@@ -151,7 +151,7 @@ amdt_status amdt_viewer_scroll(amdt_viewer *v,uint32_t x,uint32_t y)
     location *p;
     if(!v) return AMDT_INVALID_ARGUMENT;
     p=current(v); x=min_u(x,v->max_x); y=min_u(y,v->max_y);
-    if(x!=p->x || y!=p->y) amdt_viewer_cancel(v);
+    if(x!=p->x || y!=p->y) { amdt_viewer_cancel(v); v->hover=0; }
     if(y!=p->y) p->anchor=AMDT_NONE;
     p->x=x; p->y=y; return AMDT_OK;
 }
@@ -159,12 +159,12 @@ amdt_status amdt_viewer_scroll(amdt_viewer *v,uint32_t x,uint32_t y)
 int amdt_viewer_back(amdt_viewer *v)
 {
     if(!v || !v->index) return 0;
-    amdt_viewer_cancel(v); --v->index; restore(v); return 1;
+    amdt_viewer_cancel(v); v->hover=0; --v->index; restore(v); return 1;
 }
 int amdt_viewer_forward(amdt_viewer *v)
 {
     if(!v || v->index+1>=v->count) return 0;
-    amdt_viewer_cancel(v); ++v->index; restore(v); return 1;
+    amdt_viewer_cancel(v); v->hover=0; ++v->index; restore(v); return 1;
 }
 
 static int inside(const amdt_viewer *v,int32_t x,int32_t y)
@@ -184,7 +184,7 @@ amdt_status amdt_viewer_down(amdt_viewer *v,int32_t x,int32_t y)
     amdt_status status;
     if(!v) return AMDT_INVALID_ARGUMENT;
     amdt_viewer_cancel(v);
-    v->focus=0;
+    v->focus=v->hover=0;
     if(!inside(v,x,y)) return AMDT_OK;
     status=hit(v,x,y,&a);
     if(status!=AMDT_OK) return status;
@@ -194,6 +194,7 @@ amdt_status amdt_viewer_down(amdt_viewer *v,int32_t x,int32_t y)
         has_caret=status==AMDT_OK;
         if(status!=AMDT_OK && status!=AMDT_INVALID_ARGUMENT) return status;
     }
+    if(a.kind!=AMDT_ACTION_NONE) v->hover=a.node;
     v->press.active=1; v->press.x=x; v->press.y=y; v->press.action=a;
     v->press.has_caret=has_caret;
     v->has_preferred_x=0;
@@ -228,7 +229,7 @@ static amdt_status move_drag(amdt_viewer *v,int32_t x,int32_t y,int scroll_tick)
     if(!v) return AMDT_INVALID_ARGUMENT;
     if(!v->press.active || (scroll_tick && inside(v,x,y))) return AMDT_OK;
     if(delta(x,v->press.x)>=AMDT_VIEWER_DRAG_THRESHOLD ||
-       delta(y,v->press.y)>=AMDT_VIEWER_DRAG_THRESHOLD) v->press.dragged=1;
+       delta(y,v->press.y)>=AMDT_VIEWER_DRAG_THRESHOLD) { v->press.dragged=1; v->hover=0; }
     if(!v->press.dragged || !v->press.has_caret) return AMDT_OK;
     p=current(v); sx=p->x; sy=p->y;
     if(scroll_tick) {
@@ -286,7 +287,7 @@ static amdt_status activate(amdt_viewer *v,amdt_action a,amdt_viewer_event *out)
                 --v->index;
             }
             ++v->index; v->count=v->index+1;
-            *current(v)=(location){0,y,nav.anchor};
+            *current(v)=(location){0,y,nav.anchor}; v->hover=0;
         }
     }
     out->action=a; out->navigation=nav; return AMDT_OK;
@@ -370,6 +371,30 @@ static void reveal(amdt_viewer *v)
     if(v->has_caret && v->ops->caret_rect(v->page,v->caret,&r)==AMDT_OK) reveal_rect(v,r);
 }
 uint32_t amdt_viewer_focus(const amdt_viewer *v) { return v?v->focus:0; }
+amdt_status amdt_viewer_hover(amdt_viewer *v,int32_t x,int32_t y)
+{
+    amdt_action a;
+    amdt_status s;
+    if(!v) return AMDT_INVALID_ARGUMENT;
+    if(v->press.active) return AMDT_OK;
+    v->hover=0;
+    if(!inside(v,x,y)) return AMDT_OK;
+    s=hit(v,x,y,&a);
+    if(s==AMDT_OK && a.kind!=AMDT_ACTION_NONE) v->hover=a.node;
+    return s;
+}
+uint32_t amdt_viewer_outlined(const amdt_viewer *v) { return !v?0:v->hover?v->hover:v->focus; }
+uint32_t amdt_viewer_pressed(const amdt_viewer *v)
+{ return v && v->press.active && !v->press.dragged && v->press.action.kind!=AMDT_ACTION_NONE?v->press.action.node:0; }
+amdt_status amdt_viewer_pressed_boxes(const amdt_viewer *v,amdt_page_rect *out,uint32_t cap,uint32_t *count)
+{
+    if(!v || !out || !cap || !count) return AMDT_INVALID_ARGUMENT;
+    *count=0;
+    if(!keyboard(v) || !amdt_viewer_pressed(v)) return AMDT_OK;
+    if(v->press.action.kind==AMDT_ACTION_COPY_CODE && v->ops->button)
+        return v->ops->button(v->page,v->press.action.node,out,count);
+    return v->ops->target(v->page,v->press.action.node,out,cap,count);
+}
 amdt_status amdt_viewer_focus_step(amdt_viewer *v,int direction)
 {
     amdt_page_rect r[16],all;
@@ -398,7 +423,7 @@ amdt_status amdt_viewer_focus_step(amdt_viewer *v,int direction)
     i=min_u(all.x,4); all.x-=i; all.width+=i+4;
     i=min_u(all.y,4); all.y-=i; all.height+=i+4;
     amdt_viewer_cancel(v);
-    v->focus=next; reveal_rect(v,all); return AMDT_OK;
+    v->hover=0; v->focus=next; reveal_rect(v,all); return AMDT_OK;
 }
 amdt_status amdt_viewer_caret_get(const amdt_viewer *v,amdt_page_position *out)
 {

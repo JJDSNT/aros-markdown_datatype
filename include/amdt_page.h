@@ -49,6 +49,8 @@ typedef struct {
     amdt_status (*next_target)(const void *page,uint32_t from,int direction,uint32_t top,uint32_t bottom,
                                uint32_t *node);
     amdt_status (*select_all)(const void *page,amdt_selection *);
+    /* The button of a code block, where target gives the whole block; else NULL. */
+    amdt_status (*button)(const void *page,uint32_t node,amdt_page_rect *,uint32_t *count);
 } amdt_page_ops;
 #ifdef __cplusplus
 }

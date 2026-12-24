@@ -57,6 +57,7 @@ aros_builds() ( # one after the other: they share objects
 	for p in cairo bidi; do PROFILE=$p BUILD_ONLY=1 tests/aros/rich.sh || return 1; done
 	BUILD_ONLY=1 tests/aros/drawn.sh || return 1
 	BUILD_ONLY=1 tests/aros/links.sh || return 1
+	BUILD_ONLY=1 tests/aros/answers.sh || return 1
 	echo built
 )
 
@@ -83,6 +84,7 @@ for p in native cairo bidi; do step $p i386 compiled-only compiled_i386 $p; step
 for p in native cairo bidi; do (PROFILE=$p; export PROFILE; step $p hosted-x86_64 text-class tests/aros/run.sh) & done
 step native hosted-x86_64 view tests/aros/drawn.sh &
 step all hosted-x86_64 web-links tests/aros/links.sh &
+step all hosted-x86_64 answers tests/aros/answers.sh &
 step bidi hosted-x86_64 unicode-and-renderer native/ports/run.sh render &
 step cairo hosted-x86_64 unicode-and-marks env PORTS_RUN=cairo native/ports/run.sh cairo &
 for p in cairo bidi; do step $p hosted-x86_64 pictures-as-host tests/aros/pictures.sh $p & done

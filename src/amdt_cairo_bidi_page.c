@@ -331,6 +331,7 @@ static amdt_status flow_literal(amdt_cairo_bidi_page *p,uint32_t block,uint32_t 
     p->stats.literal_bytes+=work.bytes; p->stats.literal_fragments+=work.fragments;
     p->stats.literal_rtl_fragments+=work.rtl_fragments;
     p->stats.literal_escaped_fragments+=work.escaped_fragments;
+    e->missing=work.escaped_fragments; p->stats.missing+=e->missing;
     p->stats.scopes++; p->stats.literal_blocks++;
     s=extent(p,x,e->box.width,*y,e->box.height+GAP);
     if(s==AMDT_OK) *y+=e->box.height+GAP;

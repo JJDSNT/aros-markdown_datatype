@@ -82,6 +82,9 @@ size_t amdt_text_unit(const char *utf8, size_t length, char bytes[4], size_t *co
  * output can have 4 bytes for 3 of the input: give it 2 * length. Returns
  * its length. */
 size_t amdt_text_latin1(const char *utf8, size_t length, char *out);
+/* The characters of the document that this conversion shows as '?' though they
+ * are none. */
+uint32_t amdt_text_missing(const amdt_document *doc);
 
 #ifdef __cplusplus
 }

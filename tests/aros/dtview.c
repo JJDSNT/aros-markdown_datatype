@@ -1816,6 +1816,66 @@ static int weblinks(const char *file, const char *name, int open)
     return 0;
 }
 
+/* ---- what the window title answers, in MultiView ---- */
+
+static void title_of(struct Window *w, char *out, size_t size)
+{
+    ULONG lock = LockIBase(0);
+    snprintf(out, size, "%s", w->Title ? (char *)w->Title : "");
+    UnlockIBase(lock);
+}
+
+/* The title after this input, once it is the same for a while. */
+static void answered(struct Window *w, const char *name, const char *part, const char *input, int picture)
+{
+    char now[160], last[160] = "", file[64];
+    int i, same = 0;
+    snprintf(file, sizeof(file), "%s-%s", name, part);
+    if (*input) host("answers", input);
+    for (i = 0; i < 100 && same < 12; ++i) {
+        Delay(3); title_of(w, now, sizeof(now));
+        same = strcmp(now, last) ? 0 : same + 1;
+        strcpy(last, now);
+    }
+    printf("%s\t%s\t%08lx\n", file, last, (unsigned long)quiet_pixels(w));
+    fflush(stdout);
+    if (picture) shot(file);
+}
+
+static int answers(const char *title, const char *name, int text)
+{
+    struct Window *w = window_of(title);
+    char input[160];
+    int x, y, i;
+    static const char *const refused[] = { "missing", "script", "file" };
+    if (!w) return 20;
+    ActivateWindow(w); Delay(10);
+    answered(w, name, "start", "search --onlyvisible --name AROS windowfocus mousemove 700 550", 1);
+    x = w->LeftEdge + w->BorderLeft + 30; y = w->TopEdge + w->BorderTop + (text ? 4 : 16);
+    if (!text) { /* over a target the class hears of the pointer once the object is active */
+        snprintf(input, sizeof(input), "mousemove %d %d sleep 0.06 mousedown 1 sleep 0.06 mouseup 1", x + 350, y);
+        answered(w, name, "active", input, 0);
+        snprintf(input, sizeof(input), "mousemove %d %d", x, y); answered(w, name, "over", input, 1);
+        snprintf(input, sizeof(input), "mousemove %d %d", x + 350, y); answered(w, name, "off", input, 0);
+    }
+    snprintf(input, sizeof(input), "mousemove %d %d sleep 0.06 mousedown 1", x, y); answered(w, name, "pressed", input, 1);
+    snprintf(input, sizeof(input), "mousemove %d %d sleep 0.06 mouseup 1 sleep 0.06 mousemove 700 550", x + 350, y);
+    answered(w, name, "dragged", input, 0);
+    answered(w, name, "tab", "key Tab", 0);
+    for (i = 0; i < 3; ++i) answered(w, name, refused[i], "key Tab Return", 1);
+    answered(w, name, "inside", "key Tab Return", 0);
+    answered(w, name, "back", "key BackSpace", 0);
+    if (!text) {
+        answered(w, name, "code", "key Tab", 0);
+        answered(w, name, "copied", "key Return", 1);
+        if (Execute("Assign CLIPS: SYS:noclips", 0, 0)) answered(w, name, "refused", "key Return", 1);
+        Execute("Assign CLIPS: SYS:out/clips", 0, 0);
+    }
+    answered(w, name, "all", "key Super_R+c", 0);
+    answered(w, name, "next", "key Tab", 0);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int rc = 20;
@@ -1844,6 +1904,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "window")) rc = wait_window(argv[2]);
     else if (!strcmp(argv[1], "keys") && argc == 4) rc = keys(argv[2], argv[3]);
     else if (!strcmp(argv[1], "weblinks") && argc == 5) rc = weblinks(argv[2], argv[3], !strcmp(argv[4], "open"));
+    else if (!strcmp(argv[1], "answers") && argc == 4) rc = answers(argv[2], argv[3], !strcmp(argv[3], "text"));
     else if (!strcmp(argv[1], "gotlink")) rc = gotlink(argv[2]);
     else if (!strcmp(argv[1], "links")) rc = links(argv[2]);
     else if (!strcmp(argv[1], "linkkeys") && argc == 4) rc = linkkeys(argv[2], argv[3]);

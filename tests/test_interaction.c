@@ -1,4 +1,5 @@
 #include "amdt_action.h"
+#include "amdt_textrows.h"
 #include "amdt_syntax.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -212,6 +213,34 @@ static void addresses(void)
         amdt_free(d);
     }
 }
+/* What the user is told about a target. */
+static void answers(void)
+{
+    static const struct {const char *md,*said,*why;} cases[]={
+        {"[a](https://e.org/\xc3\xa9)","Link: https://e.org/\xe9",NULL}, {"[a](#x)\n\n# x","Link: #x",NULL},
+        {"[a](#y)","Link: #y","no heading has this name"}, {"[a](b.md)","Link: b.md","links to other files are not supported"},
+        {"[a](javascript:x)","Link: javascript:x","this kind of address is not allowed"}, {"[a]()","Link: ","it has no address"},
+        {"[a](mailto:a@b.c?subject=%2A)","Link: mailto:a@b.c?subject=%2A","the address is not safe to pass on"},
+    };
+    char out[64];
+    unsigned i;
+    amdt_document *d; amdt_navigation nav;
+    for(i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
+        const char *why;
+        uint32_t n;
+        d=parse(cases[i].md); n=find(d,AMDT_LINK,NULL,0);
+        CHECK(amdt_action_describe(d,n,out,sizeof(out))==strlen(cases[i].said) && !strcmp(out,cases[i].said));
+        CHECK(amdt_action_describe(d,n,out,4)==3 && !strcmp(out,"Lin"));
+        CHECK(amdt_action_navigation(d,amdt_action_for_node(d,n),&nav)==AMDT_OK); why=amdt_action_refusal(&nav);
+        CHECK(why==cases[i].why || (why && cases[i].why && !strcmp(why,cases[i].why)));
+        amdt_free(d);
+    }
+    d=parse("```\nx\n```\n\n? \xe6\xbc\xa2\xe5\xad\x97 \xc3\xa9 \xe2\x82\xac");
+    CHECK(amdt_action_describe(d,find(d,AMDT_CODE_BLOCK,NULL,0),out,sizeof(out)) && !strcmp(out,"Copy this code"));
+    CHECK(!amdt_action_describe(d,0,out,sizeof(out)) && !*out && !amdt_action_describe(d,AMDT_NONE,out,sizeof(out)));
+    CHECK(amdt_text_missing(d)==2);
+    amdt_free(d); CHECK(!amdt_action_refusal(NULL));
+}
 static void anchors_and_clicks(void)
 {
     amdt_document *d=parse("[go](#a%C3%A7%C3%A3o-e-caf%C3%A9) [top](#) [bad](#other)\n\n## Ação e **Café!**\n\n## Ação e Café!\n\n~~~c\nx\n~~~");
@@ -283,6 +312,6 @@ int main(void)
 {
     unsigned groups=0;
     RUN(semantic_selection); RUN(code_copy); RUN(table_copy); RUN(code_indent); RUN(whole_document); RUN(lexical_profiles);
-    RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(addresses); RUN(anchors_and_clicks);
+    RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(addresses); RUN(answers); RUN(anchors_and_clicks);
     printf("%u selection/copy/syntax/action groups passed\n",groups); return 0;
 }

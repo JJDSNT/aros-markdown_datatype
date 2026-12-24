@@ -702,6 +702,28 @@ static amdt_status page_target(const void *page_, uint32_t node, amdt_page_rect 
     return AMDT_OK;
 }
 
+static amdt_status page_button(const void *page_, uint32_t node, amdt_page_rect *out, uint32_t *count)
+{
+    page *p = (page *)page_;
+    const amdt_layout *layout;
+    uint32_t b = block_of(p, node), i;
+    amdt_status s;
+    *count = 0;
+    if (b == AMDT_NONE) return AMDT_OK;
+    ++p->clock;
+    if ((s = layout_of(p, b, &layout)) != AMDT_OK) return s;
+    for (i = 0; i < amdt_layout_line_count(layout); ++i) {
+        const amdt_line *line = amdt_layout_line(layout, i);
+        if (line->block != node) continue;
+        if (has_sign(p, line, i ? amdt_layout_line(layout, i - 1) : NULL)) {
+            *out = (amdt_page_rect){ p->margin + sign_x(p) - 2, p->blocks[b].y + line->y, sign_size(p) + 4, line->ascent + line->descent };
+            *count = 1;
+        }
+        break;
+    }
+    return AMDT_OK;
+}
+
 static amdt_status page_next(const void *page_, uint32_t from, int direction, uint32_t top, uint32_t bottom_, uint32_t *out)
 {
     page *p = (page *)page_;
@@ -761,7 +783,8 @@ const amdt_page_ops amdt_plain_ops = {
     .build = page_build, .free_page = page_free, .free_context = no_context, .width = page_width, .height = page_height,
     .anchor_scroll = page_anchor, .action_at = page_action, .caret_at = page_caret, .selection = page_selection,
     .semantic = page_semantic, .find_semantic = page_find, .edge = page_edge, .step = page_step, .caret_point = page_point,
-    .vertical = page_vertical, .caret_rect = page_rect, .target = page_target, .next_target = page_next, .select_all = page_all
+    .vertical = page_vertical, .caret_rect = page_rect, .target = page_target, .next_target = page_next, .select_all = page_all,
+    .button = page_button
 };
 
 /* ---- drawing ---- */

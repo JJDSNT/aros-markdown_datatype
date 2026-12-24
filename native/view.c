@@ -25,6 +25,8 @@
 #include "memory_faults.h"
 #include "view.h"
 
+#include "viewpress.h"
+
 ADD2LIBS("cybergraphics.library", 0, struct Library *, CyberGfxBase)
 
 /* Cairo's words are in the byte order of the machine. */
@@ -136,7 +138,17 @@ static amdt_status Run(struct Operation *op)
     memset(stack, 0xA5, VIEW_STACK);
 #endif
 
-    ObtainSemaphore(&render_lock);
+    if (op->input == VIEW_HOVER)
+    {
+        /* The pointer does not wait for the layout of another document. */
+        if (!AttemptSemaphore(&render_lock))
+        {
+            FreeVec(stack);
+            return AMDT_OK;
+        }
+    }
+    else
+        ObtainSemaphore(&render_lock);
     if (set->spoiled)
         op->status = AMDT_OUT_OF_MEMORY;
     else
@@ -794,6 +806,11 @@ void ViewGetRange(struct MarkdownView *view, struct ViewRange *range)
         range->left = last;
 }
 
+ULONG ViewMissing(struct MarkdownView *view)
+{
+    return amdt_cairo_bidi_page_statistics(amdt_viewer_bidi_page(view->viewer)).missing;
+}
+
 static amdt_status DoDraw(struct Operation *op)
 {
     MoveTo(op->view, op->top, op->left);
@@ -817,6 +834,7 @@ amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LON
         const void *pixels = amdt_cairo_bitmap_data(op.bitmap, &stride);
 
         WritePixelArray((APTR)pixels, 0, 0, stride, rp, x, y, view->width, view->height, CAIRO_PIXELS);
+        DrawPressed(view->viewer, rp, x, y, x, y, x + view->width - 1, y + view->height - 1);
     }
     ObtainSemaphore(&render_lock);
     amdt_cairo_bitmap_free(op.bitmap);

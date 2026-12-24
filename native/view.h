@@ -31,6 +31,7 @@ struct ViewRange
 };
 
 enum ViewInput { VIEW_DOWN, VIEW_WORD, VIEW_MOVE, VIEW_TICK, VIEW_UP, VIEW_CANCEL, VIEW_CLEAR,
+                 VIEW_HOVER,                /* the pointer moved without a button; -1,-1 = it left */
                  VIEW_NEXT, VIEW_PREVIOUS,  /* link or code block */
                  VIEW_OPEN,                 /* it: follow the link, copy the code */
                  VIEW_BACK,                 /* where the last link was followed, or a page up */
@@ -43,7 +44,8 @@ struct ViewResult
     BOOL            redraw, scrolled;
     char           *text;
     ULONG           length;
-    amdt_navigation link; /* followed out of the document, else AMDT_NAV_BLOCKED */
+    amdt_navigation link;   /* that was followed; document NULL = none */
+    ULONG           target; /* link or code block pressed, under the pointer or in focus, 0 = none */
 };
 
 /* On a process: it can load fonts. Creates *view or changes its size, and
@@ -57,6 +59,8 @@ void        ViewGetRange(struct MarkdownView *view, struct ViewRange *range);
 /* update: the window still shows what the last call drew. */
 amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LONG y, LONG top, LONG left, BOOL update);
 amdt_status ViewHandle(struct MarkdownView *view, enum ViewInput input, LONG x, LONG y, struct ViewResult *result);
+/* Characters that the fonts lack, shown by a mark. */
+ULONG       ViewMissing(struct MarkdownView *view);
 /* The selected text, or *text = NULL without a selection. */
 amdt_status ViewSelection(struct MarkdownView *view, char **text, ULONG *length);
 

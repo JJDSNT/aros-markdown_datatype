@@ -82,6 +82,22 @@ size_t amdt_text_latin1(const char *utf8, size_t length, char *out)
     return n;
 }
 
+uint32_t amdt_text_missing(const amdt_document *doc)
+{
+    uint32_t i, missing = 0, nodes = (uint32_t)amdt_node_count(doc);
+    for (i = 0; i < nodes; ++i) {
+        amdt_view v = amdt_string(doc, amdt_get_node(doc, i)->text);
+        size_t at = 0, count;
+        char bytes[4];
+        while (at < v.length) {
+            if ((unsigned char)v.data[at] < 0x80) { ++at; continue; }
+            at += convert((const unsigned char *)v.data + at, v.length - at, bytes, &count);
+            missing += count == 1 && bytes[0] == '?';
+        }
+    }
+    return missing;
+}
+
 static int measure(void *context, const char *utf8, size_t available, amdt_style style,
                    amdt_metrics *m)
 {

@@ -54,24 +54,25 @@ static void FollowLink(const char *address, ULONG length)
     AROS_ATOMIC_DEC(opening);
 }
 
-void OpenLink(const amdt_navigation *link)
+BOOL OpenLink(const amdt_navigation *link)
 {
     size_t length;
     char  *address;
 
     if (amdt_action_address(link, NULL, 0, &length) != AMDT_OK)
-        return;
+        return FALSE;
     Forbid();
     if (opening)
     {
         Permit();
-        return;
+        return TRUE;
     }
     opening = 1;
     Permit();
-    if (!(address = malloc(length + 1)) || amdt_action_address(link, address, length + 1, &length) != AMDT_OK)
-        free(address);
-    else if (RunLater(FollowLink, "Markdown link", address, length))
-        return;
+    if ((address = malloc(length + 1)) && amdt_action_address(link, address, length + 1, &length) == AMDT_OK &&
+        RunLater(FollowLink, "Markdown link", address, length))
+        return TRUE;
+    free(address);
     opening = 0;
+    return FALSE;
 }

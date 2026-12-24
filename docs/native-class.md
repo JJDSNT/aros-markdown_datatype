@@ -7,6 +7,7 @@ Date: 2026-12-19. Measured on hosted x86-64 AROS only.
 | `native/markdownclass.c` | BOOPSI methods; the choice between view and text |
 | `native/view.c` | the rich view of `cairo` and `bidi`: fonts, stack, serialization |
 | `native/gfxview.c` | the view of `native`, on `graphics.library`: [how](native-graphics.md) |
+| `native/viewpress.h` | the look of what is held down, the same for both views |
 | `native/viewinput.h` | mouse, keys and selection, the same for both views |
 | `native/clip.c` | clipboard and IFF FTXT |
 | `native/link.c` | links to the web and to mail |
@@ -96,7 +97,7 @@ of the mailer. So `amdt_action_address()` hands on only ASCII of RFC 3986, encod
 that has one of these, encoded or not: a subject ending in `%2A` would open the
 quotes around the next field. Quotes, backslashes, control characters, user names
 in the address and other schemes were refused before. The limit is 2048
-characters. A refused link does nothing yet (U4).
+characters.
 
 After a click in the rich view the object stays active, and keeps from the
 keyboard only what changes the selection: Shift with a cursor key extends it
@@ -106,6 +107,33 @@ to the window, so scrolling, Tab and the menu keys work as before. A selection
 made with keys goes to the clipboard only by an explicit copy.
 
 Only the Shift and Ctrl forms were run in MultiView; right Amiga-A was not.
+
+### What the user is told
+
+In the window title, which a DataType sets with `DTA_Title`, and the same in the
+three profiles:
+
+| When | Title |
+|---|---|
+| nothing else to say | the name; with characters that no font has, `x.md: 2 characters have no glyph` |
+| a link is in focus, under the pointer or held down | `Link: ` and the target as written |
+| the same for a code block | `Copy this code` |
+| a copy | `Copied 7 characters`, or `Not copied, the clipboard did not take it` |
+| a link that is not followed | `Not followed, no heading has this name: #x`, or another reason, with `DisplayBeep()` |
+
+![A link held down, and one that is refused, in the three profiles](images/answers.png)
+
+What happened stays until the next press, key or target. "Copied" comes from the
+process that wrote the clip, after the last answer of `clipboard.device`:
+`CloseIFF()` sends `CMD_UPDATE` and hides its result, so `ClipText()` looks at the
+request itself. That process can end after the object left its window:
+`DTM_REMOVEDTOBJECT` makes it silent, and waits if it is speaking. When shown as
+text the superclass copies what is marked and says nothing to us, so neither do we.
+
+A target under the pointer has the outline of the keyboard's focus; held down it
+is inverted (`COMPLEMENT`), as a gadget with `GADGHCOMP`. Intuition tells only an
+active gadget where the pointer is, so this begins with the first click in the
+view. As text, a link held down is marked like the one in focus.
 
 ## Clipboard and IFF
 

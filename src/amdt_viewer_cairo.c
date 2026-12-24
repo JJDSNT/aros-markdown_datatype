@@ -155,7 +155,7 @@ amdt_status amdt_viewer_render(const amdt_viewer *v,int syntax_highlight,amdt_ca
     if(amdt_viewer_bidi_page(v)) {
         amdt_page_position caret;
         int shown=amdt_viewer_caret_get(v,&caret)==AMDT_OK;
-        amdt_bidi_page_render_options bidi={options.selection,shown?&caret:NULL,syntax_highlight,amdt_viewer_focus(v)};
+        amdt_bidi_page_render_options bidi={options.selection,shown?&caret:NULL,syntax_highlight,amdt_viewer_outlined(v)};
         return amdt_cairo_bidi_page_render_ex(amdt_viewer_bidi_page(v),at.width,at.height,at.scroll_x,at.scroll_y,&bidi,out);
     }
 #endif

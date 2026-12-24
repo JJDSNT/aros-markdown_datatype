@@ -36,6 +36,7 @@ struct MarkdownLines
 };
 
 #define TEXT_BACK 16 /* places kept for going back; the oldest is dropped */
+#define TITLE_LENGTH 112
 #define TEXT_DRAG 4  /* pixels that make a press a drag, as in the view */
 
 struct MarkdownData
@@ -61,6 +62,11 @@ struct MarkdownData
     WORD                  press_x, press_y;
     struct { LONG top, left; ULONG focus; } back[TEXT_BACK];
     ULONG                 backs;   /* places to go back to */
+    /* What the window title tells; see Say(). */
+    ULONG                 told;    /* the target it names, 0 = none */
+    volatile BOOL         message; /* it tells what happened, until the user goes on */
+    ULONG                 missing; /* characters the last layout could not show */
+    char                  title[TITLE_LENGTH];
 };
 
 #endif

@@ -129,7 +129,7 @@ The last column points to the [work list](#functional-work).
 | Select all | Q | - | Q | Q | `rich.sh`: Ctrl-A after a click, then Copy, gives byte by byte the FTXT of the whole document | the Select All of MultiView's menu still answers "not supported yet" B: [D12](upstream-contributions.md#d-datatypes-and-intuition-aros-core). Copy with nothing selected takes the whole document | U12 |
 | Copy the selection (R2) | Q | P | Q | Q | seen: `CHRS` in ISO-8859-1 and `UTF8` with the original bytes | `native`: ISO-8859-1 with the `text.datatype` of today; Unicode and tabs with [X1](upstream-contributions.md#marked-text-from-the-subclass-x1), proposed, in no image yet ([why](aros-bugs-and-limitations.md#textdatatype-copies-and-saves-only-iso-8859-1-seen)) | U12 |
 | Copy the whole document (R2, R5) | Q | Q | Q | Q | `run.sh`, `rich.sh`: the clipboard equals, byte by byte, the FTXT made on the host, with Greek, Hebrew, Arabic, Han and an emoji | [what is copied](native-class.md#clipboard-and-iff) | |
-| Copy a code block with its icon (R2) | Q | - | Q | Q | `rich.sh`; seen | no sign that it was copied | U4 |
+| Copy a code block with its icon (R2) | Q | Q | Q | Q | `rich.sh`, `drawn.sh`; `answers.sh`: "Copied" only when the clipboard took it, and that it did not when it cannot be written | not when shown as text | |
 | Order of right-to-left text in copies (R5) | Q | P | Q | Q | seen: a Hebrew line selected from right to left is copied in the order of the file | `native`: `?` in a mouse selection | U12 |
 | Other programs read it (R5) | | q | q | q | seen: another MultiView opened the copied text | only ISO-8859-1 readers were tried; none that uses `UTF8` is known here | |
 
@@ -142,8 +142,8 @@ The last column points to the [work list](#functional-work).
 | Next link, open link, with the keyboard (R4) | Q | Q | Q | Q | `test_bidi_viewer`: every link and copy button in both directions and around, in tables and lists, a link that wraps, an empty link skipped; `rich.sh`: Tab to a link that scrolls, Return follows it, Shift-Tab and Tab, Tab after a selection. As text, `run.sh`: the same, links in table cells, a new layout before going back | | |
 | External addresses (R4) | Q | Q | Q | Q | `test_interaction`: what is handed on and what is refused; `links.sh`, view and text: by key and by click, each once, a requester without the library | which program opens is the matter of `Prefs/OpenURL`; the library also reports success when the program it names does not exist | |
 | Another document, `other.md`, `other.md#part` (R4) | P | - | - | - | seen: nothing happens. The engine says "relative" | needs the place of the document and a way to change it | U5 |
-| Unknown schemes, bad targets (R4, R5) | Q | P | P | P | seen: `javascript:` and a missing heading do nothing | safe, but the user is not told why | U4 |
-| Pointer, pressed state, target of a link | - | - | - | - | seen: no change over a link | | U4 |
+| Unknown schemes, bad targets (R4, R5) | Q | Q | Q | Q | `answers.sh`, view and text: not followed, and the window title says why | | |
+| Pointer, pressed state, target of a link | Q | Q | Q | Q | `answers.sh`: outlined and named in the window title under the pointer, inverted while held down | under the pointer only after a first click in the view: Intuition gives an inactive gadget no movements; not when shown as text | |
 
 ### Pictures and outside resources
 
@@ -163,7 +163,7 @@ The last column points to the [work list](#functional-work).
 | Search (R5) | - | - | - | - | | [D6](upstream-contributions.md#d-datatypes-and-intuition-aros-core): `text.datatype` announces it and does nothing; no profile announces it any more | U7 |
 | Greek, Cyrillic, Hebrew, Arabic (R5) | Q | x | Q | Q | `rich.sh`: with the fonts of the image, marks for Greek 15 to 0, Cyrillic 12 to 0, Hebrew 8 to 0; pictures of the class equal those of the host with the same substitutes | Arabic: no installed font has it, so marks. Hebrew comes from Bellefair, a display face. `cairo` marks right-to-left scripts by design | |
 | CJK, Devanagari, emoji (R5) | Q | x | P | P | `rich.sh`: Han stays marks with the fonts of the image | the class takes any installed font that has them; the image has none. Colour emoji: not done | U9 |
-| Characters without a glyph (R5) | Q | q | Q | Q | seen: grey marks, one for each | the number is not told | U4 |
+| Characters without a glyph (R5) | Q | Q | Q | Q | seen: marks, one for each; `answers.sh`: their number in the window title | | |
 | Choice of font, size, colours | P | P | - | - | `run.sh` (font of the text) | MultiView can set the font of the text profile; the rich view has fixed sizes and colours | U10 |
 
 ### Native integration
@@ -195,7 +195,7 @@ research 0001 asked of it for a reader of documents.
 | U18 | Links and navigation in `native`: a link inside the document followed with the mouse, Tab, Shift-Tab, Return and Backspace, with the engine `native` already has and the drawing of `text.datatype` | M | | **done 2026-12-24**, [how](native-class.md#keyboard), also for the text contingency of `cairo` and `bidi`: in MultiView Tab shows a link, also when it must scroll; Return follows it; Backspace returns to the exact place; a click follows it |
 | U19 | `native` drawn with `graphics.library` and system fonts: heading sizes, tables, code backgrounds, spacing | L | the figures of m68k; [approved](native-graphics.md) on 2026-12-24 | **closed 2026-12-24**: results accepted by the owner. [Pictures and checks](native-graphics.md) |
 | U3 | External links through `openurl.library` | M | | **done 2026-12-24**, [how](native-class.md#links-to-the-web-and-to-mail): only after a click or Return; `http`, `https`, `mailto`; address checked; without the library the user is told and nothing else changes |
-| U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | Each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
+| U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | **done 2026-12-24**, [how](native-class.md#what-the-user-is-told): each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
 | U5 | Relative links to documents and parts of them, with the way back between documents | L | | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
 | U6 | Local pictures through the picture DataTypes, with a limit of size and alternative text in a frame | L | | `square.png` is drawn in its place, also after a new layout; missing, damaged and huge files show the alternative text; nothing is fetched from the network |
 | U7 | Search in the view, over the three commands MultiView already has | M | | Finds across styles and lines, scrolls to it and selects it; next and previous; until then the class does not announce it |
