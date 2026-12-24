@@ -141,7 +141,7 @@ The last column points to the [work list](#functional-work).
 | Back and forward, to the earlier position (R4) | Q | P | P | P | `rich.sh`: Backspace returns to the same picture, outline included; with nothing to return to, a page up | MultiView has no key for "forward"; the engine has none either | |
 | Next link, open link, with the keyboard (R4) | Q | Q | Q | Q | `test_bidi_viewer`: every link and copy button in both directions and around, in tables and lists, a link that wraps, an empty link skipped; `rich.sh`: Tab to a link that scrolls, Return follows it, Shift-Tab and Tab, Tab after a selection. As text, `run.sh`: the same, links in table cells, a new layout before going back | | |
 | External addresses (R4) | Q | Q | Q | Q | `test_interaction`: what is handed on and what is refused; `links.sh`, view and text: by key and by click, each once, a requester without the library | which program opens is the matter of `Prefs/OpenURL`; the library also reports success when the program it names does not exist | |
-| Another document, `other.md`, `other.md#part` (R4) | P | - | - | - | seen: nothing happens. The engine says "relative" | needs the place of the document and a way to change it | U5 |
+| Another document, `other.md`, `other.md#part` (R4) | Q | Q | Q | Q | `test_interaction`: names made and refused; `documents.sh`, view and text: at the heading, back to the same picture, through an assign, a drawer, `..` and a link of the file system, five kinds of failure | the file must be of the type `markdown`; other types are not handed to MultiView | |
 | Unknown schemes, bad targets (R4, R5) | Q | Q | Q | Q | `answers.sh`, view and text: not followed, and the window title says why | | |
 | Pointer, pressed state, target of a link | Q | Q | Q | Q | `answers.sh`: outlined and named in the window title under the pointer, inverted while held down | under the pointer only after a first click in the view: Intuition gives an inactive gadget no movements; not when shown as text | |
 
@@ -196,7 +196,7 @@ research 0001 asked of it for a reader of documents.
 | U19 | `native` drawn with `graphics.library` and system fonts: heading sizes, tables, code backgrounds, spacing | L | the figures of m68k; [approved](native-graphics.md) on 2026-12-24 | **closed 2026-12-24**: results accepted by the owner. [Pictures and checks](native-graphics.md) |
 | U3 | External links through `openurl.library` | M | | **done 2026-12-24**, [how](native-class.md#links-to-the-web-and-to-mail): only after a click or Return; `http`, `https`, `mailto`; address checked; without the library the user is told and nothing else changes |
 | U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | **done 2026-12-24**, [how](native-class.md#what-the-user-is-told): each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
-| U5 | Relative links to documents and parts of them, with the way back between documents | L | | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
+| U5 | Relative links to documents and parts of them, with the way back between documents | L | | **done 2026-12-24**, [how](native-class.md#links-to-other-documents): `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
 | U6 | Local pictures through the picture DataTypes, with a limit of size and alternative text in a frame | L | | `square.png` is drawn in its place, also after a new layout; missing, damaged and huge files show the alternative text; nothing is fetched from the network |
 | U7 | Search in the view, over the three commands MultiView already has | M | | **done 2026-12-24**, [how](native-class.md#search): finds across styles and lines, scrolls to it and selects it, next and previous, also when shown as text |
 | U14 | Footnotes, through `MD_FLAG_FOOTNOTES` of MD4C 0.6.0: the mark links to the note and the note back to the mark, also through the way back of U2 (Backspace), in the three profiles | M | U18 for `native` | `[^1]` is drawn as a mark and the notes at the end; both ways followed with mouse and keys; copies and saves keep the text; the conformance of the other examples does not change |
@@ -212,6 +212,7 @@ research 0001 asked of it for a reader of documents.
 | U13 | Colours for shell, ARexx, assembler and others | S each | shown without colours |
 | U15 | The gaps of MD4C in GFM | M | upstream, first in MD4C. The loss of table content is the first of them |
 | U16 | Source in memory, text added to an open document | L | no client has asked; `datatypes.library` would have to change |
+| | Ideas noted while the above was made, not planned: a relative link to a file that is no Markdown, opened by the program for its type; a link to a name with a volume | | refused for now, and the user is told why |
 
 Not planned, on purpose: running or interpreting HTML, fetching anything by
 itself, editing.
@@ -298,7 +299,7 @@ Five separate questions. None of them alone makes the product ready.
 | Question | Answer today |
 |---|---|
 | Architecture | settled: one DataType, three profiles, one compositor of the rich view (A1 to A4) |
-| Functions | not complete: U3 to U7 and U14 above |
+| Functions | not complete: U6 and U14 above |
 | Platforms | Linux and hosted AROS x86-64 only (A5) |
 | Robustness in production | blocked by FreeType without memory (F1 of the [upstream inventory](upstream-contributions.md#f-freetype-in-aros)) and by copying with several processors |
 | Contributions upstream | X1 is open as 2900, the rest is not sent. No function of the first release is blocked by one; D6 and D12 limit search of other types and Select All |

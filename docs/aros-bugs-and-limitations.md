@@ -179,6 +179,18 @@ say safely "I am gone" before the module is expunged.
   end of the clipboard process (`native/clip.c`) still relies on `Forbid()`:
   right with one processor, open with several. Nothing was tested on SMP.
 
+### DisplayBeep() in a gadget's method can stop two programs (seen)
+
+`DoGadgetMethodA()` and the input handler call a gadget with Intuition's
+`GadgetLock` held. `DisplayBeep()` then takes `WindowLock` and, in
+`RenderScreenBar()`, the locks of the layers before `GadgetLock`. Meanwhile
+`SetWindowTitles()` of another task holds the layers and waits for `GadgetLock`.
+MultiView stopped like this after a refused link, once in eight runs. Nothing in
+the Autodoc of `DisplayBeep()` warns of it.
+
+- **How we deal with it:** the class beeps from a process of its own. 24 runs
+  afterwards without a stop.
+
 ## Limitations
 
 ### No text search (read)

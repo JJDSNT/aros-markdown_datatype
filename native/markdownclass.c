@@ -74,6 +74,43 @@ static void NotifyBusy(Object *o, struct GadgetInfo *ginfo, BOOL busy)
 
 /* ---- the window title, where a DataType can tell the user something ---- */
 
+static void        Unlock(Class *cl, Object *o, struct GadgetInfo *ginfo);
+static const char *OpenRelative(Class *cl, Object *o, struct GadgetInfo *ginfo, const amdt_navigation *link);
+
+struct BeepJob
+{
+    struct MarkdownData *data;
+    struct Screen       *screen;
+};
+
+static void BeepProcess(const char *text, ULONG length)
+{
+    const struct BeepJob *job = (const struct BeepJob *)text;
+
+    DisplayBeep(job->screen);
+    job->data->beeping = FALSE;
+}
+
+/* Not in the method: that runs with Intuition's lock of the gadgets, and
+ * DisplayBeep() asks for those of the layers first, as does SetWindowTitles() of
+ * the application, which then both wait for ever. StopProcesses() waits for it. */
+static void Beep(Class *cl, Object *o, struct GadgetInfo *ginfo)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+    struct BeepJob      *job;
+
+    if (!ginfo || data->beeping || !(job = malloc(sizeof(*job))))
+        return;
+    job->data     = data;
+    job->screen   = ginfo->gi_Screen;
+    data->beeping = TRUE;
+    if (!RunLater(BeepProcess, "Markdown beep", (char *)job, sizeof(*job)))
+    {
+        data->beeping = FALSE;
+        free(job);
+    }
+}
+
 static ULONG Append(char *line, ULONG n, const char *text)
 {
     while (*text && n + 1 < TITLE_LENGTH)
@@ -113,9 +150,17 @@ static STRPTR PlainTitle(Class *cl, Object *o)
     STRPTR               name = NULL;
     ULONG                n;
 
-    GetDTAttrs(o, DTA_ObjName, (IPTR)&name, TAG_DONE);
-    if (!data->missing || !name)
+    if (data->moved)
+        name = data->path;
+    else
+        GetDTAttrs(o, DTA_ObjName, (IPTR)&name, TAG_DONE);
+    if (!name || (!data->missing && !data->moved))
         return name;
+    if (!data->missing)
+    {
+        line[Append(line, 0, strlen(name) < TITLE_LENGTH ? name : (STRPTR)FilePart(name))] = 0;
+        return SetTitle(data, line);
+    }
     n = Append(line, 0, FilePart(name));
     if (n > TITLE_LENGTH / 2)
         n = TITLE_LENGTH / 2;
@@ -152,6 +197,182 @@ static void SayTarget(Class *cl, Object *o, struct GadgetInfo *ginfo, ULONG node
     Say(cl, o, ginfo, amdt_action_describe(data->doc, node, line, sizeof(line)) ? line : NULL);
 }
 
+/* ---- other documents ---- */
+
+struct OpenJob
+{
+    Class           *cl;
+    Object          *object;
+    struct Window   *window;
+    BOOL             returning;
+    struct Document *document; /* NULL = failed */
+    LONG             error;
+    char             shown[TITLE_LENGTH / 2]; /* for the user, ISO-8859-1 */
+    char             part[PATH_LENGTH];       /* "#heading", or "" */
+    char             path[PATH_LENGTH], other[PATH_LENGTH]; /* with the letters in UTF-8, in ISO-8859-1 */
+};
+
+/* On its own process, as DOS must not be called on input.device, where a click
+ * arrives. The object waits for its end in StopProcesses(). */
+static void OpenProcess(const char *text, ULONG length)
+{
+    struct OpenJob      *job  = (struct OpenJob *)text;
+    struct MarkdownData *data = INST_DATA(job->cl, job->object);
+    struct dtTrigger     here;
+
+    data->opener = FindTask(NULL);
+    if (!data->leaving)
+        job->document = LoadDocument(job->path, &job->error);
+    if (!data->leaving && !job->document && job->error == ERROR_OBJECT_NOT_FOUND && job->other[0])
+        job->document = LoadDocument(job->other, &job->error);
+    if (!data->leaving)
+    {
+        memset(&here, 0, sizeof(here));
+        here.MethodID = DTM_TRIGGER;
+        data->arrived = job;
+        DoDTMethodA(job->object, job->window, NULL, (Msg)&here);
+        data->arrived = NULL;
+    }
+    FreeDocument(job->document);
+    Forbid();
+    data->opener  = NULL;
+    data->opening = FALSE;
+    Permit();
+}
+
+/* Takes the job; FALSE: it could not start. */
+static BOOL StartOpening(Class *cl, Object *o, struct GadgetInfo *ginfo, struct OpenJob *job)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+
+    job->cl       = cl;
+    job->object   = o;
+    job->window   = ginfo->gi_Window;
+    data->opening = TRUE;
+    if (RunLater(OpenProcess, "Markdown document", (char *)job, sizeof(*job)))
+    {
+        NotifyBusy(o, ginfo, TRUE);
+        return TRUE;
+    }
+    data->opening = FALSE;
+    free(job);
+    return FALSE;
+}
+
+/* One document at a time: another link waits for nobody, it is not followed. */
+static BOOL Opening(struct MarkdownData *data)
+{
+    return data->opening || data->next;
+}
+
+/* Why the link cannot be followed, or NULL. The caller holds si_Lock. */
+static const char *OpenRelative(Class *cl, Object *o, struct GadgetInfo *ginfo, const amdt_navigation *link)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+    struct OpenJob      *job;
+    amdt_view            part, v = link->target;
+    amdt_status          status;
+    ULONG                n = 0;
+    size_t               count;
+
+    if (Opening(data))
+        return NULL;
+    if (!data->path[0])
+        return "this document is not from a file";
+    if (!ginfo || !ginfo->gi_Window || !(job = calloc(1, sizeof(*job))))
+        return "memory is short";
+    status = amdt_action_path(link, data->path, FALSE, job->path, PATH_LENGTH, &part);
+    if (status == AMDT_OK && (amdt_action_path(link, data->path, TRUE, job->other, PATH_LENGTH, &part) != AMDT_OK ||
+                              !strcmp(job->path, job->other)))
+        job->other[0] = 0;
+    if (status == AMDT_OK && part.length >= PATH_LENGTH)
+        status = AMDT_LIMIT;
+    if (status != AMDT_OK)
+    {
+        free(job);
+        return status == AMDT_LIMIT ? "the name is too long" : "this is no name of a file here";
+    }
+    memcpy(job->part, part.data, part.length);
+    while (v.length && n + 5 < sizeof(job->shown))
+    {
+        size_t used = amdt_text_unit(v.data, v.length, job->shown + n, &count);
+
+        n        += count;
+        v.data   += used;
+        v.length -= used;
+    }
+    return StartOpening(cl, o, ginfo, job) ? NULL : "memory is short";
+}
+
+/* To the document before this one; FALSE: there is none. The caller holds
+ * si_Lock. */
+static BOOL GoBack(Class *cl, Object *o, struct GadgetInfo *ginfo)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+    struct OpenJob      *job;
+    const char          *name;
+
+    if (!data->visits)
+        return FALSE;
+    if (Opening(data) || !ginfo || !ginfo->gi_Window)
+        return TRUE;
+    if (!(job = calloc(1, sizeof(*job))))
+    {
+        Beep(cl, o, ginfo);
+        return TRUE;
+    }
+    strcpy(job->path, data->visit[data->visits - 1]->path);
+    name = (const char *)FilePart(job->path);
+    strncpy(job->shown, name, sizeof(job->shown) - 1);
+    job->returning = TRUE;
+    if (!StartOpening(cl, o, ginfo, job))
+        Beep(cl, o, ginfo);
+    return TRUE;
+}
+
+/* What the process hands over: shown by the next layout, or the user is told. */
+static void Arrive(Class *cl, Object *o, struct GadgetInfo *ginfo)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    struct OpenJob       *job  = data->arrived;
+    char                  why[80] = "it is no Markdown document", line[TITLE_LENGTH];
+    ULONG                 n;
+
+    if (data->leaving)
+        return;
+    ObtainSemaphore(&si->si_Lock);
+    if (job->document && ginfo)
+    {
+        struct gpLayout layout;
+        amdt_view       part = { job->part, strlen(job->part) };
+
+        data->next      = job->document;
+        data->returning = job->returning;
+        data->heading   = part.length ? amdt_action_heading(job->document->doc, part) : 0;
+        job->document   = NULL;
+
+        layout.MethodID    = GM_LAYOUT;
+        layout.gpl_GInfo   = ginfo;
+        layout.gpl_Initial = FALSE;
+        DoAsyncLayout(o, &layout);
+    }
+    else
+    {
+        if (job->error && job->error < DTERROR_UNKNOWN_DATATYPE)
+            Fault(job->error, NULL, why, sizeof(why) - 30);
+        n = Append(line, 0, job->returning ? "Cannot go back, " : "Not followed, ");
+        n = Append(line, n, why);
+        n = Append(line, n, ": ");
+        Append(line, n, job->shown);
+        data->message = TRUE;
+        NotifyBusy(o, ginfo, FALSE);
+        Say(cl, o, ginfo, line);
+        Beep(cl, o, ginfo);
+    }
+    Unlock(cl, o, ginfo);
+}
+
 /* A followed link that leads out of the document, or nowhere: opened, or the
  * user is told why not. FALSE: nothing was said. */
 static BOOL Leave(Class *cl, Object *o, struct GadgetInfo *ginfo, const amdt_navigation *link)
@@ -163,7 +384,12 @@ static BOOL Leave(Class *cl, Object *o, struct GadgetInfo *ginfo, const amdt_nav
     size_t               count;
     amdt_view            v = link->target;
 
-    if (!why && (link->kind != AMDT_NAV_EXTERNAL || OpenLink(link)))
+    if (!why && link->kind == AMDT_NAV_RELATIVE)
+    {
+        if (!(why = OpenRelative(cl, o, ginfo, link)))
+            return TRUE;
+    }
+    else if (!why && (link->kind != AMDT_NAV_EXTERNAL || OpenLink(link)))
         return FALSE;
     n = Append(line, 0, "Not followed, ");
     n = Append(line, n, why ? why : "memory is short");
@@ -179,8 +405,7 @@ static BOOL Leave(Class *cl, Object *o, struct GadgetInfo *ginfo, const amdt_nav
     line[n] = 0;
     data->message = TRUE;
     Say(cl, o, ginfo, line);
-    if (ginfo)
-        DisplayBeep(ginfo->gi_Screen);
+    Beep(cl, o, ginfo);
     return TRUE;
 }
 
@@ -200,8 +425,8 @@ static void SayCopied(Class *cl, Object *o, struct GadgetInfo *ginfo, BOOL done,
         Append(line, 0, "Not copied, the clipboard did not take it");
     data->message = TRUE;
     Say(cl, o, ginfo, line);
-    if (!done && ginfo)
-        DisplayBeep(ginfo->gi_Screen);
+    if (!done)
+        Beep(cl, o, ginfo);
 }
 
 static int Cancelled(void *unused)
@@ -340,6 +565,198 @@ static amdt_status RebuildLines(Class *cl, Object *o, struct List *linelist,
     return AMDT_OK;
 }
 
+/* How the document is shown, to come back to it; NULL if memory is short. */
+static struct Visit *Remember(struct MarkdownData *data, struct DTSpecialInfo *si)
+{
+    struct Visit *visit = calloc(1, sizeof(*visit));
+    ULONG         i;
+
+    if (!visit)
+        return NULL;
+    strcpy(visit->path, data->path);
+    if ((visit->rich = data->view != NULL))
+        ViewHistory(data->view, &visit->history);
+    else if (data->lines)
+    {
+        const amdt_textrows *rows = &data->lines->rows;
+
+        visit->width = data->width;
+        visit->focus = data->focus;
+        visit->top   = si->si_TopVert;
+        visit->left  = si->si_TopHoriz;
+        visit->backs = data->backs;
+        memcpy(visit->back, data->back, sizeof(visit->back));
+        for (i = 0; i < rows->run_count; i++)
+            if ((LONG)rows->runs[i].row >= visit->top && rows->runs[i].block != AMDT_NONE)
+            {
+                visit->block = rows->runs[i].block;
+                break;
+            }
+    }
+    return visit;
+}
+
+/* The row of the text to begin with. */
+static void ArriveText(struct MarkdownData *data, struct DTSpecialInfo *si, struct TextFont *font, ULONG width, ULONG height,
+                       const struct Visit *to, ULONG heading)
+{
+    const amdt_textrows *rows = &data->lines->rows;
+    uint32_t             row = 0;
+    ULONG                i, block;
+
+    si->si_TopHoriz = 0;
+    if (to && !to->rich && to->width == data->width)
+    {
+        row             = to->top;
+        si->si_TopHoriz = to->left;
+        if (to->focus < amdt_node_count(data->doc))
+            data->focus = to->focus;
+        data->backs = to->backs;
+        memcpy(data->back, to->back, sizeof(data->back));
+    }
+    else if (to)
+    {
+        block = to->rich ? to->history.top.node : to->block;
+        for (i = 0; i < rows->run_count; i++)
+            if (rows->runs[i].block != AMDT_NONE && rows->runs[i].block <= block)
+                row = rows->runs[i].row;
+    }
+    else if (heading == AMDT_NONE || !amdt_textrows_anchor_row(rows, heading, &row))
+        row = 0;
+    si->si_TopVert   = row;
+    si->si_VertUnit  = font->tf_YSize;
+    si->si_HorizUnit = font->tf_XSize;
+    /* The superclass limits the position by these, not by those of the document
+     * that goes. */
+    si->si_TotVert   = rows->rows;
+    si->si_VisVert   = height / si->si_VertUnit;
+    si->si_TotHoriz  = (rows->width + si->si_HorizUnit - 1) / si->si_HorizUnit;
+    si->si_VisHoriz  = width / si->si_HorizUnit;
+}
+
+/* Shows data->next in place of the document. This is ready before that goes:
+ * if it fails the old one stays, and with AMDT_CANCELLED the next layout tries
+ * again. The caller holds si_Lock. */
+static amdt_status Exchange(Class *cl, Object *o, struct GadgetInfo *ginfo, struct List *linelist, struct TextFont *font,
+                            ULONG width, ULONG height, BOOL cancellable)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    struct Document      *next = data->next;
+    struct MarkdownView  *view = NULL;
+    struct MarkdownLines *lines = NULL;
+    struct Visit         *from = NULL, *to = data->returning && data->visits ? data->visit[data->visits - 1] : NULL;
+    amdt_document        *doc = data->doc;
+    ULONG                 backs = data->backs;
+    STRPTR                buffer = NULL;
+    amdt_status           status = AMDT_LIMIT;
+
+    if (!to && !(from = Remember(data, si)))
+        return AMDT_OUT_OF_MEMORY;
+    if (!data->failed)
+        status = ViewLayout(&view, next->doc, ginfo ? ginfo->gi_Screen : NULL, font, 0, 0, width, height, cancellable);
+    if (status == AMDT_OK)
+    {
+        amdt_viewer_history place;
+
+        if (to && !to->rich)
+        {
+            memset(&place, 0, sizeof(place)); /* of width 0: found again by its block */
+            place.count           = 1;
+            place.place[0].anchor = AMDT_NONE;
+            place.top.node        = to->block;
+        }
+        status = ViewArrive(view, data->heading == AMDT_NONE ? 0 : data->heading, !to ? NULL : to->rich ? &to->history : &place);
+        if (status != AMDT_OK)
+        {
+            ViewFree(view);
+            view = NULL;
+        }
+    }
+    if (status != AMDT_OK && status != AMDT_CANCELLED)
+    {
+        data->doc   = next->doc;
+        data->backs = 0;
+        status      = RebuildLines(cl, o, linelist, font, width, cancellable);
+    }
+    if (status != AMDT_OK)
+    {
+        data->doc   = doc;
+        data->backs = backs;
+        free(from);
+        return status;
+    }
+
+    ViewFree(data->view);
+    data->view   = view;
+    data->failed = FALSE;
+    data->focus  = data->linking = AMDT_NONE;
+    data->parts  = 0;
+    data->backs  = 0;
+    if (view)
+    {
+        struct dtGeneral clear;
+
+        clear.MethodID  = DTM_CLEARSELECTED;
+        clear.dtg_GInfo = NULL;
+        DoSuperMethodA(cl, o, (Msg)&clear);
+    }
+    else
+    {
+        ArriveText(data, si, font, width, height, to, data->heading);
+        SetAttrs(o, DTA_TopVert, si->si_TopVert, DTA_TopHoriz, si->si_TopHoriz, TAG_DONE);
+    }
+
+    /* `next` becomes the document that goes, once nobody reads it. */
+    GetDTAttrs(o, TDTA_Buffer, (IPTR)&buffer, TAG_DONE);
+    strcpy(data->path, next->path);
+    Forbid();
+    SetAttrs(o, TDTA_Buffer, (IPTR)next->buffer, TDTA_BufferLen, next->length, TAG_DONE);
+    data->doc    = next->doc;
+    next->doc    = doc;
+    next->buffer = buffer;
+    if (view)
+    {
+        NewList(linelist);
+        lines       = data->lines;
+        data->lines = NULL;
+        data->width = 0;
+    }
+    if (data->readers)
+    {
+        if (lines)
+        {
+            lines->next   = data->retired;
+            data->retired = lines;
+            lines         = NULL;
+        }
+        next->next = data->left;
+        data->left = next;
+        next       = NULL;
+    }
+    Permit();
+    FreeLines(lines);
+    FreeDocument(next);
+    data->next  = NULL;
+    data->moved = TRUE;
+
+    if (to)
+    {
+        data->visits--;
+        free(to);
+    }
+    else
+    {
+        if (data->visits == VISITS)
+        {
+            free(data->visit[0]);
+            memmove(data->visit, data->visit + 1, --data->visits * sizeof(data->visit[0]));
+        }
+        data->visit[data->visits++] = from;
+    }
+    return AMDT_OK;
+}
+
 /* Releases si_Lock. A GM_RENDER that found it taken drew nothing: ask for
  * another one.
  *
@@ -407,6 +824,8 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
     amdt_status           status = AMDT_LIMIT;
     ULONG                 width, height, vunit, hunit, nominalv, nominalh, missed;
     struct MarkdownView  *before;
+    amdt_status           exchanged = AMDT_LIMIT;
+    const char           *news = NULL;
 
     if (GetDTAttrs(o, DTA_TextFont,  (IPTR)&font,
                       DTA_Domain,    (IPTR)&domain,
@@ -426,7 +845,23 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
 
     /* Positions change their unit between view and text. */
     before = data->view;
-    if (data->failed)
+    if (data->next)
+    {
+        exchanged = Exchange(cl, o, msg->gpl_GInfo, linelist, font, width, height, cancellable);
+        if (exchanged == AMDT_OK && data->heading == AMDT_NONE)
+            news = "Opened, but no heading there has the name asked for";
+        else if (exchanged != AMDT_OK && exchanged != AMDT_CANCELLED)
+        {
+            FreeDocument(data->next);
+            data->next = NULL;
+            news       = "Not followed, memory is short";
+        }
+    }
+    if (exchanged == AMDT_OK)
+        status = data->view ? AMDT_OK : AMDT_LIMIT;
+    else if (exchanged == AMDT_CANCELLED)
+        status = AMDT_CANCELLED;
+    else if (data->failed)
         data->failed = FALSE;
     else
         status = ViewLayout(&data->view, data->doc, msg->gpl_GInfo ? msg->gpl_GInfo->gi_Screen : NULL, font,
@@ -511,9 +946,9 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
 
         data->missing = data->view ? ViewMissing(data->view) : amdt_text_missing(data->doc);
         data->told    = 0;
-        data->message = FALSE;
+        data->message = news != NULL;
         for (i = 0; tags[i].ti_Tag != DTA_Title; i++);
-        tags[i].ti_Data = (IPTR)PlainTitle(cl, o);
+        tags[i].ti_Data = (IPTR)(news ? SetTitle(data, news) : PlainTitle(cl, o));
         if (!data->view && si->si_VertUnit != (LONG)vunit)
             SetAttrs(o, DTA_TopVert, range.top, DTA_TopHoriz, range.left, TAG_DONE); /* was in the view's unit */
         si->si_VertUnit  = vunit;
@@ -769,6 +1204,8 @@ static void HandleText(Class *cl, Object *o, struct GadgetInfo *ginfo, enum View
             if (left > last)
                 left = last;
         }
+        else if (GoBack(cl, o, ginfo))
+            return;
         else
             top = top > visible ? top - visible : 0; /* a page up, as the key does without this class */
         ShowText(o, ginfo, top, left);
@@ -946,8 +1383,11 @@ static void Handle(Class *cl, Object *o, struct GadgetInfo *ginfo, enum ViewInpu
 {
     struct MarkdownData *data = INST_DATA(cl, o);
     struct ViewResult    result;
-    amdt_status          status = ViewHandle(data->view, input, x, y, &result);
+    amdt_status          status;
 
+    if (input == VIEW_BACK && !ViewCanBack(data->view) && GoBack(cl, o, ginfo))
+        return;
+    status = ViewHandle(data->view, input, x, y, &result);
     Finish(cl, o, ginfo, input, status, &result);
 }
 
@@ -1006,8 +1446,8 @@ static void Search(Class *cl, Object *o, struct GadgetInfo *ginfo, LONG directio
     }
     memset(&found, 0, sizeof(found));
     memset(&from, 0, sizeof(from));
-    from.document = data->doc;
     ObtainSemaphore(&si->si_Lock);
+    from.document = data->doc;
     if (data->view)
         status = ViewPlace(data->view, &from);
     else if (!data->lines)
@@ -1042,8 +1482,8 @@ static void Search(Class *cl, Object *o, struct GadgetInfo *ginfo, LONG directio
                                      direction > 0 ? "Found, from the start again: " : "Found, from the end again: "), data->search);
         data->message = TRUE;
         Say(cl, o, ginfo, line);
-        if ((status != AMDT_OK || !found.document) && ginfo)
-            DisplayBeep(ginfo->gi_Screen);
+        if (status != AMDT_OK || !found.document)
+            Beep(cl, o, ginfo);
     }
     else if (!data->view)
         SayTarget(cl, o, ginfo, 0, TRUE);
@@ -1057,7 +1497,7 @@ struct SearchJob
     struct Window *window;
 };
 
-/* On its own process; the object waits for its end in StopSearch(). What was
+/* On its own process; the object waits for its end in StopProcesses(). What was
  * asked for goes back as a method: only then is there a GadgetInfo to draw
  * with, as Intuition uses one RastPort for those of all windows. */
 static void SearchProcess(const char *text, ULONG length)
@@ -1114,14 +1554,18 @@ static void AskAndSearch(Class *cl, Object *o, struct GadgetInfo *ginfo)
         free(job);
     }
     data->searching = FALSE;
-    DisplayBeep(ginfo->gi_Screen);
+    Beep(cl, o, ginfo);
 }
 
-/* On the way out of the window, or of the world. */
-static void StopSearch(struct MarkdownData *data)
+/* On the way out of the window, or of the world. A document that is being read
+ * is waited for. */
+static void StopProcesses(Class *cl, Object *o)
 {
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+
     data->leaving = TRUE;
-    while (data->searching)
+    while (data->searching || data->opening || data->beeping)
     {
         Forbid();
         if (data->searcher)
@@ -1129,6 +1573,8 @@ static void StopSearch(struct MarkdownData *data)
         Permit();
         Delay(2);
     }
+    while (si->si_Flags & DTSIF_LAYOUTPROC) /* of the document that arrived last */
+        Delay(2);
     data->leaving = FALSE;
 }
 
@@ -1294,6 +1740,8 @@ IPTR Markdown__OM_NEW(Class *cl, Object *o, struct opSet *msg)
                   TDTA_BufferLen, (IPTR)&length,
                   TAG_DONE);
 
+    if (GetTagData(DTA_SourceType, DTST_FILE, msg->ops_AttrList) == DTST_FILE)
+        FullName((const char *)GetTagData(DTA_Name, 0, msg->ops_AttrList), data->path);
     status = amdt_text_parse(buffer, buffer ? length : 0, &data->doc);
     if (status == AMDT_OK)
         return (IPTR)o;
@@ -1310,7 +1758,7 @@ IPTR Markdown__OM_DISPOSE(Class *cl, Object *o, Msg msg)
     struct List         *linelist = NULL;
 
     ClipForget(o);
-    StopSearch(data);
+    StopProcesses(cl, o);
     /* The list is in the superclass data, its nodes are ours. */
     if (GetDTAttrs(o, TDTA_LineList, (IPTR)&linelist, TAG_DONE) && linelist)
         NewList(linelist);
@@ -1318,6 +1766,9 @@ IPTR Markdown__OM_DISPOSE(Class *cl, Object *o, Msg msg)
     FreeLines(data->lines);
     FreeLines(data->retired);
     amdt_free(data->doc);
+    FreeDocument(data->next);
+    while (data->visits)
+        free(data->visit[--data->visits]);
 
     return DoSuperMethodA(cl, o, msg);
 }
@@ -1326,7 +1777,7 @@ IPTR Markdown__OM_DISPOSE(Class *cl, Object *o, Msg msg)
 IPTR Markdown__DTM_REMOVEDTOBJECT(Class *cl, Object *o, Msg msg)
 {
     ClipForget(o);
-    StopSearch(INST_DATA(cl, o));
+    StopProcesses(cl, o);
     return DoSuperMethodA(cl, o, msg);
 }
 
@@ -1392,6 +1843,11 @@ IPTR Markdown__DTM_TRIGGER(Class *cl, Object *o, struct dtTrigger *msg)
     struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
     enum ViewInput        input;
 
+    if (data->arrived && data->opener == FindTask(NULL))
+    {
+        Arrive(cl, o, msg->dtt_GInfo);
+        return TRUE;
+    }
     switch (msg->dtt_Function & STMF_METHOD_MASK)
     {
     case STM_NEXT_FIELD:     input = VIEW_NEXT;     break;
@@ -1443,31 +1899,50 @@ IPTR Markdown__DTM_ASYNCLAYOUT(Class *cl, Object *o, struct gpLayout *msg)
     return Layout(cl, o, msg, TRUE);
 }
 
+/* While the document and its lines are read without si_Lock, what is replaced is
+ * kept. */
+static void BeginRead(struct MarkdownData *data)
+{
+    Forbid();
+    data->readers++;
+    Permit();
+}
+
+static void EndRead(struct MarkdownData *data)
+{
+    struct MarkdownLines *lines = NULL;
+    struct Document      *left = NULL, *next;
+
+    Forbid();
+    if (!--data->readers)
+    {
+        lines         = data->retired;
+        data->retired = NULL;
+        left          = data->left;
+        data->left    = NULL;
+    }
+    Permit();
+    FreeLines(lines);
+    for (; left; left = next)
+    {
+        next = left->next;
+        FreeDocument(left);
+    }
+}
+
 /* The superclass reads the line list, possibly on another process, while a
  * layout may replace it. Holding si_Lock all that time would stop the application
  * at its next layout until the printer is done. */
 static IPTR ReadLines(Class *cl, Object *o, Msg msg)
 {
-    struct MarkdownData  *data = INST_DATA(cl, o);
-    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
-    struct MarkdownLines *unused = NULL;
-    IPTR                  retval;
+    struct MarkdownData *data = INST_DATA(cl, o);
+    IPTR                 retval;
 
-    ObtainSemaphore(&si->si_Lock);
-    data->readers++;
-    Unlock(cl, o, ((struct dtGeneral *)msg)->dtg_GInfo);
-
+    BeginRead(data);
     NeedLines(cl, o, ((struct dtGeneral *)msg)->dtg_GInfo);
     retval = DoSuperMethodA(cl, o, msg);
 
-    ObtainSemaphore(&si->si_Lock);
-    if (!--data->readers)
-    {
-        unused        = data->retired;
-        data->retired = NULL;
-    }
-    Unlock(cl, o, ((struct dtGeneral *)msg)->dtg_GInfo);
-    FreeLines(unused);
+    EndRead(data);
 
     return retval;
 }
@@ -1511,24 +1986,26 @@ IPTR Markdown__DTM_CLEARSELECTED(Class *cl, Object *o, struct dtGeneral *msg)
     return 1;
 }
 
-/* The whole document, extracted like a selection. No lock: the document does
- * not change. NULL if memory is short. */
+/* The whole document, extracted like a selection. NULL if memory is short. */
 static char *WholeText(Class *cl, Object *o, ULONG *length)
 {
     struct MarkdownData *data = INST_DATA(cl, o);
+    amdt_document       *doc;
     amdt_selection       all;
     size_t               size = 0;
-    char                *text;
+    char                *text = NULL;
 
-    if (amdt_selection_all(data->doc, &all) != AMDT_OK ||
-        (all.document && amdt_selection_copy(data->doc, &all, NULL, 0, &size) != AMDT_OK) ||
-        size > MAX_TEXT || !(text = malloc(size + 1)))
-        return NULL;
-    if (all.document && amdt_selection_copy(data->doc, &all, text, size + 1, &size) != AMDT_OK)
+    BeginRead(data);
+    doc = data->doc;
+    if (amdt_selection_all(doc, &all) == AMDT_OK &&
+        (!all.document || amdt_selection_copy(doc, &all, NULL, 0, &size) == AMDT_OK) &&
+        size <= MAX_TEXT && (text = malloc(size + 1)) &&
+        all.document && amdt_selection_copy(doc, &all, text, size + 1, &size) != AMDT_OK)
     {
         free(text);
-        return NULL;
+        text = NULL;
     }
+    EndRead(data);
     *length = size;
     return text;
 }
@@ -1553,12 +2030,18 @@ IPTR Markdown__DTM_COPY(Class *cl, Object *o, struct dtGeneral *msg)
 /* Raw is the selected text, or the source; IFF is FTXT. */
 IPTR Markdown__DTM_WRITE(Class *cl, Object *o, struct dtWrite *msg)
 {
-    ULONG length;
-    char *text = msg->dtw_FileHandle ? Selected(cl, o, msg->dtw_GInfo, &length) : NULL;
-    IPTR  retval;
+    struct MarkdownData *data = INST_DATA(cl, o);
+    ULONG                length;
+    char                *text = msg->dtw_FileHandle ? Selected(cl, o, msg->dtw_GInfo, &length) : NULL;
+    IPTR                 retval;
 
     if (!text && (msg->dtw_Mode == DTWM_RAW || !msg->dtw_FileHandle))
-        return DoSuperMethodA(cl, o, (Msg)msg); /* the source */
+    {
+        BeginRead(data);
+        retval = DoSuperMethodA(cl, o, (Msg)msg); /* the source */
+        EndRead(data);
+        return retval;
+    }
     if (!text && !(text = WholeText(cl, o, &length)))
         return FALSE;
     if (msg->dtw_Mode == DTWM_RAW)

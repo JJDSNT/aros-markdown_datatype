@@ -11,6 +11,8 @@ Date: 2026-12-19. Measured on hosted x86-64 AROS only.
 | `native/viewinput.h` | mouse, keys and selection, the same for both views |
 | `native/clip.c` | clipboard and IFF FTXT |
 | `native/link.c` | links to the web and to mail |
+| `native/document.c` | reads another document |
+| `native/search.c` | the window that asks what to search for |
 | `native/memory.c` | allocation for the class and the libraries, budget |
 | `native/libc.c` | runtime functions that must not come from AROS libraries: [why](c-runtime-in-modules.md) |
 
@@ -67,7 +69,7 @@ With any client, in the rich view and, for links, when shown as text:
 | `STM_ACTIVATE_FIELD` | follows the link or copies the code | Return |
 | `STM_SEARCH` | asks what to [search](#search) for | in the Text menu |
 | `STM_SEARCH_NEXT`, `STM_SEARCH_PREV` | the next or previous place; asks if nothing was asked for yet | in the Text menu |
-| `STM_RETRACE` | back to the place before the last link followed, outline included; with nothing to return to, a page up | Backspace |
+| `STM_RETRACE` | back to the place before the last link followed, outline included, also in the document before; with nothing to return to, a page up | Backspace |
 
 The class announces these seven, and through `DTA_Methods` copy, clear,
 write, print and trigger, in the three profiles. It does not pass on
@@ -100,6 +102,38 @@ that has one of these, encoded or not: a subject ending in `%2A` would open the
 quotes around the next field. Quotes, backslashes, control characters, user names
 in the address and other schemes were refused before. The limit is 2048
 characters.
+
+### Links to other documents
+
+A link such as `other.md`, `drawer/other.md#part` or `../index.md` opens that
+document in the same object, in the three profiles, also when shown as text. The
+class changes its document, as AmigaGuide does, so any client gets this without
+a change; the window title has the new name. Backspace returns to the document
+before, at the same place. Sixteen documents are kept, by name and place only:
+the file is read again.
+
+The document that is shown goes only when the other is read, parsed and laid
+out. If any of that fails it stays, and the title says why: not found, no
+Markdown, no name of a file, too long, no memory. If only the heading is missing
+the document opens at its start and the title says so.
+
+`amdt_action_path()` makes the name, and never leaves the volume or assign of the
+document that has the link:
+
+- the link starts at the drawer of the document, by its name: through `DOCS:x.md`
+  it starts at `DOCS:`, and behind a link of the file system at the drawer where
+  that link is. `..` above the root is refused;
+- `%20` and the like are decoded, but not into `:` or `/`. A name with letters
+  beyond ASCII is tried in UTF-8, then in ISO-8859-1;
+- links that begin with `/` or name a volume (`RAM:x.md`) are refused, as is any
+  file that is not of the type `markdown`. So a document cannot make the machine
+  open devices or other programs.
+
+The file is read on a process of its own (`document.c`), since a click arrives on
+`input.device`, which must not wait for a disk. One link at a time; while it is
+read the pointer is busy. The document goes to the object by `DTM_TRIGGER`, and
+the next layout puts it in place under `si_Lock`. Whoever still prints or saves
+the old one keeps it until the end.
 
 After a click in the rich view the object stays active, and keeps from the
 keyboard only what changes the selection: Shift with a cursor key extends it
@@ -207,6 +241,11 @@ would show those programs two wrong characters for each accent.
 - **Without `si_Lock`** only `rich` is read, to choose the path.
 - **Memory:** blocks of 64 KB or more are refused if less than an eighth of the
   memory would stay free. A refused allocation invalidates the result.
+
+- **No `DisplayBeep()` in a method.** A method called through Intuition has its
+  lock of the gadgets, and `DisplayBeep()` asks for that of the layers;
+  `SetWindowTitles()` of the application takes them in the other order, and both
+  wait for ever (seen once in eight runs). `Beep()` leaves it to a process.
 
 These follow from reading the code and from tests on one processor. SMP was not
 tested; the end of the clipboard process is known not to be safe there.

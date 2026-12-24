@@ -6,6 +6,7 @@
 #include <intuition/screens.h>
 
 #include "amdt.h"
+#include "amdt_controller.h"
 #include "amdt_action.h"
 
 /* The view of one object: the portable viewer, drawn by Cairo (view.c) or by
@@ -60,6 +61,11 @@ void        ViewGetRange(struct MarkdownView *view, struct ViewRange *range);
 /* update: the window still shows what the last call drew. */
 amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LONG y, LONG top, LONG left, BOOL update);
 amdt_status ViewHandle(struct MarkdownView *view, enum ViewInput input, LONG x, LONG y, struct ViewResult *result);
+/* A document that is shown again: how it was left. ViewArrive() after
+ * ViewLayout(); history NULL: at this heading, 0 = the start. */
+void        ViewHistory(struct MarkdownView *view, amdt_viewer_history *history);
+amdt_status ViewArrive(struct MarkdownView *view, ULONG heading, const amdt_viewer_history *history);
+BOOL        ViewCanBack(struct MarkdownView *view);
 /* Where a search goes on from, and showing and selecting what it found. */
 amdt_status ViewPlace(struct MarkdownView *view, amdt_selection *place);
 amdt_status ViewShow(struct MarkdownView *view, const amdt_selection *found, struct ViewResult *result);

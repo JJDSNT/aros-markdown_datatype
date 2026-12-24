@@ -319,7 +319,7 @@ def check_answers(run, profiles):
             want = {"start": plain, "pressed": first, "dragged": plain, "tab": first,
                     "missing": refused + "no heading has this name: #missing",
                     "script": refused + "this kind of address is not allowed: javascript:alert(1)",
-                    "file": refused + "links to other files are not supported: other.md",
+                    "file": refused + "object not found: other.md",
                     "inside": "Link: #part", "back": "Link: #part", "next": first, "all": r"Copied \d+ characters"}
             if m == "view":
                 want |= {"active": plain, "over": first, "off": plain, "dragged": r"Copied \d+ characters", "code": "Copy this code", "copied": "Copied 7 characters",
@@ -359,6 +359,37 @@ def check_search(run, profiles):
             results.append(good)
             print(f"{'PASS' if good else 'FAIL'} {p} {m}: what is found is drawn as selected, and the same when found again{'' if good else ': ' + str(look)}")
     print(f"{sum(results)}/{len(results)} search checks passed")
+    return not results or not all(results)
+
+
+def check_documents(run, modes, profiles):
+    """Titles and looks of MultiView after each link to another document, and back."""
+    results = []
+    no = "Not followed, "
+    index, other = "DOCS:index.md", "DOCS:sub/other.md"
+    want = {"start": index, "second": other, "othertab": "Link: ../index.md", "up": index, "top": other, "back": index, "missing": no + "object not found: nowhere.md",
+            "notes": no + "it is no Markdown document: notes.txt", "none": "Opened, but no heading there has the name asked for", "again": index,
+            "latin": "DOCS:l\xedngua x.md", "home": index, "above": no + "this is no name of a file here: ../../x.md",
+            "volume": no + "this kind of address is not allowed: RAM:x.md", "copy": "Index", "closed": "1",
+            "cd-start": "other.md", "cd-up": ".*:docs/index.md", "cd-copy": "Index", "cd-closed": "1",
+            "link-beside": ".*:docs/beside.md", "link-copy": "Beside the link", "link-closed": "1"}
+    for p in profiles:
+        path = run / p / "upper" / "out" / "moves.txt"
+        rows = [l.split("\t") for l in path.read_text(encoding="latin-1").splitlines()] if path.exists() else []
+        got, looks = {r[0]: r[1] for r in rows if len(r) == 3}, {r[0]: r[2] for r in rows if len(r) == 3}
+        for m in modes.split():
+            wrong = {k: got.get(f"{m}-{k}", "missing") for k, v in want.items()
+                     if not re.fullmatch(v if v.startswith(".*") else re.escape(v), got.get(f"{m}-{k}", ""))}
+            results.append(not wrong)
+            print(f"{'PASS' if not wrong else 'FAIL'} {p} {m}: opened, told and copied at {len(want)} steps{': ' + str(wrong) if wrong else ''}")
+            look = lambda k: looks.get(f"{m}-{k}", k)
+            for what, good in (("back is the same picture, of either document", look("tab") == look("back") and look("othertab") == look("top") and
+                                (got.get("text-first") == "Link: #part" if m == "text" else look("first") == look("start"))),
+                               ("at the heading, and at the start without one", look("second") not in (look("none"), look("start"), look("tab")) and look("up") == look("start")),
+                               ("what fails leaves the document", len({look("missing"), look("tab"), look("second")}) == 3 and look("volume") not in (look("second"), look("start")))):
+                results.append(good)
+                print(f"{'PASS' if good else 'FAIL'} {p} {m}: {what}{'' if good else ': ' + str({k: look(k) for k in ('start', 'tab', 'second', 'othertab', 'up', 'top', 'back', 'missing', 'none', 'volume', 'first')})}")
+    print(f"{sum(results)}/{len(results)} document checks passed")
     return not results or not all(results)
 
 
@@ -544,6 +575,8 @@ if __name__ == "__main__":
         sys.exit(check_rich(pathlib.Path(sys.argv[2]), *sys.argv[3:]))
     if len(sys.argv) >= 4 and sys.argv[1] == "checkanswers":
         sys.exit(check_answers(pathlib.Path(sys.argv[2]), sys.argv[3:]))
+    if len(sys.argv) >= 5 and sys.argv[1] == "checkdocuments":
+        sys.exit(check_documents(pathlib.Path(sys.argv[2]), sys.argv[3], sys.argv[4:]))
     if len(sys.argv) >= 4 and sys.argv[1] == "checksearch":
         sys.exit(check_search(pathlib.Path(sys.argv[2]), sys.argv[3:]))
     if len(sys.argv) >= 4 and sys.argv[1] == "checklinks":

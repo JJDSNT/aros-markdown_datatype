@@ -1690,6 +1690,18 @@ static int wait_window(const char *text)
     return found ? 0 : 10;
 }
 
+/* Its title may be an answer to the user, so the window itself. */
+static int is_open(struct Window *wanted)
+{
+    struct Screen *s = LockPubScreen(NULL);
+    struct Window *w = NULL;
+    ULONG lock = LockIBase(0);
+    if (s) for (w = s->FirstWindow; w && w != wanted; w = w->NextWindow) {}
+    UnlockIBase(lock);
+    if (s) UnlockPubScreen(NULL, s);
+    return w != NULL;
+}
+
 /* An own screen for the windows of the others, where the desktop has fewer
  * than 15 bits, as on the chipset of an Amiga. It stays until Ctrl-C. */
 static int screen(int depth)
@@ -1948,6 +1960,36 @@ static int finds(const char *title, const char *name)
     return 0;
 }
 
+/* ---- links to other documents, in MultiView ---- */
+
+/* NAME=KEYS ...: what the title says and how it looks after each. */
+static int moves(const char *title, const char *name, int count, char **steps)
+{
+    struct Window *w = window_of(title);
+    char part[32], keys[80], text[40];
+    LONG n;
+    int i;
+    if (!w) return 20;
+    ActivateWindow(w); Delay(10);
+    answered(w, name, "start", "search --onlyvisible --name AROS windowfocus mousemove 700 550", 1);
+    for (i = 0; i < count; ++i) {
+        char *input = strchr(steps[i], '=');
+        snprintf(part, sizeof(part), "%.*s", (int)(input - steps[i]), steps[i]);
+        snprintf(keys, sizeof(keys), "key %s", input + 1);
+        for (input = keys + 4; *input; ++input) if (*input == ',') *input = ' ';
+        answered(w, name, part, keys, 1);
+    }
+    clip_put("none", 4);
+    host("moves", "key Super_R+c"); Delay(50);
+    n = clip_get_chunk(MAKE_ID('U','T','F','8'), text, sizeof(text) - 1);
+    for (i = 0; i < 39 && i < n && text[i] != '\n'; ++i) {}
+    printf("%s-copy\t%.*s\t\n", name, i, text);
+    host("moves", "key Escape");
+    for (i = 0; i < 200 && is_open(w); ++i) Delay(2);
+    printf("%s-closed\t%d\t\n", name, i < 200);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int rc = 20;
@@ -1977,6 +2019,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "keys") && argc == 4) rc = keys(argv[2], argv[3]);
     else if (!strcmp(argv[1], "weblinks") && argc == 5) rc = weblinks(argv[2], argv[3], !strcmp(argv[4], "open"));
     else if (!strcmp(argv[1], "answers") && argc == 4) rc = answers(argv[2], argv[3], !strcmp(argv[3], "text"));
+    else if (!strcmp(argv[1], "moves") && argc > 4) rc = moves(argv[2], argv[3], argc - 4, argv + 4);
     else if (!strcmp(argv[1], "finds") && argc == 4) rc = finds(argv[2], argv[3]);
     else if (!strcmp(argv[1], "gotlink")) rc = gotlink(argv[2]);
     else if (!strcmp(argv[1], "links")) rc = links(argv[2]);

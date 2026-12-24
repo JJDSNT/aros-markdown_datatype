@@ -218,7 +218,7 @@ static void answers(void)
 {
     static const struct {const char *md,*said,*why;} cases[]={
         {"[a](https://e.org/\xc3\xa9)","Link: https://e.org/\xe9",NULL}, {"[a](#x)\n\n# x","Link: #x",NULL},
-        {"[a](#y)","Link: #y","no heading has this name"}, {"[a](b.md)","Link: b.md","links to other files are not supported"},
+        {"[a](#y)","Link: #y","no heading has this name"}, {"[a](b.md)","Link: b.md",NULL},
         {"[a](javascript:x)","Link: javascript:x","this kind of address is not allowed"}, {"[a]()","Link: ","it has no address"},
         {"[a](mailto:a@b.c?subject=%2A)","Link: mailto:a@b.c?subject=%2A","the address is not safe to pass on"},
     };
@@ -240,6 +240,39 @@ static void answers(void)
     CHECK(!amdt_action_describe(d,0,out,sizeof(out)) && !*out && !amdt_action_describe(d,AMDT_NONE,out,sizeof(out)));
     CHECK(amdt_text_missing(d)==2);
     amdt_free(d); CHECK(!amdt_action_refusal(NULL));
+}
+static void relative(const char *target,const char *document,int latin1,const char *want,const char *part)
+{
+    char md[300],out[200]="";
+    amdt_document *d;
+    amdt_navigation nav;
+    amdt_view fragment={"",0};
+    amdt_status s;
+    uint32_t i;
+    snprintf(md,sizeof(md),"[x](%s)",target); d=parse(md);
+    for(i=1;amdt_get_node(d,i) && amdt_get_node(d,i)->kind!=AMDT_LINK;++i) {}
+    CHECK(amdt_action_navigation(d,amdt_action_for_node(d,i),&nav)==AMDT_OK);
+    s=amdt_action_path(&nav,document,latin1,out,sizeof(out),&fragment);
+    if(want?s!=AMDT_OK || strcmp(out,want) || fragment.length!=strlen(part) || memcmp(fragment.data,part,fragment.length):s==AMDT_OK) {
+        printf("path %s from %s: %d %s\n",target,document,(int)s,out); CHECK(0);
+    }
+    if(want) CHECK(amdt_action_path(&nav,document,latin1,out,strlen(want),&fragment)==AMDT_LIMIT);
+    amdt_free(d);
+}
+static void paths(void)
+{
+    const char *at="Work:docs/a/me.md";
+    relative("other.md#second",at,0,"Work:docs/a/other.md","#second");
+    relative("other.md?x#y",at,0,"Work:docs/a/other.md","#y");
+    relative("../b/./c//d%20e.md",at,0,"Work:docs/b/c/d e.md","");
+    relative("../../top.md",at,0,"Work:top.md",""); relative("../../../top.md",at,0,NULL,NULL);
+    relative("x.md","Work:me.md",0,"Work:x.md",""); relative("..","Work:docs/me.md",0,"Work:","");
+    relative("x.md","Work:docs/a//me.md",0,"Work:docs/x.md",""); relative("x.md","Work:/me.md",0,NULL,NULL);
+    relative("x.md","me.md",0,NULL,NULL); relative("x.md",":me.md",0,NULL,NULL);
+    relative("x.md","SYS:docs/\xcd\x6e/me.md",1,"SYS:docs/\xcd\x6e/x.md","");
+    relative("\xc3\x8dndice.md",at,0,"Work:docs/a/\xc3\x8dndice.md",""); relative("%C3%8Dndice.md",at,1,"Work:docs/a/\xcdndice.md","");
+    relative("a/b%2Fc.md",at,0,NULL,NULL); relative("a/b%3Ac.md",at,0,NULL,NULL); relative("?x",at,0,NULL,NULL);
+    relative("RAM:x.md",at,0,NULL,NULL); relative("/x.md",at,0,NULL,NULL); relative("#x",at,0,NULL,NULL);
 }
 /* Everything found on the way round, as text; '|' where it goes round. */
 static void search(const char *md,const char *text,int direction,const char *want)
@@ -351,6 +384,6 @@ int main(void)
 {
     unsigned groups=0;
     RUN(semantic_selection); RUN(code_copy); RUN(table_copy); RUN(code_indent); RUN(whole_document); RUN(lexical_profiles);
-    RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(addresses); RUN(answers); RUN(searches); RUN(anchors_and_clicks);
+    RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(addresses); RUN(answers); RUN(searches); RUN(paths); RUN(anchors_and_clicks);
     printf("%u selection/copy/syntax/action groups passed\n",groups); return 0;
 }

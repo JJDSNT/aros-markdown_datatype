@@ -521,6 +521,51 @@ amdt_status amdt_viewer_place(const amdt_viewer *v,amdt_selection *out)
     *out=(amdt_selection){v->doc,caret,caret};
     return AMDT_OK;
 }
+void amdt_viewer_history_get(const amdt_viewer *v,amdt_viewer_history *out)
+{
+    unsigned i;
+    amdt_page_position at;
+    const location *p;
+    memset(out,0,sizeof(*out));
+    if(!v) return;
+    out->width=v->width; out->count=v->index+1; out->focus=v->focus;
+    for(i=0;i<out->count;++i) {
+        out->place[i].x=v->history[i].x; out->place[i].y=v->history[i].y; out->place[i].anchor=v->history[i].anchor;
+    }
+    p=current_const(v);
+    if(v->ops->caret_at && (v->ops->caret_at(v->page,0,0,p->x,p->y,&at)!=AMDT_OK ||
+                            v->ops->semantic(v->page,at,&out->top)!=AMDT_OK)) out->top=(amdt_caret){0,0};
+}
+static int leads(const amdt_viewer *v,uint32_t anchor)
+{
+    const amdt_node *n=amdt_get_node(v->doc,anchor);
+    return !anchor || (n && n->kind==AMDT_HEADING);
+}
+void amdt_viewer_history_set(amdt_viewer *v,const amdt_viewer_history *in)
+{
+    unsigned i;
+    location *p;
+    amdt_page_position at;
+    amdt_page_rect r;
+    if(!v || !in || !in->count || in->count>AMDT_VIEWER_HISTORY_LIMIT) return;
+    amdt_viewer_cancel(v); v->hover=0;
+    for(i=0;i<in->count;++i) {
+        v->history[i]=(location){in->place[i].x,in->place[i].y,in->place[i].anchor};
+        if(v->history[i].anchor!=AMDT_NONE && !leads(v,v->history[i].anchor)) v->history[i].anchor=AMDT_NONE;
+    }
+    v->count=in->count; v->index=in->count-1; p=current(v);
+    if(in->width!=v->width && p->anchor==AMDT_NONE && in->top.node && v->ops->find_semantic &&
+       v->ops->find_semantic(v->page,in->top,AMDT_DISPLAY_AFTER,&at)==AMDT_OK &&
+       v->ops->caret_rect(v->page,at,&r)==AMDT_OK) p->y=r.y;
+    v->focus=amdt_action_for_node(v->doc,in->focus).kind!=AMDT_ACTION_NONE?in->focus:0;
+    restore(v);
+}
+void amdt_viewer_begin(amdt_viewer *v,uint32_t heading)
+{
+    if(!v || !leads(v,heading)) return;
+    amdt_viewer_cancel(v); v->hover=0;
+    *current(v)=(location){0,0,heading}; restore(v);
+}
 amdt_status amdt_viewer_show(amdt_viewer *v,const amdt_selection *range)
 {
     amdt_page_position from,to;

@@ -36,8 +36,8 @@ P
 compiled_i386() { # only compiled: there is no i386 system image here
 	inc="-Iinclude -Inative -Ibuild/aros/$1/markdown -Ibuild/deps/md4c -Ibuild/deps/unibreak-8.0.1"
 	case $1 in
-	native) files="amdt amdt_layout amdt_selection amdt_display amdt_action amdt_syntax amdt_textrows amdt_pool amdt_viewer amdt_plain"; own="markdownclass clip link search memory gfxview"; def= ;;
-	*) files=$(cd src && ls *.c | sed 's/\.c$//'); own="markdownclass clip link search memory view libc"; def="-DAMDT_WITH_BIDI_SHAPING=1"
+	native) files="amdt amdt_layout amdt_selection amdt_display amdt_action amdt_syntax amdt_textrows amdt_pool amdt_viewer amdt_plain"; own="markdownclass clip link search document memory gfxview"; def= ;;
+	*) files=$(cd src && ls *.c | sed 's/\.c$//'); own="markdownclass clip link search document memory view libc"; def="-DAMDT_WITH_BIDI_SHAPING=1"
 		inc="$inc -Ibuild/deps/sheenbidi-3.0.0/Headers/SheenBidi -Ibuild/deps/sheenbidi-3.0.0/Headers $(PKG_CONFIG_LIBDIR=build/ports/aros/lib/pkgconfig pkg-config --cflags harfbuzz cairo freetype2)"
 		[ "$1" = bidi ] || def="$def -DAMDT_WITHOUT_BIDI=1" ;;
 	esac
@@ -59,6 +59,7 @@ aros_builds() ( # one after the other: they share objects
 	BUILD_ONLY=1 tests/aros/links.sh || return 1
 	BUILD_ONLY=1 tests/aros/answers.sh || return 1
 	BUILD_ONLY=1 tests/aros/search.sh || return 1
+	BUILD_ONLY=1 tests/aros/documents.sh || return 1
 	echo built
 )
 
@@ -87,6 +88,7 @@ step native hosted-x86_64 view tests/aros/drawn.sh &
 step all hosted-x86_64 web-links tests/aros/links.sh &
 step all hosted-x86_64 answers tests/aros/answers.sh &
 step all hosted-x86_64 search tests/aros/search.sh &
+step all hosted-x86_64 documents tests/aros/documents.sh &
 step bidi hosted-x86_64 unicode-and-renderer native/ports/run.sh render &
 step cairo hosted-x86_64 unicode-and-marks env PORTS_RUN=cairo native/ports/run.sh cairo &
 for p in cairo bidi; do step $p hosted-x86_64 pictures-as-host tests/aros/pictures.sh $p & done

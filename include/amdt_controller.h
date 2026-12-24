@@ -44,6 +44,18 @@ amdt_status amdt_viewer_resize(amdt_viewer *viewer,uint32_t width,uint32_t heigh
  * the explicit selection-preserving drag-scroll tick below. */
 amdt_status amdt_viewer_scroll(amdt_viewer *viewer,uint32_t x,uint32_t y);
 int amdt_viewer_back(amdt_viewer *viewer);
+/* The places to go back to, for a document that is shown again later by another
+ * viewer. `top` finds the last of them again in another width. Set checks the
+ * nodes, as the document may have changed, and leaves out what is gone. */
+typedef struct {
+    uint32_t width,count,focus;
+    amdt_caret top;
+    struct { uint32_t x,y,anchor; } place[AMDT_VIEWER_HISTORY_LIMIT];
+} amdt_viewer_history;
+void amdt_viewer_history_get(const amdt_viewer *viewer,amdt_viewer_history *out);
+void amdt_viewer_history_set(amdt_viewer *viewer,const amdt_viewer_history *from);
+/* Show a heading, or 0 for the start, in place of the current place. */
+void amdt_viewer_begin(amdt_viewer *viewer,uint32_t heading);
 int amdt_viewer_forward(amdt_viewer *viewer);
 
 /* Primary pointer events; the native host handles focus/capture/buttons.

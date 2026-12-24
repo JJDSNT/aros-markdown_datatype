@@ -112,6 +112,9 @@ struct Operation
     ULONG                width, height;
     enum ViewInput       input;
     amdt_selection      *place;
+    ULONG                heading;
+    const amdt_viewer_history *history;
+    amdt_viewer_history *left_as;
     struct ViewResult   *result;
     amdt_cairo_bitmap   *bitmap;
     UBYTE               *bytes[FACES];

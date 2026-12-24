@@ -50,6 +50,21 @@ amdt_status amdt_action_navigation(const amdt_document *doc,amdt_action action,
  * longer than AMDT_ADDRESS_LIMIT, or than the buffer. */
 #define AMDT_ADDRESS_LIMIT 2048u
 amdt_status amdt_action_address(const amdt_navigation *nav,char *buffer,size_t capacity,size_t *length);
+/* The heading, or 0 for the document itself, that a target "#name" leads to in
+ * this document; AMDT_NONE if no heading has that name. */
+uint32_t amdt_action_heading(const amdt_document *doc,amdt_view target);
+/* The AmigaDOS name of the file that a relative link leads to, from the full
+ * name of its document, "Volume:drawer/file". Both are taken as text: beside a
+ * file that was opened through an assign or a link is what lies beside that
+ * name. "." and ".." are those of an address, and an empty part of the document's
+ * name is the parent, as in AmigaDOS. Percent signs are decoded, a query is left
+ * out. latin1: the letters of the target in ISO-8859-1, for a file system that has
+ * them so; those of the document's name are left as they are. *fragment is the
+ * "#name" at the end, length 0 if none. AMDT_INVALID_ARGUMENT: not relative, no
+ * full name, above the root, or ':', '/' or a control byte inside a name;
+ * AMDT_LIMIT: does not fit. */
+amdt_status amdt_action_path(const amdt_navigation *nav,const char *document,int latin1,
+                             char *out,size_t capacity,amdt_view *fragment);
 /* Why a followed link leads nowhere, for the user; NULL if it does lead. */
 const char *amdt_action_refusal(const amdt_navigation *nav);
 /* What activating a link or a code block does, in one line of ISO-8859-1: the

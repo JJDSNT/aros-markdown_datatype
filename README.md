@@ -31,6 +31,8 @@ What works today, in MultiView on hosted AROS x86-64, with automatic tests
   back with Backspace.
 - The window title tells the target of a link, why one is not followed, what was
   copied, and how many characters have no glyph.
+- Links to other Markdown documents and their headings, in the same window, and
+  back.
 - Links to web addresses and mail, through `openurl.library` if it is installed.
 - Search from MultiView's Text menu, across styles and lines, forward and back.
 - Selection with the mouse and the keyboard, select all. Copy to the clipboard as
@@ -39,8 +41,8 @@ What works today, in MultiView on hosted AROS x86-64, with automatic tests
 - Scrolling, resizing, raw and IFF saving.
 
 Not there yet, and planned ([roadmap](docs/native-next.md#functional-work)):
-links to other documents, pictures (their alternative text is shown),
-footnotes. Remote pictures will never be fetched by the class.
+pictures (their alternative text is shown) and footnotes. Remote pictures will
+never be fetched by the class.
 
 The [functional status](docs/native-next.md#functional-status-audit-of-2026-12-19)
 lists every feature by profile, with its evidence and limits.

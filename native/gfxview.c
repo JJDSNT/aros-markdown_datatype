@@ -364,6 +364,9 @@ struct Operation
     BOOL                 update;
     enum ViewInput       input;
     amdt_selection      *place;
+    ULONG                heading;
+    const amdt_viewer_history *history;
+    amdt_viewer_history *left_as;
     struct ViewResult   *result;
     amdt_status          status;
 };

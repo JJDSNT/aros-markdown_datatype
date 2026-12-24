@@ -1,5 +1,6 @@
 #include "amdt_action.h"
 #include "amdt_textrows.h"
+#include "amdt_textrows.h"
 #include <string.h>
 
 #define ANCHOR_LIMIT 1024u
@@ -161,6 +162,19 @@ static int heading_slug(const amdt_document *d,uint32_t id,char *out,size_t *len
     }
     *length=used; return 1;
 }
+uint32_t amdt_action_heading(const amdt_document *d,amdt_view v)
+{
+    char target[ANCHOR_LIMIT],slug[ANCHOR_LIMIT];
+    size_t n,m;
+    uint32_t j;
+    if(!d || !v.length || v.data[0]!='#' || !target_chars(v)) return AMDT_NONE;
+    if(v.length==1) return 0;
+    if(!decode_fragment(v,target,&n)) return AMDT_NONE;
+    for(j=1;j<amdt_node_count(d);++j)
+        if(amdt_get_node(d,j)->kind==AMDT_HEADING && heading_slug(d,j,slug,&m) &&
+           m==n && !memcmp(target,slug,n)) return j;
+    return AMDT_NONE;
+}
 amdt_status amdt_action_navigation(const amdt_document *d,amdt_action a,amdt_navigation *out)
 {
     amdt_view v;
@@ -171,17 +185,8 @@ amdt_status amdt_action_navigation(const amdt_document *d,amdt_action a,amdt_nav
     v=amdt_string(d,amdt_get_node(d,a.node)->target); out->target=v; out->document=d;
     if(!v.length || !target_chars(v)) return AMDT_OK;
     if(v.data[0]=='#') {
-        char target[ANCHOR_LIMIT],slug[ANCHOR_LIMIT];
-        size_t n,m;
-        uint32_t j;
-        if(v.length==1) { out->kind=AMDT_NAV_ANCHOR; out->anchor=0; return AMDT_OK; }
-        out->kind=AMDT_NAV_MISSING_ANCHOR;
-        if(!decode_fragment(v,target,&n)) return AMDT_OK;
-        for(j=1;j<amdt_node_count(d);++j)
-            if(amdt_get_node(d,j)->kind==AMDT_HEADING && heading_slug(d,j,slug,&m) &&
-               m==n && !memcmp(target,slug,n)) {
-                out->kind=AMDT_NAV_ANCHOR; out->anchor=j; break;
-            }
+        out->anchor=amdt_action_heading(d,v);
+        out->kind=out->anchor==AMDT_NONE?AMDT_NAV_MISSING_ANCHOR:AMDT_NAV_ANCHOR;
         return AMDT_OK;
     }
     if(begins(v,"http://")) { if(external_http(v,7)) out->kind=AMDT_NAV_EXTERNAL; return AMDT_OK; }
@@ -200,6 +205,61 @@ amdt_status amdt_action_navigation(const amdt_document *d,amdt_action a,amdt_nav
     }
     out->kind=AMDT_NAV_RELATIVE;
     return AMDT_OK;
+}
+/* A name being made: `root` is behind the ':', `n` at the end. */
+typedef struct { char *out; size_t capacity,root,n; } path;
+static int path_up(path *p)
+{
+    if(p->n==p->root) return 0;
+    while(p->n>p->root && p->out[p->n-1]!='/') --p->n;
+    if(p->n>p->root) --p->n;
+    return 1;
+}
+static int path_add(path *p,const char *name,size_t length)
+{
+    size_t slash=p->n>p->root;
+    if(length+slash>=p->capacity-p->n) return 0;
+    if(slash) p->out[p->n++]='/';
+    memcpy(p->out+p->n,name,length); p->n+=length;
+    return 1;
+}
+amdt_status amdt_action_path(const amdt_navigation *nav,const char *document,int latin1,
+                             char *out,size_t cap,amdt_view *fragment)
+{
+    char name[256],plain[2*sizeof(name)];
+    const char *colon,*from,*slash;
+    amdt_view v;
+    path p;
+    size_t i,end,n;
+    if(!nav || nav->kind!=AMDT_NAV_RELATIVE || !document || !out || !cap || !fragment) return AMDT_INVALID_ARGUMENT;
+    colon=strchr(document,':'); v=nav->target;
+    if(!colon || colon==document || !target_chars(v)) return AMDT_INVALID_ARGUMENT;
+    p.out=out; p.capacity=cap; p.root=p.n=(size_t)(colon+1-document);
+    if(p.n>=cap) return AMDT_LIMIT;
+    memcpy(out,document,p.n);
+    for(from=colon+1;(slash=strchr(from,'/'))!=NULL;from=slash+1) {
+        if(slash==from) { if(!path_up(&p)) return AMDT_INVALID_ARGUMENT; }
+        else if(!path_add(&p,from,(size_t)(slash-from))) return AMDT_LIMIT;
+    }
+    for(end=0;end<v.length && v.data[end]!='#';++end) {}
+    fragment->data=v.data+end; fragment->length=v.length-end;
+    for(i=0;i<end && v.data[i]!='?';++i) {}
+    end=i;
+    if(!end) return AMDT_INVALID_ARGUMENT;
+    for(i=0;i<end;++i) {
+        for(n=0;i<end && v.data[i]!='/';++i) {
+            unsigned char c=(unsigned char)v.data[i];
+            if(c=='%') { c=(unsigned char)(16*hex((unsigned char)v.data[i+1])+hex((unsigned char)v.data[i+2])); i+=2; }
+            if(c<32 || c==':' || c=='/') return AMDT_INVALID_ARGUMENT;
+            if(n==sizeof(name)) return AMDT_LIMIT;
+            name[n++]=(char)c;
+        }
+        if(!n || (n==1 && name[0]=='.')) continue;
+        if(n==2 && name[0]=='.' && name[1]=='.') { if(!path_up(&p)) return AMDT_INVALID_ARGUMENT; continue; }
+        if(latin1) n=amdt_text_latin1(name,n,plain);
+        if(!path_add(&p,latin1?plain:name,n)) return AMDT_LIMIT;
+    }
+    out[p.n]=0; return AMDT_OK;
 }
 static int plain_in_address(unsigned char c)
 {
@@ -239,9 +299,8 @@ const char *amdt_action_refusal(const amdt_navigation *nav)
     size_t n;
     if(!nav || !nav->document) return NULL;
     switch(nav->kind) {
-    case AMDT_NAV_ANCHOR: return NULL;
+    case AMDT_NAV_ANCHOR: case AMDT_NAV_RELATIVE: return NULL;
     case AMDT_NAV_MISSING_ANCHOR: return "no heading has this name";
-    case AMDT_NAV_RELATIVE: return "links to other files are not supported";
     case AMDT_NAV_EXTERNAL:
         switch(amdt_action_address(nav,NULL,0,&n)) {
         case AMDT_OK: return NULL;

@@ -493,7 +493,8 @@ static void focus_and_activation(void)
     /* it is seen, survives another width, and the pointer takes it away */
     OK(amdt_viewer_resize(v,150,90)); CHECK(amdt_viewer_bidi_focus(v)==order[0]);
     OK(amdt_viewer_render(v,1,&focused)); hit_point(v,order[0],&x,&y); OK(amdt_viewer_down(v,x,y)); amdt_viewer_cancel(v);
-    CHECK(!amdt_viewer_bidi_focus(v)); OK(amdt_viewer_render(v,1,&plain_view));
+    CHECK(!amdt_viewer_bidi_focus(v)); OK(amdt_viewer_hover(v,-1,-1)); /* what the pointer is on is outlined too */
+    OK(amdt_viewer_render(v,1,&plain_view));
     { const unsigned char *a=amdt_cairo_bitmap_data(plain_view,&stride),*b=amdt_cairo_bitmap_data(focused,&stride); CHECK(memcmp(a,b,stride*90)); }
     amdt_cairo_bitmap_free(plain_view); amdt_cairo_bitmap_free(focused);
     OK(amdt_viewer_bidi_focus_step(w,1)); CHECK(!amdt_viewer_bidi_focus(w)); OK(amdt_viewer_bidi_focus_step(w,-1)); CHECK(!amdt_viewer_bidi_focus(w));

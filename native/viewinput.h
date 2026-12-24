@@ -166,6 +166,53 @@ amdt_status ViewShow(struct MarkdownView *view, const amdt_selection *found, str
     return Run(&op);
 }
 
+static amdt_status DoArrive(struct Operation *op)
+{
+    if (op->history)
+        amdt_viewer_history_set(op->view->viewer, op->history);
+    else
+        amdt_viewer_begin(op->view->viewer, op->heading);
+    Publish(op->view);
+    return AMDT_OK;
+}
+
+amdt_status ViewArrive(struct MarkdownView *view, ULONG heading, const amdt_viewer_history *history)
+{
+    struct Operation op;
+
+    memset(&op, 0, sizeof(op));
+    op.run     = DoArrive;
+    op.view    = view;
+    op.heading = heading;
+    op.history = history;
+    return Run(&op);
+}
+
+static amdt_status DoHistory(struct Operation *op)
+{
+    amdt_viewer_history_get(op->view->viewer, op->left_as);
+    return AMDT_OK;
+}
+
+void ViewHistory(struct MarkdownView *view, amdt_viewer_history *history)
+{
+    struct Operation op;
+
+    memset(history, 0, sizeof(*history));
+    memset(&op, 0, sizeof(op));
+    op.run     = DoHistory;
+    op.view    = view;
+    op.left_as = history;
+    Run(&op);
+}
+
+BOOL ViewCanBack(struct MarkdownView *view)
+{
+    amdt_viewer_state state;
+
+    return amdt_viewer_state_get(view->viewer, &state) == AMDT_OK && state.can_back;
+}
+
 static amdt_status DoPlace(struct Operation *op)
 {
     return amdt_viewer_place(op->view->viewer, op->place);
