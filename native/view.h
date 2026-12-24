@@ -6,6 +6,7 @@
 #include <intuition/screens.h>
 
 #include "amdt.h"
+#include "amdt_action.h"
 
 /* The view of one object: the portable viewer, drawn by Cairo (view.c) or by
  * graphics.library (gfxview.c, which needs no semaphore but for its fonts).
@@ -39,9 +40,10 @@ enum ViewInput { VIEW_DOWN, VIEW_WORD, VIEW_MOVE, VIEW_TICK, VIEW_UP, VIEW_CANCE
 /* What an input event asks of the caller. text is UTF-8, freed with free(). */
 struct ViewResult
 {
-    BOOL  redraw, scrolled;
-    char *text;
-    ULONG length;
+    BOOL            redraw, scrolled;
+    char           *text;
+    ULONG           length;
+    amdt_navigation link; /* followed out of the document, else AMDT_NAV_BLOCKED */
 };
 
 /* On a process: it can load fonts. Creates *view or changes its size, and

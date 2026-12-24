@@ -36,6 +36,7 @@
 
 #include "markdown_intern.h"
 #include "clip.h"
+#include "link.h"
 #include "amdt_selection.h"
 #include "amdt_action.h"
 
@@ -515,7 +516,7 @@ static void ShowText(Object *o, struct GadgetInfo *ginfo, LONG top, LONG left)
     Notify(o, ginfo, tags);
 }
 
-/* The caller holds si_Lock. Only links inside the document lead somewhere. */
+/* The caller holds si_Lock. */
 static void FollowText(Class *cl, Object *o, struct GadgetInfo *ginfo, ULONG link)
 {
     struct MarkdownData  *data = INST_DATA(cl, o);
@@ -526,8 +527,10 @@ static void FollowText(Class *cl, Object *o, struct GadgetInfo *ginfo, ULONG lin
     LONG                  last = (LONG)rows->rows > si->si_VisVert ? (LONG)rows->rows - si->si_VisVert : 0;
 
     if (link == AMDT_NONE ||
-        amdt_action_navigation(data->doc, amdt_action_for_node(data->doc, link), &to) != AMDT_OK ||
-        to.kind != AMDT_NAV_ANCHOR || !amdt_textrows_anchor_row(rows, to.anchor, &row))
+        amdt_action_navigation(data->doc, amdt_action_for_node(data->doc, link), &to) != AMDT_OK)
+        return;
+    OpenLink(&to);
+    if (to.kind != AMDT_NAV_ANCHOR || !amdt_textrows_anchor_row(rows, to.anchor, &row))
         return;
     if ((LONG)row > last)
         row = last;
@@ -747,6 +750,7 @@ static void Handle(Class *cl, Object *o, struct GadgetInfo *ginfo, enum ViewInpu
     }
     if (result.text)
         ClipTextLater(result.text, result.length);
+    OpenLink(&result.link);
 }
 
 /* A key while the object is active, which it is after a click on it. Only what

@@ -283,6 +283,29 @@ def check_keys(report, log, out, source, ftxt):
         report(len({see["all-copy"], see["more0"], see["more1"], see["more2"]}) == 4, "MultiView: Tab goes on after a selection")
 
 
+def check_web(run, profiles):
+    """Links to the web and to mail: what openurl.library handed on, and what the user is told without it."""
+    results = []
+    first = "https://example.org/a?b=1&c=2#d"
+    want = [first, "https://example.org/%C3%A9", "http://example.org/%2A%24x%7Cy", "mail a@example.org, x y", first]
+    for p in profiles:
+        out = run / p / "upper" / "out"
+        lines = (out / "links.txt").read_text().splitlines() if (out / "links.txt").exists() else []
+        got = (out / "addresses.txt").read_text().splitlines() if (out / "addresses.txt").exists() else []
+        for ok, what, detail in (
+            ([l for l in lines if "opened" in l] == [f"{m} rich={int(m == 'view')} opened={n}" for m, n in (("view", 0), ("text", 0), ("view", 0), ("text", 5))],
+             "opening a document follows no link", ""),
+            *((f"{m} told=1 moved=0 rich={int(m == 'view')}" in lines, f"{m}: without the library the user is told, and nothing else changes", "") for m in ("view", "text")),
+            *((f"{m} keys=4 click=1 same=" in "\n".join(lines), f"{m}: every link once by key, the first by a click", "") for m in ("view", "text")),
+            (got == want * 2, "the addresses, checked and encoded; mail that breaks out, scripts and files refused", " | ".join(got))):
+            results.append(ok)
+            print(f"{'PASS' if ok else 'FAIL'} {p}: {what}{': ' + detail if detail else ''}")
+        if not all(results):
+            print("\n".join(lines))
+    print(f"{sum(results)}/{len(results)} link checks passed")
+    return not results or not all(results)
+
+
 def check_drawn(run, ftxt):
     """The view of the native profile: the guest compares its own pictures."""
     out, results = run / "upper" / "out", []
@@ -463,6 +486,8 @@ if __name__ == "__main__":
         sys.exit(make_rich(pathlib.Path(sys.argv[2])))
     if len(sys.argv) == 5 and sys.argv[1] == "checkrich":
         sys.exit(check_rich(pathlib.Path(sys.argv[2]), *sys.argv[3:]))
+    if len(sys.argv) >= 4 and sys.argv[1] == "checklinks":
+        sys.exit(check_web(pathlib.Path(sys.argv[2]), sys.argv[3:]))
     if len(sys.argv) == 4 and sys.argv[1] == "checkdrawn":
         sys.exit(check_drawn(pathlib.Path(sys.argv[2]), sys.argv[3]))
     if len(sys.argv) == 3 and sys.argv[1] == "make":

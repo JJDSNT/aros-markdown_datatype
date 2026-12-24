@@ -41,6 +41,15 @@ typedef struct {
  * except '-' and '_', preserve UTF-8; first duplicate wins. */
 amdt_status amdt_action_navigation(const amdt_document *doc,amdt_action action,
                                   amdt_navigation *out);
+/* The address of an external link as it may be handed to a program that starts
+ * others: plain ASCII of RFC 3986 and no character that a shell, also inside
+ * quotes, takes for its own. Everything else is percent-encoded. mailto is
+ * refused with '*', '$' or '|' in it, encoded or not: mailers get its fields
+ * decoded. NUL-terminated; *length is without the NUL. A NULL buffer only asks
+ * for the length. AMDT_INVALID_ARGUMENT: not external, or refused; AMDT_LIMIT:
+ * longer than AMDT_ADDRESS_LIMIT, or than the buffer. */
+#define AMDT_ADDRESS_LIMIT 2048u
+amdt_status amdt_action_address(const amdt_navigation *nav,char *buffer,size_t capacity,size_t *length);
 /* Resolve the logical Y of an anchor on the current layout; reflow-safe. */
 int amdt_action_anchor_y(const amdt_layout *layout,const amdt_navigation *nav,uint32_t *y);
 #ifdef __cplusplus

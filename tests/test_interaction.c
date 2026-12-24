@@ -172,6 +172,46 @@ static void link_policy(void)
         amdt_free(d);
     }
 }
+/* What another program gets: no character that a shell takes for its own. */
+static void addresses(void)
+{
+    static const struct {const char *href,*address;} cases[]={
+        {"https://example.org/a?b=1&c=2#d","https://example.org/a?b=1&c=2#d"},
+        {"https://example.org/*$x|{y}^","https://example.org/%2A%24x%7C%7By%7D%5E"},
+        {"https://example.org/a%20b%2a","https://example.org/a%20b%2a"},
+        {"https://example.org/\xc3\xa9","https://example.org/%C3%A9"},
+        {"mailto:a@example.org?subject=x%20y","mailto:a@example.org?subject=x%20y"},
+        {"mailto:a@example.org?subject=x*",NULL},
+        {"mailto:a@example.org?subject=x%2A&body=%7crun",NULL},
+        {"mailto:a@example.org?body=%24HOME",NULL},
+        {"guide.md",NULL}, {"javascript:x",NULL}, {"#",NULL},
+    };
+    char md[4000],out[AMDT_ADDRESS_LIMIT+1];
+    unsigned i;
+    size_t n;
+    amdt_document *d; amdt_navigation nav;
+    for(i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
+        snprintf(md,sizeof(md),"[click](<%s>)",cases[i].href);
+        d=parse(md);
+        CHECK(amdt_action_navigation(d,amdt_action_for_node(d,find(d,AMDT_LINK,NULL,0)),&nav)==AMDT_OK);
+        if(!cases[i].address) CHECK(amdt_action_address(&nav,out,sizeof(out),&n)==AMDT_INVALID_ARGUMENT);
+        else {
+            CHECK(amdt_action_address(&nav,NULL,0,&n)==AMDT_OK && n==strlen(cases[i].address));
+            CHECK(amdt_action_address(&nav,out,n,&n)==AMDT_LIMIT);
+            CHECK(amdt_action_address(&nav,out,n+1,&n)==AMDT_OK && !strcmp(out,cases[i].address));
+        }
+        amdt_free(d);
+    }
+    for(i=0;i<2;++i) { /* as long as allowed, and one more */
+        size_t j=(size_t)snprintf(md,sizeof(md),"[click](<https://e.org/");
+        while(j<9+AMDT_ADDRESS_LIMIT+i) md[j++]='a';
+        strcpy(md+j,">)");
+        d=parse(md);
+        CHECK(amdt_action_navigation(d,amdt_action_for_node(d,find(d,AMDT_LINK,NULL,0)),&nav)==AMDT_OK);
+        CHECK(amdt_action_address(&nav,out,sizeof(out),&n)==(i?AMDT_LIMIT:AMDT_OK));
+        amdt_free(d);
+    }
+}
 static void anchors_and_clicks(void)
 {
     amdt_document *d=parse("[go](#a%C3%A7%C3%A3o-e-caf%C3%A9) [top](#) [bad](#other)\n\n## Ação e **Café!**\n\n## Ação e Café!\n\n~~~c\nx\n~~~");
@@ -243,6 +283,6 @@ int main(void)
 {
     unsigned groups=0;
     RUN(semantic_selection); RUN(code_copy); RUN(table_copy); RUN(code_indent); RUN(whole_document); RUN(lexical_profiles);
-    RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(anchors_and_clicks);
+    RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(addresses); RUN(anchors_and_clicks);
     printf("%u selection/copy/syntax/action groups passed\n",groups); return 0;
 }

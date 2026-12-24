@@ -27,6 +27,10 @@
  *                           selections, to SYS:out/keys.log
  *   dtview links FILE        links of the text: keys, clicks, going back, new layouts
  *   dtview linkkeys TEXT N   the same keys and a click, typed at that window
+ *   dtview weblinks FILE NAME missing|open  follow every link of the file by key and
+ *                            the first by mouse; is openurl.library asked once for
+ *                            each that it may have, and the user told without it?
+ *   dtview gotlink ADDRESS   the browser and mailer of that test
  *   dtview window TEXT       wait for a window whose title contains TEXT
  * Results go to SYS:out/. */
 #include <stdio.h>
@@ -55,6 +59,8 @@
 #include <datatypes/datatypesclass.h>
 #include <datatypes/textclass.h>
 #include <libraries/iffparse.h>
+#include <libraries/openurl.h>
+#include <proto/openurl.h>
 #include <cybergraphx/cybergraphics.h>
 #include <proto/cybergraphics.h>
 #ifdef __mc68000__
@@ -1704,6 +1710,112 @@ static int screen(int depth)
     return 0;
 }
 
+/* ---- links to the web and to mail ---- */
+
+struct Library *OpenURLBase;
+
+static int gotlink(const char *address)
+{
+    FILE *f = fopen("SYS:out/addresses.txt", "a");
+    if (!f) return 20;
+    fprintf(f, "%s\n", address);
+    fclose(f);
+    return 0;
+}
+
+static int addresses(void)
+{
+    FILE *f = fopen("SYS:out/addresses.txt", "r");
+    int c, n = 0;
+    if (!f) return 0;
+    while ((c = fgetc(f)) != EOF) n += c == '\n';
+    fclose(f);
+    return n;
+}
+
+static int link_programs(void)
+{
+    static struct URL_BrowserNode browser;
+    static struct URL_MailerNode mailer;
+    struct TagItem defaults[] = { { URL_GetPrefs_Mode, URL_GetPrefs_Mode_Default }, { TAG_DONE, 0 } }, none[] = { { TAG_DONE, 0 } };
+    struct URL_Prefs *p;
+    int ok;
+    if (!(OpenURLBase = OpenLibrary("openurl.library", 0)) || !(p = URL_GetPrefsA(defaults))) return 0;
+    strcpy(browser.ubn_Name, "Test"); strcpy(browser.ubn_Path, "SYS:C/dtview gotlink \"%u\"");
+    strcpy(mailer.umn_Name, "Test"); strcpy(mailer.umn_Path, "SYS:C/dtview gotlink \"mail %a, %s\"");
+    /* Not freed: the nodes are ours, and the library keeps a copy. */
+    NewList((struct List *)&p->up_BrowserList); NewList((struct List *)&p->up_MailerList);
+    AddTail((struct List *)&p->up_BrowserList, (struct Node *)&browser);
+    AddTail((struct List *)&p->up_MailerList, (struct Node *)&mailer);
+    p->up_DefLaunch = TRUE;
+    ok = URL_SetPrefsA(p, none);
+    CloseLibrary(OpenURLBase);
+    return ok;
+}
+
+/* A click on the first gadget with an identity: the button of the requester. */
+static int answer(const char *name)
+{
+    struct Window *w = NULL;
+    struct Gadget *g;
+    char input[128];
+    int i, x = 0, y = 0;
+    for (i = 0; i < 250 && !w; ++i) {
+        struct Screen *s = LockPubScreen(NULL);
+        ULONG lock = LockIBase(0);
+        for (w = s->FirstWindow; w && !(w->Title && !strcmp((char *)w->Title, "markdown.datatype")); w = w->NextWindow) ;
+        if (w)
+            for (g = w->FirstGadget; g; g = g->NextGadget)
+                if (!(g->GadgetType & GTYP_SYSGADGET)) { x = w->LeftEdge + g->LeftEdge + g->Width / 2; y = w->TopEdge + g->TopEdge + g->Height / 2; }
+        UnlockIBase(lock);
+        UnlockPubScreen(NULL, s);
+        if (!w) Delay(2);
+    }
+    if (!w) return 0;
+    Delay(20); shot(name);
+    snprintf(input, sizeof(input), "mousemove %d %d sleep 0.1 mousedown 1 sleep 0.1 mouseup 1", x, y);
+    host("answer", input);
+    return 1;
+}
+
+static int weblinks(const char *file, const char *name, int open)
+{
+    struct Window *w = window();
+    struct IBox *d;
+    ULONG before, top;
+    char part[64], input[160];
+    Object *o;
+    int i, told, was, start = addresses();
+    if (!w || (open && !link_programs()) || !(o = show(w, file)) || !settle(w, o)) return 20;
+    ActivateWindow(w); Delay(10);
+    host("weblinks-focus", "search --onlyvisible --name AROS windowfocus mousemove 700 550");
+    before = window_pixels(w, o); top = get(o, DTA_TopVert);
+    printf("%s rich=%d opened=%d\n", name, is_rich(o), addresses());
+    if (!open) {
+        trigger(w, o, STM_NEXT_FIELD, 1); trigger(w, o, STM_ACTIVATE_FIELD, 1);
+        snprintf(part, sizeof(part), "%s-missing", name);
+        told = answer(part);
+        Delay(100); messages(w, o);
+        trigger(w, o, STM_PREV_FIELD, 0);
+        printf("%s told=%d moved=%d rich=%d\n", name, told, (ULONG)get(o, DTA_TopVert) != top, is_rich(o));
+    } else {
+        for (i = 0; i < 8; ++i) { /* twice at once, as a key that repeats */
+            trigger(w, o, STM_NEXT_FIELD, 1); trigger(w, o, STM_ACTIVATE_FIELD, 2);
+            Delay(110); messages(w, o);
+        }
+        was = addresses();
+        SetDTAttrs(o, w, NULL, DTA_TopVert, 0, TAG_DONE); settle(w, o);
+        d = (struct IBox *)get(o, DTA_Domain);
+        snprintf(input, sizeof(input), "mousemove %d %d sleep 0.06 mousedown 1 sleep 0.06 mouseup 1 mousemove 700 550",
+                 w->LeftEdge + d->Left + 30, w->TopEdge + d->Top + (is_rich(o) ? 16 : 4));
+        host("weblinks-click", input);
+        Delay(110); messages(w, o);
+        printf("%s keys=%d click=%d same=%d\n", name, was - start, addresses() - was, window_pixels(w, o) == before);
+    }
+    RemoveDTObject(w, o); DisposeDTObject(o); CloseWindow(w);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int rc = 20;
@@ -1731,6 +1843,8 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "shot")) rc = shot(argv[2]) ? 0 : 10;
     else if (!strcmp(argv[1], "window")) rc = wait_window(argv[2]);
     else if (!strcmp(argv[1], "keys") && argc == 4) rc = keys(argv[2], argv[3]);
+    else if (!strcmp(argv[1], "weblinks") && argc == 5) rc = weblinks(argv[2], argv[3], !strcmp(argv[4], "open"));
+    else if (!strcmp(argv[1], "gotlink")) rc = gotlink(argv[2]);
     else if (!strcmp(argv[1], "links")) rc = links(argv[2]);
     else if (!strcmp(argv[1], "linkkeys") && argc == 4) rc = linkkeys(argv[2], argv[3]);
     else if (!strcmp(argv[1], "rich") && argc == 4) rc = rich(argv[2], argv[3]);

@@ -21,6 +21,7 @@ ADD2LIBS("iffparse.library", 0, struct Library *, IFFParseBase)
 struct ClipJob
 {
     struct Message message;
+    void         (*run)(const char *text, ULONG length);
     char          *text;
     ULONG          length;
 };
@@ -88,7 +89,7 @@ static void ClipProcess(void)
 
     WaitPort(port);
     job = (struct ClipJob *)GetMsg(port);
-    ClipText(job->text, job->length);
+    job->run(job->text, job->length);
     free(job->text);
     free(job);
     Forbid(); /* until this process is gone; with several processors that is
@@ -96,7 +97,7 @@ static void ClipProcess(void)
     AROS_ATOMIC_DEC(jobs);
 }
 
-void ClipTextLater(char *text, ULONG length)
+BOOL RunLater(void (*run)(const char *text, ULONG length), const char *name, char *text, ULONG length)
 {
     struct ClipJob *job = calloc(1, sizeof(*job));
     struct Process *process;
@@ -104,21 +105,34 @@ void ClipTextLater(char *text, ULONG length)
     if (job)
     {
         job->message.mn_Length = sizeof(*job);
+        job->run    = run;
         job->text   = text;
         job->length = length;
         AROS_ATOMIC_INC(jobs);
-        if ((process = CreateNewProcTags(NP_Entry, (IPTR)ClipProcess, NP_Name, (IPTR)"Markdown copy", TAG_DONE)))
+        if ((process = CreateNewProcTags(NP_Entry, (IPTR)ClipProcess, NP_Name, (IPTR)name,
+                                         NP_StackSize, 32768, TAG_DONE)))
         {
             PutMsg(&process->pr_MsgPort, &job->message);
-            return;
+            return TRUE;
         }
         AROS_ATOMIC_DEC(jobs);
     }
     free(job);
     free(text);
+    return FALSE;
 }
 
-/* The module stays while a copy runs. */
+static void Copy(const char *text, ULONG length)
+{
+    ClipText(text, length);
+}
+
+void ClipTextLater(char *text, ULONG length)
+{
+    RunLater(Copy, "Markdown copy", text, length);
+}
+
+/* The module stays while a copy or a link runs. */
 static int ClipExpunge(struct Library *base)
 {
     return !jobs;

@@ -9,6 +9,7 @@ Date: 2026-12-19. Measured on hosted x86-64 AROS only.
 | `native/gfxview.c` | the view of `native`, on `graphics.library`: [how](native-graphics.md) |
 | `native/viewinput.h` | mouse, keys and selection, the same for both views |
 | `native/clip.c` | clipboard and IFF FTXT |
+| `native/link.c` | links to the web and to mail |
 | `native/memory.c` | allocation for the class and the libraries, budget |
 | `native/libc.c` | runtime functions that must not come from AROS libraries: [why](c-runtime-in-modules.md) |
 
@@ -73,11 +74,29 @@ takes the outline away.
 Shown as text (the contingency of the three profiles), a link is in the
 colours of a marked text instead of an outline, and code blocks have no button.
 The class draws it over what the superclass drew, as the pens of a line also
-fill the rest of its row. A click follows a link inside the document if the
+fill the rest of its row. A click follows a link if the
 pointer moves less than 4 pixels; a drag selects, as before. Sixteen places are
 kept to go back to, and after a new layout they lead to the same block. In the
 order of Tab a link is one stop, also when it wraps in a table cell beside
 another. The places are lost when the display changes between view and text.
+
+### Links to the web and to mail
+
+`http`, `https` and `mailto`, in the three profiles, also when shown as text. The
+class hands the address to `openurl.library`, looked for at that moment, after a
+click or Return on the link and never otherwise. It runs on a process of its own,
+as a click arrives on `input.device`, one at a time and for at least a second, so
+that a key that repeats opens the link once. If the library is missing, or says
+that it could start nothing, a requester tells the user with the address.
+
+We start no shell, but the library does: it puts the address into the command
+line of the browser the user chose, and the decoded fields of a `mailto` into that
+of the mailer. So `amdt_action_address()` hands on only ASCII of RFC 3986, encodes
+`*`, `$`, `|` and whatever else a shell takes for its own, and refuses a `mailto`
+that has one of these, encoded or not: a subject ending in `%2A` would open the
+quotes around the next field. Quotes, backslashes, control characters, user names
+in the address and other schemes were refused before. The limit is 2048
+characters. A refused link does nothing yet (U4).
 
 After a click in the rich view the object stays active, and keeps from the
 keyboard only what changes the selection: Shift with a cursor key extends it

@@ -140,7 +140,7 @@ The last column points to the [work list](#functional-work).
 | Inside the document, with the mouse (R4) | Q | Q | Q | Q | `rich.sh`, `run.sh`; seen | | |
 | Back and forward, to the earlier position (R4) | Q | P | P | P | `rich.sh`: Backspace returns to the same picture, outline included; with nothing to return to, a page up | MultiView has no key for "forward"; the engine has none either | |
 | Next link, open link, with the keyboard (R4) | Q | Q | Q | Q | `test_bidi_viewer`: every link and copy button in both directions and around, in tables and lists, a link that wraps, an empty link skipped; `rich.sh`: Tab to a link that scrolls, Return follows it, Shift-Tab and Tab, Tab after a selection. As text, `run.sh`: the same, links in table cells, a new layout before going back | | |
-| External addresses (R4) | P | - | - | - | seen: nothing happens. The engine tells `http`, `https`, `mailto` | `openurl.library` is optional and must be looked for at run time | U3 |
+| External addresses (R4) | Q | Q | Q | Q | `test_interaction`: what is handed on and what is refused; `links.sh`, view and text: by key and by click, each once, a requester without the library | which program opens is the matter of `Prefs/OpenURL`; the library also reports success when the program it names does not exist | |
 | Another document, `other.md`, `other.md#part` (R4) | P | - | - | - | seen: nothing happens. The engine says "relative" | needs the place of the document and a way to change it | U5 |
 | Unknown schemes, bad targets (R4, R5) | Q | P | P | P | seen: `javascript:` and a missing heading do nothing | safe, but the user is not told why | U4 |
 | Pointer, pressed state, target of a link | - | - | - | - | seen: no change over a link | | U4 |
@@ -194,7 +194,7 @@ research 0001 asked of it for a reader of documents.
 | U8 | Fonts already installed used as substitutes for one another | M | | **done 2026-12-20**, [how](native-class.md#view-and-text): Greek and Cyrillic drawn in `bidi` and `cairo`, Hebrew in `bidi`, with the fonts of the image. Latin text costs what it did; the first document with other scripts 460 ms and 0.9 MB more, once ([measured](../research/u8-performance/README.md)) |
 | U18 | Links and navigation in `native`: a link inside the document followed with the mouse, Tab, Shift-Tab, Return and Backspace, with the engine `native` already has and the drawing of `text.datatype` | M | | **done 2026-12-24**, [how](native-class.md#keyboard), also for the text contingency of `cairo` and `bidi`: in MultiView Tab shows a link, also when it must scroll; Return follows it; Backspace returns to the exact place; a click follows it |
 | U19 | `native` drawn with `graphics.library` and system fonts: heading sizes, tables, code backgrounds, spacing | L | the figures of m68k; [approved](native-graphics.md) on 2026-12-24 | **closed 2026-12-24**: results accepted by the owner. [Pictures and checks](native-graphics.md) |
-| U3 | External links through `openurl.library` | M | | Only after a click or Return; `http`, `https`, `mailto`; no shell; address checked; without the library the user is told and nothing else changes |
+| U3 | External links through `openurl.library` | M | | **done 2026-12-24**, [how](native-class.md#links-to-the-web-and-to-mail): only after a click or Return; `http`, `https`, `mailto`; address checked; without the library the user is told and nothing else changes |
 | U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | Each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
 | U5 | Relative links to documents and parts of them, with the way back between documents | L | | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
 | U6 | Local pictures through the picture DataTypes, with a limit of size and alternative text in a frame | L | | `square.png` is drawn in its place, also after a new layout; missing, damaged and huge files show the alternative text; nothing is fetched from the network |
@@ -282,6 +282,9 @@ is done.
 - `native/atomics.c`: its `__sync_*` part goes when AROS pull request 2901 is in
   the central SDK.
 - The text contingency has no space between the rows of a table.
+- `run.sh`, "layout keeps the old lines": it counts the free memory of the whole
+  system, which moves by -1.6 to 4.2 KB with the same code; the limit is 4 KB, so it
+  fails now and then.
 
 **Decisions open**
 

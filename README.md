@@ -29,13 +29,14 @@ What works today, in MultiView on hosted AROS x86-64, with automatic tests
   has is shown as a visible mark †, never as a wrong glyph.
 - Links inside the document, with the mouse or the keyboard (Tab, Return), and
   back with Backspace.
+- Links to web addresses and mail, through `openurl.library` if it is installed.
 - Selection with the mouse and the keyboard, select all. Copy to the clipboard as
   IFF FTXT with the original UTF-8; copy a code block with its button. (Where a
   document falls back to text: the mouse only, and ISO-8859-1.)
 - Scrolling, resizing, raw and IFF saving.
 
 Not there yet, and planned ([roadmap](docs/native-next.md#functional-work)):
-links to other documents and to web addresses, pictures (their alternative text
+links to other documents, pictures (their alternative text
 is shown), search, footnotes. Remote pictures will never be fetched by the class.
 
 The [functional status](docs/native-next.md#functional-status-audit-of-2026-12-19)

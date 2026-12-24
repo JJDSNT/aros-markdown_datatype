@@ -24,6 +24,8 @@ static amdt_status Opened(struct MarkdownView *view, const amdt_viewer_event *ev
     size_t      size;
     amdt_status status;
 
+    if (event->action.kind == AMDT_ACTION_LINK)
+        result->link = event->navigation;
     if (event->action.kind != AMDT_ACTION_COPY_CODE)
         return AMDT_OK;
     status = amdt_action_copy_code(view->doc, event->action, NULL, 0, &size);

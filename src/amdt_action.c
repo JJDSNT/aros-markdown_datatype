@@ -200,6 +200,39 @@ amdt_status amdt_action_navigation(const amdt_document *d,amdt_action a,amdt_nav
     out->kind=AMDT_NAV_RELATIVE;
     return AMDT_OK;
 }
+static int plain_in_address(unsigned char c)
+{
+    return (c>='a'&&c<='z') || (c>='A'&&c<='Z') || (c>='0'&&c<='9') ||
+           (c && strchr("-._~/?#[]@!&()+,;=:%",c)!=NULL);
+}
+amdt_status amdt_action_address(const amdt_navigation *nav,char *out,size_t cap,size_t *length)
+{
+    static const char digits[]="0123456789ABCDEF";
+    amdt_view v;
+    size_t i,n=0;
+    int mail;
+    if(length) *length=0;
+    if(!nav || !length || nav->kind!=AMDT_NAV_EXTERNAL) return AMDT_INVALID_ARGUMENT;
+    v=nav->target; mail=begins(v,"mailto:");
+    if(!target_chars(v)) return AMDT_INVALID_ARGUMENT;
+    for(i=0;i<v.length;++i) {
+        unsigned char c=(unsigned char)v.data[i],d=c;
+        if(c=='%') d=(unsigned char)(16*hex((unsigned char)v.data[i+1])+hex((unsigned char)v.data[i+2]));
+        if(mail && (d=='*' || d=='$' || d=='|')) return AMDT_INVALID_ARGUMENT;
+        n+=plain_in_address(c)?1:3;
+        if(n>AMDT_ADDRESS_LIMIT) return AMDT_LIMIT;
+    }
+    *length=n;
+    if(!out) return AMDT_OK;
+    if(cap<=n) return AMDT_LIMIT;
+    for(i=0,n=0;i<v.length;++i) {
+        unsigned char c=(unsigned char)v.data[i];
+        if(plain_in_address(c)) { out[n++]=(char)c; continue; }
+        out[n++]='%'; out[n++]=digits[c>>4]; out[n++]=digits[c&15];
+    }
+    out[n]=0;
+    return AMDT_OK;
+}
 int amdt_action_anchor_y(const amdt_layout *l,const amdt_navigation *nav,uint32_t *y)
 {
     uint32_t i;
