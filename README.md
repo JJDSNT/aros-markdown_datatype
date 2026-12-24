@@ -49,6 +49,11 @@ What works today, in MultiView on hosted AROS x86-64, with automatic tests
 
 Remote pictures are never fetched by the class: their alternative text is shown.
 
+![A Christmas greeting with a local picture in MultiView, bidi profile](docs/images/christmas.png)
+
+A greeting with a local picture, December 2026:
+[the document](docs/examples/christmas.md), to open on your own AROS.
+
 The [functional status](docs/native-next.md#functional-status-audit-of-2026-12-19)
 lists every feature by profile, with its evidence and limits.
 
