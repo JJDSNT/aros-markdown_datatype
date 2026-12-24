@@ -158,9 +158,10 @@ Seen on the emulated A3000 with GCC 6.5: Cairo stops for ever at
 `cairo_ft_font_face_create_for_ft_face()`. `cairo` and `bidi` showed an empty
 window. The functions also use `CAS`, which a 68000 does not have.
 
-A test of 217 checks on the emulator (2026-12-24): with the present functions it
-stops at the first one; with ours for AROS, which exchange with interrupts
-disabled, all pass on a 68000 and a 68030, for 8, 16 and 32 bits.
+Our correction for AROS is [pull request 2901](https://github.com/aros-development-team/AROS/pull/2901).
+Its test has 218 checks: with the present functions it stops at the first one;
+with the corrected libgcc of GCC 6.5.0 and 10.5.0 all pass on an emulated 68000
+and 68030.
 
 - **How we deal with it:** `native/atomics.c` defines the ones the graphics
   libraries call, with `Forbid()`, before libgcc is looked at. It also has the

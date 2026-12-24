@@ -37,7 +37,7 @@ PORTS_LIBS := $(filter-out $(NOT_IN_A_CLASS:%=-l%), \
 PROFILE_CFLAGS = $(PORTS_CFLAGS)
 PROFILE_LIBS = $(PORTS_LIBS)
 VIEW = $(RENDER)/libamdt-view.a
-VIEW_OBJECTS = $(OUT)/view.o $(OUT)/libc.o
+VIEW_OBJECTS = $(OUT)/view.o $(OUT)/libc.o $(OUT)/atomics.o
 endif
 CC = $(PREFIX)gcc
 NATIVE_CFLAGS = -std=gnu11 -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-pointer-sign -Iinclude -Inative -I$(OUT) $(MODULE_DEFS)
@@ -64,7 +64,7 @@ $(OUT)/.generated: native/markdown.conf $(GENMODULE)
 $(OUT)/start.o $(OUT)/end.o: $(OUT)/%.o: $(OUT)/.generated native/markdown_intern.h
 	$(CC) $(NATIVE_CFLAGS) -Wno-unused -include $(MODULE)_libdefs.h -c $(OUT)/$(MODULE)_$*.c -o $@
 
-$(OUT)/markdownclass.o $(OUT)/view.o $(OUT)/clip.o $(OUT)/libc.o: $(OUT)/%.o: native/%.c $(wildcard native/*.h include/*.h) $(OUT)/.generated
+$(OUT)/markdownclass.o $(OUT)/view.o $(OUT)/clip.o $(OUT)/libc.o $(OUT)/atomics.o: $(OUT)/%.o: native/%.c $(wildcard native/*.h include/*.h) $(OUT)/.generated
 	$(CC) $(NATIVE_CFLAGS) $(PROFILE_CFLAGS) -Werror -c $< -o $@
 
 $(OUT)/memory.o: native/memory.c native/memory_faults.h | $(OUT)/.generated

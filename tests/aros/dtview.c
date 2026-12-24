@@ -53,6 +53,12 @@
 #include <libraries/iffparse.h>
 #include <cybergraphx/cybergraphics.h>
 #include <proto/cybergraphics.h>
+#ifdef __mc68000__
+#include <devices/input.h>
+#include <devices/inputevent.h>
+#include <devices/rawkeycodes.h>
+#include <clib/alib_protos.h>
+#endif
 
 #include "memory_faults.h"
 
@@ -82,10 +88,15 @@ static int messages(struct Window *w, Object *o)
 }
 
 /* Until no layout runs and no message came for ten ticks; 20 s at most. */
+#ifdef __mc68000__
+#define PATIENCE 30000 /* ticks: ten minutes */
+#else
+#define PATIENCE 1000
+#endif
 static int settle(struct Window *w, Object *o)
 {
     int quiet = 0, i;
-    for (i = 0; i < 1000; ++i) {
+    for (i = 0; i < PATIENCE; ++i) {
         if (messages(w, o) || (info(o)->si_Flags & (DTSIF_LAYOUT | DTSIF_LAYOUTPROC))) quiet = 0;
         else if (++quiet == 10) return 1;
         Delay(1);
@@ -104,6 +115,72 @@ static int resized(struct Window *w, Object *o, int width)
     return w->Width == width && settle(w, o);
 }
 
+#ifdef __mc68000__
+/* The mouse of an emulated Amiga is relative, so the host cannot place it:
+ * here the same words of xdotool become events of input.device. */
+static void event(struct IOStdReq *io, UBYTE class, UWORD code, UWORD qualifier, int x, int y)
+{
+    struct InputEvent e;
+    struct IEPointerPixel pixel;
+    memset(&e, 0, sizeof(e));
+    e.ie_Class = class; e.ie_Code = code; e.ie_Qualifier = qualifier;
+    CurrentTime(&e.ie_TimeStamp.tv_secs, &e.ie_TimeStamp.tv_micro);
+    if (class == IECLASS_NEWPOINTERPOS) {
+        pixel.iepp_Screen = IntuitionBase->ActiveScreen;
+        pixel.iepp_Position.X = x; pixel.iepp_Position.Y = y;
+        e.ie_SubClass = IESUBCLASS_PIXEL;
+        e.ie_EventAddress = &pixel;
+    }
+    io->io_Command = IND_WRITEEVENT;
+    io->io_Data = &e; io->io_Length = sizeof(e); io->io_Flags = 0;
+    DoIO((struct IORequest *)io);
+}
+
+static int inject(const char *input)
+{
+    static const struct { const char *name; UWORD code; } codes[] = {
+        { "Tab", 0x42 }, { "Return", 0x44 }, { "BackSpace", 0x41 }, { "Home", RAWKEY_HOME }, { "Down", CURSORDOWN }
+    };
+    static int warm;
+    char words[1024], *word;
+    int typing = 0, ok = 0, x, y, i;
+    UWORD held = 0;
+    struct MsgPort *port = CreateMsgPort();
+    struct IOStdReq *io = (struct IOStdReq *)CreateIORequest(port, sizeof(*io));
+    if (!io || OpenDevice("input.device", 0, (struct IORequest *)io, 0)) return 0;
+    snprintf(words, sizeof(words), "%s", input);
+    for (ok = 1, word = strtok(words, " "); word && ok; word = strtok(NULL, " ")) {
+        if (!strcmp(word, "key")) typing = 1;
+        else if (!strcmp(word, "search")) { while (word && strcmp(word, "windowfocus")) word = strtok(NULL, " "); }
+        else if (!strcmp(word, "sleep")) { strtok(NULL, " "); Delay(4); typing = 0; }
+        else if (!strcmp(word, "mousemove")) {
+            x = atoi(strtok(NULL, " ")); y = atoi(strtok(NULL, " ")); typing = 0;
+            if (!warm) { /* the first press after booting takes the pointer to the corner: let it be this one */
+                event(io, IECLASS_NEWPOINTERPOS, 0, 0, IntuitionBase->ActiveWindow->LeftEdge + 60, IntuitionBase->ActiveWindow->TopEdge + 5);
+                event(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, IEQUALIFIER_LEFTBUTTON, 0, 0); Delay(5);
+                event(io, IECLASS_RAWMOUSE, IECODE_LBUTTON | IECODE_UP_PREFIX, 0, 0, 0); Delay(60);
+                warm = 1;
+            }
+            event(io, IECLASS_NEWPOINTERPOS, 0, held, x, y);
+        }
+        else if (!strcmp(word, "mousedown")) { strtok(NULL, " "); held = IEQUALIFIER_LEFTBUTTON; event(io, IECLASS_RAWMOUSE, IECODE_LBUTTON, held, 0, 0); }
+        else if (!strcmp(word, "mouseup")) { strtok(NULL, " "); held = 0; event(io, IECLASS_RAWMOUSE, IECODE_LBUTTON | IECODE_UP_PREFIX, 0, 0, 0); }
+        else if (typing) {
+            UWORD shift = strncmp(word, "shift+", 6) ? 0 : IEQUALIFIER_LSHIFT;
+            for (i = 0; i < 5 && strcmp(word + (shift ? 6 : 0), codes[i].name); ++i) ;
+            if (i == 5) { ok = 0; break; }
+            event(io, IECLASS_RAWKEY, codes[i].code, shift, 0, 0);
+            event(io, IECLASS_RAWKEY, codes[i].code | IECODE_UP_PREFIX, shift, 0, 0);
+            Delay(2);
+        }
+        else ok = 0;
+    }
+    CloseDevice((struct IORequest *)io);
+    DeleteIORequest((struct IORequest *)io); DeleteMsgPort(port);
+    return ok;
+}
+#endif
+
 /* Ask the host for a screenshot, or to run xdotool with these arguments. */
 static int host(const char *name, const char *input)
 {
@@ -111,6 +188,9 @@ static int host(const char *name, const char *input)
     int i;
     FILE *f;
     BPTR lock;
+#ifdef __mc68000__
+    if (*input) return inject(input);
+#endif
     snprintf(path, sizeof(path), "SYS:out/%s.tmp", name);
     snprintf(request, sizeof(request), "SYS:out/%s.req", name);
     if (!(f = fopen(path, "w"))) return 0;
@@ -176,11 +256,15 @@ static int dump_font(Object *o, const char *name)
 
 static struct Window *window(void)
 {
-    return OpenWindowTags(NULL, WA_Title, (IPTR)"dtview", WA_Left, 10, WA_Top, 20,
-        WA_InnerWidth, 560, WA_InnerHeight, 380, WA_MinWidth, 80, WA_MinHeight, 60,
+    struct Screen *s = LockPubScreen(NULL);
+    int height = s ? s->Height - 20 - s->WBorTop - s->Font->ta_YSize - 1 - 20 : 380; /* an Amiga has 256 or fewer */
+    struct Window *w = OpenWindowTags(NULL, WA_PubScreen, (IPTR)s, WA_Title, (IPTR)"dtview", WA_Left, 10, WA_Top, 20,
+        WA_InnerWidth, 560, WA_InnerHeight, height < 380 ? height : 380, WA_MinWidth, 80, WA_MinHeight, 60,
         WA_MaxWidth, ~0, WA_MaxHeight, ~0, WA_SizeGadget, TRUE, WA_DragBar, TRUE,
         WA_DepthGadget, TRUE, WA_Activate, TRUE, WA_SimpleRefresh, TRUE,
         WA_IDCMP, IDCMP_IDCMPUPDATE | IDCMP_NEWSIZE | IDCMP_REFRESHWINDOW, TAG_DONE);
+    if (s) UnlockPubScreen(NULL, s);
+    return w;
 }
 
 static struct TextAttr *wanted_font; /* NULL = the class default */
@@ -1199,43 +1283,55 @@ static int perf(void)
     return 0;
 }
 
+#ifdef __mc68000__
+#define LOOKS 5 /* reading the window takes seconds there */
+#else
+#define LOOKS 100
+#endif
+/* Go on up to `most` times, but where each takes seconds end after 20 s and
+ * at least `least`: a mean of ten such is good enough. */
+#define ENOUGH(i, most, least) ((i) < (most) && ((i) < (least) || seconds() - t < 20))
 static int cost(const char *file)
 {
     struct Window *w = window();
     Object *o, *first;
     ULONG before;
-    double t, resize_time, scroll_time;
+    double t, first_time, open_time, resize_time, scroll_time;
     ULONG last = 0, now;
     int i, total, range, drawn = 0;
-    if (!w || !(first = show(w, file)) || !settle(w, first)) return 20; /* the fonts are loaded */
+    t = seconds();
+    if (!w || !(first = show(w, file)) || !settle(w, first)) { printf("cost %s: no layout after %.0f s\n", file, seconds() - t); return 20; }
+    first_time = seconds() - t; /* the fonts are loaded */
     RemoveDTObject(w, first); DisposeDTObject(first);
     before = AvailMem(MEMF_ANY);
+    t = seconds();
     if (!(o = show(w, file)) || !settle(w, o)) return 20;
+    open_time = seconds() - t;
     before -= AvailMem(MEMF_ANY);
     total = get(o, DTA_TotalVert);
     range = total - 25; /* every step below goes to another position */
     t = seconds();
-    for (i = 0; i < 10; ++i) {
+    for (i = 0; ENOUGH(i, 10, 4); ++i) {
         int width = w->Width + (i & 1 ? 100 : -100);
         resize(w, width);
         while (w->Width != width) { WaitPort(w->UserPort); messages(w, o); }
         while (info(o)->si_Flags & (DTSIF_LAYOUT | DTSIF_LAYOUTPROC)) { Delay(1); messages(w, o); }
     }
-    resize_time = (seconds() - t) / 10;
+    resize_time = (seconds() - t) / i;
     settle(w, o);
     t = seconds();
-    for (i = 0; i < 100; ++i) SetDTAttrs(o, w, NULL, DTA_TopVert, (long)(i + 1) * (range / 3 + 1) % range, TAG_DONE);
-    scroll_time = (seconds() - t) / 100;
+    for (i = 0; ENOUGH(i, 100, 10); ++i) SetDTAttrs(o, w, NULL, DTA_TopVert, (long)(i + 1) * (range / 3 + 1) % range, TAG_DONE);
+    scroll_time = (seconds() - t) / i;
     /* The same again untimed: each call drew before it returned, without any
      * message handled in between. */
-    for (i = 0; i < 100; ++i) {
+    for (i = 0; i < LOOKS; ++i) {
         SetDTAttrs(o, w, NULL, DTA_TopVert, (long)(i + 1) * (range / 3 + 1) % range, TAG_DONE);
         now = window_pixels(w, o);
         drawn += now != last;
         last = now;
     }
-    printf("cost %s rich=%d units=%d memory=%lu resize_ms=%.1f scroll_ms=%.2f drawn=%d\n", file, is_rich(o), total,
-           (unsigned long)before, resize_time * 1e3, scroll_time * 1e3, drawn);
+    printf("cost %s rich=%d units=%d memory=%lu first_ms=%.0f open_ms=%.0f resize_ms=%.1f scroll_ms=%.2f drawn=%d\n", file, is_rich(o), total,
+           (unsigned long)before, first_time * 1e3, open_time * 1e3, resize_time * 1e3, scroll_time * 1e3, drawn);
     RemoveDTObject(w, o); DisposeDTObject(o); CloseWindow(w);
     return 0;
 }
@@ -1443,6 +1539,25 @@ static int wait_window(const char *text)
     return found ? 0 : 10;
 }
 
+/* An own screen for the windows of the others, where the desktop has fewer
+ * than 15 bits, as on the chipset of an Amiga. It stays until Ctrl-C. */
+static int screen(int depth)
+{
+    ULONG mode = BestCModeIDTags(CYBRBIDTG_Depth, depth, CYBRBIDTG_NominalWidth, 800, CYBRBIDTG_NominalHeight, 600, TAG_DONE);
+    struct Screen *s = mode == (ULONG)INVALID_ID ? NULL : OpenScreenTags(NULL, SA_DisplayID, mode, SA_Depth, depth,
+        SA_Width, 800, SA_Height, 600, SA_PubName, (IPTR)"DTVIEW", SA_Title, (IPTR)"dtview", SA_SharePens, TRUE, TAG_DONE);
+    printf("mode=%08lx", (unsigned long)mode);
+    if (!s) { printf(" no screen\n"); return 20; }
+    printf(" screen=%dx%d bits=%ld\n", s->Width, s->Height, (long)GetCyberMapAttr(s->RastPort.BitMap, CYBRMATTR_DEPTH));
+    fflush(stdout);
+    PubScreenStatus(s, 0);
+    SetDefaultPubScreen("DTVIEW");
+    Wait(SIGBREAKF_CTRL_C);
+    SetDefaultPubScreen(NULL);
+    while (!CloseScreen(s)) Delay(10);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int rc = 20;
@@ -1466,6 +1581,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "linkkeys") && argc == 4) rc = linkkeys(argv[2], argv[3]);
     else if (!strcmp(argv[1], "rich") && argc == 4) rc = rich(argv[2], argv[3]);
     else if (!strcmp(argv[1], "cost")) rc = cost(argv[2]);
+    else if (!strcmp(argv[1], "screen")) rc = screen(atoi(argv[2]));
     else if (!strcmp(argv[1], "fonts")) rc = fonts(argv[2]);
     else if (!strcmp(argv[1], "perf")) rc = perf();
     else if (!strcmp(argv[1], "expunge")) rc = expunge(argv[2]);

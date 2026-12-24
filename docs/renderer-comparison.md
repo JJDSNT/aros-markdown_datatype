@@ -449,33 +449,45 @@ not depend on it. No real machine has been measured.
 | | `native` | `md4a.datatype` | `ascii.datatype` |
 |---|---:|---:|---:|
 | render.md, 1.7 KB: memory | 45 KB | 92 KB | 8 KB |
-| layout for a new width | 1329 ms | 824 ms | 460 ms |
-| scroll by a jump | 227 ms | 305 ms | 141 ms |
+| layout for a new width | 1.33 s | 0.82 s | 0.46 s |
+| scroll by a jump | 0.23 s | 0.30 s | 0.14 s |
 | portable-bidi-wrap.md, 10 KB: memory | 118 KB | 266 KB | 21 KB |
-| layout for a new width | 2515 ms | 1717 ms | 528 ms |
-| scroll by a jump | 466 ms | 768 ms | 358 ms |
+| layout for a new width | 2.52 s | 1.72 s | 0.53 s |
+| scroll by a jump | 0.47 s | 0.77 s | 0.36 s |
+| big.md, 100 KB: memory | 2430 KB | 2230 KB | 326 KB |
+| layout for a new width | **39.3 s** | 5.0 s | 0.47 s |
+| scroll by a jump | 0.53 s | 0.36 s | 0.31 s |
 
 "Layout for a new width" includes drawing. `ascii.datatype` shows the source of
 the file and formats nothing: it is the least that a text class costs.
 `md4a.datatype` is the one of upstream pull request 2847, at `34f1049a15`.
 
-- `native` uses half the memory of `md4a.datatype` and scrolls faster.
-- It is **1.5 to 1.6 times slower to lay out**. That is to be corrected by the
-  [new view](native-graphics.md), whose goal is at least the same speed.
+- With small documents `native` uses half the memory of `md4a.datatype` and
+  scrolls faster, and takes 1.5 to 1.6 times as long to lay out.
+- With 100 KB both advantages are gone, and the layout takes **8 times** as long.
+  Not explained yet: ten times the text of the second document costs 16 times the
+  time and 20 times the memory.
+- The [new view](native-graphics.md) is to keep the memory and the scrolling of the
+  small documents and must not lay out the whole document to show a part of it.
 
 ## The rich profiles
 
 They showed an empty window because of a defect in the compiler library of AROS,
 not for being slow: [atomic operations](aros-bugs-and-limitations.md#atomic-operations-of-m68k-never-end-seen).
-With our way round it they work. render.md, each stage by a test program, not
-yet inside the class:
+With our way round it they work, with the right colours and letters. render.md,
+inside the class, against `native`:
 
-| Stage | Time |
-|---|---:|
-| Making 5 fonts | 0.07 to 0.17 s each, and reading them |
-| Parsing | 0.05 s |
-| Layout | 1.9 s |
-| First drawing | 5.7 s |
+| | `native` | `cairo` | `bidi` |
+|---|---:|---:|---:|
+| First object of a program, fonts included | 2.3 s | 29.2 s | 30.9 s |
+| Later ones | 1.8 s | 10.9 s | 11.7 s |
+| Layout for a new width | 1.3 s | 7.9 s | 9.3 s |
+| Scroll by a jump | 0.23 s | 4.5 s | 4.4 s |
+| Memory of the object | 45 KB | 116 KB | 116 KB |
 
-Still to be measured: the rich profiles inside the class, a document of 100 KB,
-and the stack.
+They are correct there but not usable: every scroll takes seconds. On a faster
+m68k (68060, emulators, FPGA) it may be otherwise; none was measured. This is why
+classic Amigas get a view of their own.
+
+Still to be measured: the stack, and the two larger documents in the rich
+profiles.
