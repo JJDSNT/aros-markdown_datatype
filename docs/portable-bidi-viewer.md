@@ -8,7 +8,7 @@ of the optional bidi dependencies.
 
 ## Shared controller contract
 
-- Compile `src/amdt_viewer.c` with `AMDT_WITH_BIDI_SHAPING=1` to include
+- Compile `src/amdt_viewer_cairo.c` with `AMDT_WITH_BIDI_SHAPING=1` to include
   the optional backend, linked with the bidi page and shaper. Use
   `amdt_viewer_create_bidi` (see `include/amdt_viewer_bidi.h`) instead
   of the original constructor. Both modes can coexist in the same

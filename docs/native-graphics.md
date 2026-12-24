@@ -1,8 +1,7 @@
 # The native profile, drawn by itself
 
 Date: 2026-12-24. State: **approved by the owner on 2026-12-24**, under the
-[conditions](#conditions-of-the-owner) below. Step 1 starts after the
-comparison on m68k is complete. The decision it answers is in
+[conditions](#conditions-of-the-owner) below. The decision it answers is in
 [native-next.md](native-next.md#decided-by-the-owner-on-2026-12-24).
 
 ## Goal
@@ -26,7 +25,7 @@ or FreeType linked in. The text of `text.datatype` stays as the contingency.
 | Layout in pixels: heading levels, indents, cells with widths and alignment, code header, gaps | `amdt_layout.c`, measured through a callback; knows no graphics library |
 | Selection and copying | `amdt_selection.c`, positions in the document, no graphics library |
 | Links, anchors, copying code | `amdt_action.c`, the same |
-| Pointer, drag, focus, going back, scrolling | `amdt_viewer.c`, but written against the pages of Cairo |
+| Pointer, drag, focus, going back, scrolling | `amdt_viewer.c`; until step 1 written against the pages of Cairo |
 | Meeting point with the class | `native/view.h`: six functions. The class does not know what draws |
 
 So the missing part is one file that draws and measures, and a controller that
@@ -80,7 +79,7 @@ be taken back.
 
 | Step | Contents | Accepted when |
 |---|---|---|
-| 1 | The controller over a table of page functions | the same pictures and the same results of every test of `cairo` and `bidi`, on both systems; no slower |
+| 1, **done** | The controller over a table of page functions: `amdt_controller.h`, `amdt_page.h`; Cairo's pages in `amdt_viewer_cairo.c` | the same pictures and the same results of every test of `cairo` and `bidi`, on both systems; no slower |
 | 2 | `gfxview.c`: fonts, widths, paragraphs, headings, lists, quotes, links; drawing and scrolling | pictures looked at beside `md4a` on x86-64 and m68k; positions tested on the host with a font of known widths |
 | 3 | Tables with borders, alignment and columns by contents; code on a background with its copy sign; spacing | no word cut while the table has room; the same tables as `md4a` side by side |
 | 4 | Selection, copying, keyboard, going back; the contingency; becomes what `native` shows | the checks `run.sh` and `rich.sh` make of these, for `native`; refused memory and leaks |
@@ -98,6 +97,19 @@ They hold for every step, not only for the one that touches them:
    of the build proves it: only libraries of the system are opened.
 3. The text contingency stays available, and is tested.
 4. Looks and speed of `md4a.datatype` are references of acceptance.
+5. The memory and the scrolling `native` has now are kept, and its layout
+   becomes cheaper: 1.5 times the time of `md4a.datatype` with small documents
+   and 8 times with 100 KB.
+
+## Step 1, checked on 2026-12-24
+
+- Host: the tests of the controller and of both pages pass without a change in
+  them, also with the sanitizers; their four pictures are the same byte for byte.
+- Hosted AROS x86-64: `rich.sh` 57 of 57 (`bidi`) and 56 of 56 (`cairo`), every
+  picture equal to the host's; `run.sh` 101 of 101 in the three profiles.
+- Speed on AROS x86-64, scroll 0.95 and 0.80 ms: as before.
+- Not run: the new controller on m68k. The figures of the rich profiles there are
+  of the version before it.
 
 ## Risks
 

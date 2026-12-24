@@ -42,10 +42,7 @@ typedef struct {
     const amdt_bidi_geometry *geometry;
     const amdt_layout *literal; /* non-NULL for code/HTML; display/geometry NULL */
 } amdt_bidi_page_box;
-typedef struct {
-    uint32_t scope;
-    amdt_bidi_visual_position position; /* stop index in this entry, including literal stops */
-} amdt_bidi_page_position;
+typedef amdt_page_position amdt_bidi_page_position; /* stops of literal blocks included */
 typedef struct {
     uint32_t scopes,lines,glyphs,probes,probe_bytes;
     uint32_t literal_blocks,literal_bytes,literal_fragments;
@@ -118,7 +115,7 @@ amdt_status amdt_cairo_bidi_page_caret_point(const amdt_cairo_bidi_page *,amdt_b
                                             uint32_t *x_26_6,uint32_t *y_26_6);
 amdt_status amdt_cairo_bidi_page_vertical(const amdt_cairo_bidi_page *,amdt_bidi_page_position from,
                                          int direction,uint32_t preferred_x_26_6,amdt_bidi_page_position *);
-typedef struct { uint32_t x,y,width,height; } amdt_bidi_page_caret_rect;
+typedef amdt_page_rect amdt_bidi_page_caret_rect;
 /* Document pixel box enclosing the painted caret, independent of scroll. */
 amdt_status amdt_cairo_bidi_page_caret_rect(const amdt_cairo_bidi_page *,amdt_bidi_page_position,
                                            amdt_bidi_page_caret_rect *);

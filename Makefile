@@ -9,7 +9,7 @@ CPPFLAGS += -Iinclude -I$(MD4C_DIR) -DMD4C_USE_UTF8
 CFLAGS ?= -O2 -g
 CORE_WARN = -std=c99 -Wall -Wextra -Wpedantic -Werror
 DEP_WARN = -std=c99
-OBJS = $(BUILD)/amdt.o $(BUILD)/amdt_layout.o $(BUILD)/amdt_selection.o $(BUILD)/amdt_display.o $(BUILD)/amdt_action.o $(BUILD)/amdt_syntax.o $(BUILD)/amdt_textrows.o $(BUILD)/amdt_fontinfo.o $(BUILD)/md4c.o $(BUILD)/entity.o
+OBJS = $(BUILD)/amdt.o $(BUILD)/amdt_layout.o $(BUILD)/amdt_selection.o $(BUILD)/amdt_display.o $(BUILD)/amdt_action.o $(BUILD)/amdt_viewer.o $(BUILD)/amdt_syntax.o $(BUILD)/amdt_textrows.o $(BUILD)/amdt_fontinfo.o $(BUILD)/md4c.o $(BUILD)/entity.o
 
 .PHONY: all deps check-deps test sanitize clean
 all: $(BUILD)/libamdt.a $(BUILD)/amdt-dump
@@ -36,6 +36,9 @@ $(BUILD)/amdt_display.o: src/amdt_display.c include/amdt_display.h include/amdt_
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
 $(BUILD)/amdt_action.o: src/amdt_action.c include/amdt_action.h include/amdt_selection.h include/amdt_layout.h include/amdt.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
+
+$(BUILD)/amdt_viewer.o: src/amdt_viewer.c include/amdt_controller.h include/amdt_page.h include/amdt_action.h include/amdt_display.h include/amdt_selection.h include/amdt_layout.h include/amdt.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
 $(BUILD)/amdt_syntax.o: src/amdt_syntax.c include/amdt_syntax.h include/amdt.h | $(BUILD)
@@ -223,11 +226,11 @@ $(CAIRO_RENDER): tools/amdt-render.c tools/host_fonts.h $(CAIRO_OBJ) $(CAIRO_UNI
 render-demo: $(CAIRO_RENDER)
 	$(CAIRO_RENDER) tests/fixtures/render.md $(BUILD)/markdown-preview.png 620 "$(CAIRO_FONT_DIR)"
 
-$(BUILD)/amdt_viewer.o: src/amdt_viewer.c include/amdt_viewer.h include/amdt_cairo.h include/amdt_action.h include/amdt_selection.h include/amdt_layout.h include/amdt.h | $(BUILD)
+$(BUILD)/amdt_viewer_cairo.o: src/amdt_viewer_cairo.c include/amdt_viewer.h include/amdt_cairo.h include/amdt_action.h include/amdt_selection.h include/amdt_layout.h include/amdt.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
-$(CAIRO_TEST): tests/test_cairo.c include/amdt_viewer.h $(BUILD)/amdt_viewer.o tools/host_fonts.h $(CAIRO_OBJ) $(CAIRO_UNICODE_OBJS) $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
-	$(CC) $(CPPFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_viewer.o $(CAIRO_OBJ) $(CAIRO_UNICODE_OBJS) $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
+$(CAIRO_TEST): tests/test_cairo.c include/amdt_viewer.h $(BUILD)/amdt_viewer_cairo.o tools/host_fonts.h $(CAIRO_OBJ) $(CAIRO_UNICODE_OBJS) $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a
+	$(CC) $(CPPFLAGS) $(CAIRO_CFLAGS) $(CFLAGS) $(CORE_WARN) $< $(BUILD)/amdt_viewer_cairo.o $(CAIRO_OBJ) $(CAIRO_UNICODE_OBJS) $(BUILD)/amdt_hb.o $(BUILD)/libamdt.a $(LDFLAGS) $(HB_LIBS) $(CAIRO_LIBS) $(LDLIBS) -o $@
 
 test-cairo: $(CAIRO_TEST)
 	$(CAIRO_TEST) "$(CAIRO_FONT_DIR)" "$(HB_FONT_CJK)" "$(HB_FONT_INDIC)"
@@ -409,7 +412,7 @@ $(BUILD)/test-bidi-literal: tests/test_bidi_literal.c tools/host_fonts.h $(BUILD
 test-bidi-literal: $(BUILD)/test-bidi-literal
 	$(BUILD)/test-bidi-literal "$(CAIRO_FONT_DIR)" "$(BUILD)/markdown-bidi-literal.png" "$(BUILD)/markdown-bidi-unicode-literal.png" "$(HB_FONT_CJK)"
 
-$(BUILD)/amdt_viewer_bidi.o: src/amdt_viewer.c include/amdt_viewer.h include/amdt_viewer_bidi.h include/amdt_cairo_bidi_page.h include/amdt_cairo_bidi.h include/amdt_bidi_geometry.h | $(BUILD)
+$(BUILD)/amdt_viewer_bidi.o: src/amdt_viewer_cairo.c include/amdt_viewer.h include/amdt_viewer_bidi.h include/amdt_cairo_bidi_page.h include/amdt_cairo_bidi.h include/amdt_bidi_geometry.h | $(BUILD)
 	$(CC) $(CPPFLAGS) -DAMDT_WITH_BIDI_SHAPING=1 $(CFLAGS) $(CORE_WARN) -c $< -o $@
 
 .PHONY: test-bidi-viewer
