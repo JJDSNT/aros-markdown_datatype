@@ -14,6 +14,10 @@ typedef struct {
     uint32_t last_run, indented_run; /* AMDT_NONE: no tabs before the first */
     amdt_caret start, end;
     int found;
+    /* The other way round, when range is set: */
+    const amdt_selection *range;
+    amdt_textpart *parts;
+    uint32_t capacity, count;
 } locator;
 
 typedef struct {
@@ -282,6 +286,14 @@ static void note(builder *b, uint32_t count, uint32_t node, uint32_t offset, uin
     locator *l = b->locate;
     uint32_t at = b->out.text_length - count;
     if (!l) return;
+    if (l->range) {
+        amdt_caret from = l->range->start, to = l->range->end;
+        if (!count || node < from.node || (node == from.node && offset < from.offset) ||
+            node > to.node || (node == to.node && offset >= to.offset)) return;
+        if (l->count && l->parts[l->count - 1].end == at) l->parts[l->count - 1].end = at + count;
+        else if (l->count < l->capacity) l->parts[l->count++] = (amdt_textpart){ at, at + count };
+        return;
+    }
     if (!l->found && count && at < l->limit && at + count > l->first) {
         l->start.node = node; l->start.offset = offset;
         l->found = 1;
@@ -296,7 +308,7 @@ static void note_tab(builder *b, const amdt_fragment *f)
 {
     locator *l = b->locate;
     uint32_t next = b->out.run_count;
-    if (!l) return;
+    if (!l || l->range) return;
     if (!l->found && next == l->indented_run && next == b->row_first) {
         l->start.node = f->node; l->start.offset = f->offset;
         l->found = 1;
@@ -406,7 +418,7 @@ static amdt_status build(const amdt_document *doc, const amdt_textrows_options *
     /* One child of the document at a time: the layout of the whole is many
      * times larger than the rows that remain. */
     for (id = amdt_get_node(doc, 0)->first_child; id != AMDT_NONE && b.error == AMDT_OK &&
-         !(locate && b.out.text_length > locate->limit);
+         !(locate && (locate->range ? id > locate->range->end.node : b.out.text_length > locate->limit));
          id = amdt_get_node(doc, id)->next_sibling) {
         b.error = amdt_layout_build_subtree(doc, id, &lo, &layout);
         if (b.error != AMDT_OK) break;
@@ -470,6 +482,21 @@ amdt_status amdt_textrows_locate(const amdt_document *doc, const amdt_textrows_o
     if (again.text_length < end || (end && memcmp(again.text, rows->text, end))) status = AMDT_INVALID_ARGUMENT;
     else if (l.found) status = amdt_selection_init(doc, l.start, l.end, out);
     amdt_textrows_free(&again);
+    return status;
+}
+
+amdt_status amdt_textrows_parts(const amdt_document *doc, const amdt_textrows_options *options,
+                                const amdt_selection *range, amdt_textpart *parts, uint32_t capacity, uint32_t *count)
+{
+    amdt_textrows again;
+    locator l;
+    amdt_status status;
+    if (!parts || !count || !amdt_selection_valid(doc, range)) return AMDT_INVALID_ARGUMENT;
+    memset(&l, 0, sizeof(l));
+    l.range = range; l.parts = parts; l.capacity = capacity;
+    status = build(doc, options, &again, &l);
+    *count = l.count;
+    if (status == AMDT_OK) amdt_textrows_free(&again);
     return status;
 }
 

@@ -111,6 +111,7 @@ struct Operation
     LONG                 top, left, x, y;
     ULONG                width, height;
     enum ViewInput       input;
+    amdt_selection      *place;
     struct ViewResult   *result;
     amdt_cairo_bitmap   *bitmap;
     UBYTE               *bytes[FACES];

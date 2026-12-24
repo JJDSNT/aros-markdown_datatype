@@ -188,8 +188,8 @@ The search code of `text.datatype` is excluded on AROS (`#ifndef __AROS__`,
 lists search among its trigger methods. MultiView therefore offers search
 commands that do nothing, for Markdown as for other text types.
 
-- **How we deal with it:** documented as missing. Search would have to be
-  written in our class or enabled in `text.datatype`.
+- **How we deal with it:** the class has its [own search](native-class.md#search)
+  (U7). Other text types are as before.
 
 ### Empty files have no type (seen)
 

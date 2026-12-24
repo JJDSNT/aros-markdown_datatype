@@ -37,6 +37,7 @@
 #include "markdown_intern.h"
 #include "clip.h"
 #include "link.h"
+#include "search.h"
 #include "amdt_selection.h"
 #include "amdt_action.h"
 
@@ -325,6 +326,7 @@ static amdt_status RebuildLines(Class *cl, Object *o, struct List *linelist,
     }
     old         = data->lines;
     data->lines = lines;
+    data->parts = 0;
     data->width = width;
     if (old && data->readers)
     {
@@ -479,6 +481,7 @@ static IPTR Layout(Class *cl, Object *o, struct gpLayout *msg, BOOL cancellable)
     if (data->view)
     {
         data->focus = data->linking = AMDT_NONE; /* of the text */
+        data->parts = 0;
         data->backs = 0;
     }
 
@@ -581,9 +584,25 @@ static struct Region *Clip(struct Layer *layer, struct Region *region)
     return old;
 }
 
-/* The link shown with the keys, over what the superclass drew, in the colours
- * of a marked text. Not by the pens of its lines: the superclass fills the rest
- * of a row with the last one. The caller holds si_Lock. */
+/* Bytes from..end of a run. */
+static void DrawMarked(struct RastPort *rp, struct MarkdownLines *lines, ULONG i, ULONG from, ULONG end,
+                       struct IBox *domain, struct DTSpecialInfo *si, struct TextFont *font)
+{
+    const amdt_textrun *run = &lines->rows.runs[i];
+    LONG                x   = domain->Left + (LONG)run->x - si->si_TopHoriz * si->si_HorizUnit;
+    ULONG               k;
+
+    for (k = 0; k < from; k++)
+        x += lines->advance[(UBYTE)lines->line[i].ln_Text[k]];
+    SetSoftStyle(rp, lines->line[i].ln_Style, AskSoftStyle(rp));
+    Move(rp, x, domain->Top + ((LONG)run->row - si->si_TopVert) * font->tf_YSize + font->tf_Baseline);
+    Text(rp, lines->line[i].ln_Text + from, end - from);
+}
+
+/* The link shown with the keys and what a search found, over what the
+ * superclass drew, in the colours of a marked text. Not by the pens of its
+ * lines: the superclass fills the rest of a row with the last one. The caller
+ * holds si_Lock. */
 static void DrawFocus(Class *cl, Object *o, struct GadgetInfo *ginfo, struct RastPort *rp)
 {
     struct MarkdownData  *data  = INST_DATA(cl, o);
@@ -619,13 +638,22 @@ static void DrawFocus(Class *cl, Object *o, struct GadgetInfo *ginfo, struct Ras
     {
         const amdt_textrun *run = &lines->rows.runs[i];
         LONG                row = (LONG)run->row - si->si_TopVert;
+        ULONG               p;
 
-        if (run->link != data->focus || row < 0 || row >= si->si_VisVert)
+        if (row < 0 || row >= si->si_VisVert)
             continue;
-        SetSoftStyle(rp, lines->line[i].ln_Style, AskSoftStyle(rp));
-        Move(rp, domain->Left + (LONG)run->x - si->si_TopHoriz * si->si_HorizUnit,
-                 domain->Top + row * font->tf_YSize + font->tf_Baseline);
-        Text(rp, lines->line[i].ln_Text, run->length);
+        if (data->focus != AMDT_NONE && run->link == data->focus)
+            DrawMarked(rp, lines, i, 0, run->length, domain, si, font);
+        for (p = 0; p < data->parts; p++)
+        {
+            ULONG from = data->part[p].first > run->text ? data->part[p].first - run->text : 0;
+            ULONG end  = data->part[p].end > run->text ? data->part[p].end - run->text : 0;
+
+            if (end > run->length)
+                end = run->length;
+            if (from < end)
+                DrawMarked(rp, lines, i, from, end, domain, si, font);
+        }
     }
     SetSoftStyle(rp, FS_NORMAL, AskSoftStyle(rp));
     SetABPenDrMd(rp, apen, bpen, mode);
@@ -718,6 +746,7 @@ static void HandleText(Class *cl, Object *o, struct GadgetInfo *ginfo, enum View
             !amdt_textrows_link_box(&data->lines->rows, link, &box))
             return;
         data->focus = link;
+        data->parts = 0;
         ShowText(o, ginfo, Reveal(top, visible, box.first, box.last),
                  Reveal(left, columns, box.x / unit, (box.x + (box.width ? box.width - 1 : 0)) / unit));
         SayTarget(cl, o, ginfo, link, TRUE);
@@ -756,9 +785,10 @@ static void FocusText(Class *cl, Object *o, struct GadgetInfo *ginfo, ULONG link
     struct MarkdownData  *data = INST_DATA(cl, o);
     struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
 
-    if (data->focus != link)
+    if (data->focus != link || data->parts)
     {
         data->focus = link;
+        data->parts = 0;
         ShowText(o, ginfo, si->si_TopVert, si->si_TopHoriz);
     }
     SayTarget(cl, o, ginfo, link == AMDT_NONE ? 0 : link, TRUE);
@@ -826,7 +856,7 @@ static IPTR RenderText(Class *cl, Object *o, struct gpRender *msg)
     struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
     IPTR                  retval;
 
-    if (data->focus == AMDT_NONE || (si->si_Flags & DTSIF_LAYOUT))
+    if ((data->focus == AMDT_NONE && !data->parts) || (si->si_Flags & DTSIF_LAYOUT))
         return DoSuperMethodA(cl, o, (Msg)msg);
     if (!AttemptSemaphore(&si->si_Lock))
     {
@@ -865,15 +895,15 @@ IPTR Markdown__GM_RENDER(Class *cl, Object *o, struct gpRender *msg)
     return 1;
 }
 
-/* An event for the view; the caller holds si_Lock. */
-static void Handle(Class *cl, Object *o, struct GadgetInfo *ginfo, enum ViewInput input, LONG x, LONG y)
+/* What an input asked for; the caller holds si_Lock. */
+static void Finish(Class *cl, Object *o, struct GadgetInfo *ginfo, enum ViewInput input, amdt_status status, struct ViewResult *now)
 {
-    struct MarkdownData  *data = INST_DATA(cl, o);
-    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
-    struct ViewResult     result;
+    struct MarkdownData  *data   = INST_DATA(cl, o);
+    struct DTSpecialInfo *si     = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    struct ViewResult     result = *now;
     struct RastPort      *rp;
 
-    if (ViewHandle(data->view, input, x, y, &result) != AMDT_OK)
+    if (status != AMDT_OK)
     {
         free(result.text);
         GiveUpView(cl, o, ginfo);
@@ -909,6 +939,197 @@ static void Handle(Class *cl, Object *o, struct GadgetInfo *ginfo, enum ViewInpu
         SayTarget(cl, o, ginfo, result.target, input == VIEW_DOWN || input == VIEW_WORD || input >= VIEW_NEXT);
     if (result.text)
         ClipTextLater(cl, o, ginfo, SayCopied, result.text, result.length);
+}
+
+/* An event for the view; the caller holds si_Lock. */
+static void Handle(Class *cl, Object *o, struct GadgetInfo *ginfo, enum ViewInput input, LONG x, LONG y)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+    struct ViewResult    result;
+    amdt_status          status = ViewHandle(data->view, input, x, y, &result);
+
+    Finish(cl, o, ginfo, input, status, &result);
+}
+
+/* ---- search ---- */
+
+/* When shown as text; the caller holds si_Lock. */
+static amdt_status ShowFound(Class *cl, Object *o, struct GadgetInfo *ginfo, const amdt_selection *found)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    const amdt_textrows  *rows = &data->lines->rows;
+    LONG                  visible = si->si_VisVert > 0 ? si->si_VisVert : 1, columns = si->si_VisHoriz > 0 ? si->si_VisHoriz : 1;
+    LONG                  unit = si->si_HorizUnit > 0 ? si->si_HorizUnit : 1, top = si->si_TopVert;
+    uint32_t              i, k, count;
+    ULONG                 x;
+    amdt_status           status;
+
+    status = amdt_textrows_parts(data->doc, &data->lines->options, found, data->part, FOUND_PARTS, &count);
+    data->parts = status == AMDT_OK ? count : 0;
+    if (status != AMDT_OK || !count)
+        return status;
+    data->found = *found;
+    data->focus = AMDT_NONE;
+    for (i = 0; i + 1 < rows->run_count && rows->runs[i].text + rows->runs[i].length <= data->part[0].first; i++);
+    x = rows->runs[i].x;
+    for (k = rows->runs[i].text; k < data->part[0].first; k++)
+        x += data->lines->advance[(UBYTE)rows->text[k]];
+    if ((LONG)rows->runs[i].row < top || (LONG)rows->runs[i].row >= top + visible)
+        top = (LONG)rows->runs[i].row > visible / 3 ? (LONG)rows->runs[i].row - visible / 3 : 0;
+    if (top > (LONG)rows->rows - visible)
+        top = (LONG)rows->rows > visible ? (LONG)rows->rows - visible : 0;
+    ShowText(o, ginfo, top, Reveal(si->si_TopHoriz, columns, x / unit, x / unit));
+    return AMDT_OK;
+}
+
+static void Search(Class *cl, Object *o, struct GadgetInfo *ginfo, LONG direction)
+{
+    struct MarkdownData  *data = INST_DATA(cl, o);
+    struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
+    char                  text[2 * SEARCH_LENGTH], line[TITLE_LENGTH];
+    amdt_selection        from, found;
+    amdt_status           status;
+    ULONG                 i, n = 0;
+    int                   wrapped = 0;
+
+    for (i = 0; data->search[i]; i++)
+    {
+        UBYTE c = data->search[i];
+
+        if (c >= 0x80)
+        {
+            text[n++] = 0xc0 | c >> 6;
+            c         = 0x80 | (c & 0x3f);
+        }
+        text[n++] = c;
+    }
+    memset(&found, 0, sizeof(found));
+    memset(&from, 0, sizeof(from));
+    from.document = data->doc;
+    ObtainSemaphore(&si->si_Lock);
+    if (data->view)
+        status = ViewPlace(data->view, &from);
+    else if (!data->lines)
+        status = AMDT_INVALID_ARGUMENT;
+    else
+    {
+        status = AMDT_OK;
+        if (data->parts)
+            from = data->found;
+        else
+            for (i = 0; i < data->lines->rows.run_count && (LONG)data->lines->rows.runs[i].row <= si->si_TopVert; i++)
+                if (data->lines->rows.runs[i].block != AMDT_NONE)
+                    from.start.node = from.end.node = data->lines->rows.runs[i].block;
+    }
+    if (status == AMDT_OK)
+        status = amdt_search(data->doc, text, n, &from, direction, &found, &wrapped);
+    if (status == AMDT_OK && found.document)
+    {
+        if (data->view)
+        {
+            struct ViewResult result;
+
+            status = ViewShow(data->view, &found, &result);
+            Finish(cl, o, ginfo, VIEW_SHOW, status, &result);
+        }
+        else
+            status = ShowFound(cl, o, ginfo, &found);
+    }
+    if (status != AMDT_OK || !found.document || wrapped)
+    {
+        Append(line, Append(line, 0, status != AMDT_OK ? "The search did not work: " : !found.document ? "Not found: " :
+                                     direction > 0 ? "Found, from the start again: " : "Found, from the end again: "), data->search);
+        data->message = TRUE;
+        Say(cl, o, ginfo, line);
+        if ((status != AMDT_OK || !found.document) && ginfo)
+            DisplayBeep(ginfo->gi_Screen);
+    }
+    else if (!data->view)
+        SayTarget(cl, o, ginfo, 0, TRUE);
+    Unlock(cl, o, ginfo);
+}
+
+struct SearchJob
+{
+    Class         *cl;
+    Object        *object;
+    struct Window *window;
+};
+
+/* On its own process; the object waits for its end in StopSearch(). What was
+ * asked for goes back as a method: only then is there a GadgetInfo to draw
+ * with, as Intuition uses one RastPort for those of all windows. */
+static void SearchProcess(const char *text, ULONG length)
+{
+    struct SearchJob    *job  = (struct SearchJob *)text;
+    struct MarkdownData *data = INST_DATA(job->cl, job->object);
+    char                 wanted[SEARCH_LENGTH];
+    LONG                 direction = 0;
+
+    strcpy(wanted, data->search);
+    data->searcher = FindTask(NULL);
+    if (!data->leaving)
+        direction = AskSearch(job->window, wanted, sizeof(wanted));
+    if (direction && wanted[0] && !data->leaving)
+    {
+        struct dtTrigger again;
+
+        strcpy(data->search, wanted);
+        memset(&again, 0, sizeof(again));
+        again.MethodID     = DTM_TRIGGER;
+        again.dtt_Function = direction > 0 ? STM_SEARCH_NEXT : STM_SEARCH_PREV;
+        DoDTMethodA(job->object, job->window, NULL, (Msg)&again);
+    }
+    Forbid();
+    data->searcher  = NULL;
+    data->searching = FALSE;
+    Permit();
+}
+
+static void AskAndSearch(Class *cl, Object *o, struct GadgetInfo *ginfo)
+{
+    struct MarkdownData *data = INST_DATA(cl, o);
+    struct SearchJob    *job;
+
+    if (!ginfo || !ginfo->gi_Window)
+        return;
+    Forbid();
+    if (data->searching)
+    {
+        if (data->searcher)
+            Signal(data->searcher, SIGBREAKF_CTRL_F);
+        Permit();
+        return;
+    }
+    data->searching = TRUE;
+    Permit();
+    if ((job = malloc(sizeof(*job))))
+    {
+        job->cl     = cl;
+        job->object = o;
+        job->window = ginfo->gi_Window;
+        if (RunLater(SearchProcess, "Markdown search", (char *)job, sizeof(*job)))
+            return;
+        free(job);
+    }
+    data->searching = FALSE;
+    DisplayBeep(ginfo->gi_Screen);
+}
+
+/* On the way out of the window, or of the world. */
+static void StopSearch(struct MarkdownData *data)
+{
+    data->leaving = TRUE;
+    while (data->searching)
+    {
+        Forbid();
+        if (data->searcher)
+            Signal(data->searcher, SIGBREAKF_CTRL_C);
+        Permit();
+        Delay(2);
+    }
+    data->leaving = FALSE;
 }
 
 /* A key while the object is active, which it is after a click on it. Only what
@@ -1089,6 +1310,7 @@ IPTR Markdown__OM_DISPOSE(Class *cl, Object *o, Msg msg)
     struct List         *linelist = NULL;
 
     ClipForget(o);
+    StopSearch(data);
     /* The list is in the superclass data, its nodes are ours. */
     if (GetDTAttrs(o, TDTA_LineList, (IPTR)&linelist, TAG_DONE) && linelist)
         NewList(linelist);
@@ -1104,6 +1326,7 @@ IPTR Markdown__OM_DISPOSE(Class *cl, Object *o, Msg msg)
 IPTR Markdown__DTM_REMOVEDTOBJECT(Class *cl, Object *o, Msg msg)
 {
     ClipForget(o);
+    StopSearch(INST_DATA(cl, o));
     return DoSuperMethodA(cl, o, msg);
 }
 
@@ -1134,8 +1357,7 @@ IPTR Markdown__OM_SET(Class *cl, Object *o, struct opSet *msg)
 }
 
 /* Clients read both lists when they open the object. What only the superclass
- * knows is left out, as it does nothing here: searching, and selecting by a
- * rectangle. */
+ * knows is left out, as it does nothing here: selecting by a rectangle. */
 static const ULONG methods[] = { DTM_COPY, DTM_CLEARSELECTED, DTM_WRITE, DTM_PRINT, DTM_TRIGGER, ~0 };
 
 static const struct DTMethod triggers[] =
@@ -1144,6 +1366,9 @@ static const struct DTMethod triggers[] =
     { (STRPTR)"Previous link", (STRPTR)"PREV_FIELD",     STM_PREV_FIELD     },
     { (STRPTR)"Open link",     (STRPTR)"ACTIVATE_FIELD", STM_ACTIVATE_FIELD },
     { (STRPTR)"Back",          (STRPTR)"RETRACE",        STM_RETRACE        },
+    { (STRPTR)"Search...",     (STRPTR)"SEARCH",         STM_SEARCH         },
+    { (STRPTR)"Search next",   (STRPTR)"SEARCH_NEXT",    STM_SEARCH_NEXT    },
+    { (STRPTR)"Search previous", (STRPTR)"SEARCH_PREV",  STM_SEARCH_PREV    },
     { NULL,                    NULL,                     0                  }
 };
 
@@ -1173,6 +1398,15 @@ IPTR Markdown__DTM_TRIGGER(Class *cl, Object *o, struct dtTrigger *msg)
     case STM_PREV_FIELD:     input = VIEW_PREVIOUS; break;
     case STM_ACTIVATE_FIELD: input = VIEW_OPEN;     break;
     case STM_RETRACE:        input = VIEW_BACK;     break;
+    case STM_SEARCH:
+    case STM_SEARCH_NEXT:
+    case STM_SEARCH_PREV:
+        if ((msg->dtt_Function & STMF_METHOD_MASK) == STM_SEARCH || !data->search[0] ||
+            (data->searching && data->searcher != FindTask(NULL)))
+            AskAndSearch(cl, o, msg->dtt_GInfo);
+        else
+            Search(cl, o, msg->dtt_GInfo, (msg->dtt_Function & STMF_METHOD_MASK) == STM_SEARCH_NEXT ? 1 : -1);
+        return TRUE;
     default:                 return FALSE;
     }
     ObtainSemaphore(&si->si_Lock);
@@ -1238,18 +1472,25 @@ static IPTR ReadLines(Class *cl, Object *o, Msg msg)
     return retval;
 }
 
-/* The text selected in the view, or NULL. */
+/* The text selected in the view, or found when shown as text; or NULL. */
 static char *Selected(Class *cl, Object *o, struct GadgetInfo *ginfo, ULONG *length)
 {
     struct MarkdownData  *data = INST_DATA(cl, o);
     struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
     char                 *text = NULL;
+    size_t                size;
 
-    if (!data->rich)
+    if (!data->rich && !data->parts)
         return NULL;
     ObtainSemaphore(&si->si_Lock);
     if (data->view)
         ViewSelection(data->view, &text, length);
+    else if (data->parts && amdt_selection_copy(data->doc, &data->found, NULL, 0, &size) == AMDT_OK &&
+             (text = malloc(size + 1)))
+    {
+        amdt_selection_copy(data->doc, &data->found, text, size + 1, &size);
+        *length = size;
+    }
     Unlock(cl, o, ginfo);
     return text;
 }
@@ -1259,11 +1500,13 @@ IPTR Markdown__DTM_CLEARSELECTED(Class *cl, Object *o, struct dtGeneral *msg)
     struct MarkdownData  *data = INST_DATA(cl, o);
     struct DTSpecialInfo *si   = (struct DTSpecialInfo *)G(o)->SpecialInfo;
 
-    if (!data->rich)
+    if (!data->rich && !data->parts)
         return DoSuperMethodA(cl, o, (Msg)msg);
     ObtainSemaphore(&si->si_Lock);
     if (data->view)
         Handle(cl, o, msg->dtg_GInfo, VIEW_CLEAR, 0, 0);
+    else
+        FocusText(cl, o, msg->dtg_GInfo, data->focus);
     Unlock(cl, o, msg->dtg_GInfo);
     return 1;
 }

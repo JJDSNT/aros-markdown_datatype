@@ -160,7 +160,7 @@ The last column points to the [work list](#functional-work).
 |---|---|---|---|---|---|---|---|
 | Scrolling, both directions; wheel; cursor, page, Home, End (R2) | Q | Q | Q | Q | `rich.sh`: Down and Home in MultiView before a click, while the object is active and after a copy; wheel, space and Page Down seen | the keys are those of MultiView | |
 | New layout when the window changes (R2) | Q | Q | Q | Q | `rich.sh`, `run.sh` | | |
-| Search (R5) | - | - | - | - | | [D6](upstream-contributions.md#d-datatypes-and-intuition-aros-core): `text.datatype` announces it and does nothing; no profile announces it any more | U7 |
+| Search (R5) | Q | Q | Q | Q | `search.sh`: 12 of 12 on x86-64 | in ISO-8859-1 only; [D6](upstream-contributions.md#d-datatypes-and-intuition-aros-core): `text.datatype` itself has none | |
 | Greek, Cyrillic, Hebrew, Arabic (R5) | Q | x | Q | Q | `rich.sh`: with the fonts of the image, marks for Greek 15 to 0, Cyrillic 12 to 0, Hebrew 8 to 0; pictures of the class equal those of the host with the same substitutes | Arabic: no installed font has it, so marks. Hebrew comes from Bellefair, a display face. `cairo` marks right-to-left scripts by design | |
 | CJK, Devanagari, emoji (R5) | Q | x | P | P | `rich.sh`: Han stays marks with the fonts of the image | the class takes any installed font that has them; the image has none. Colour emoji: not done | U9 |
 | Characters without a glyph (R5) | Q | Q | Q | Q | seen: marks, one for each; `answers.sh`: their number in the window title | | |
@@ -198,7 +198,7 @@ research 0001 asked of it for a reader of documents.
 | U4 | Answers to the user: pointer or colour over a link, target shown, pressed state, code copied, link refused and why, number of characters without a glyph | M | | **done 2026-12-24**, [how](native-class.md#what-the-user-is-told): each is visible in a MultiView picture; "copied" only after the clipboard accepted it |
 | U5 | Relative links to documents and parts of them, with the way back between documents | L | | `other.md#second` opens at the heading; back returns to the document and position; a document that fails to open leaves the old one; volumes, assigns, `/` and links tested |
 | U6 | Local pictures through the picture DataTypes, with a limit of size and alternative text in a frame | L | | `square.png` is drawn in its place, also after a new layout; missing, damaged and huge files show the alternative text; nothing is fetched from the network |
-| U7 | Search in the view, over the three commands MultiView already has | M | | Finds across styles and lines, scrolls to it and selects it; next and previous; until then the class does not announce it |
+| U7 | Search in the view, over the three commands MultiView already has | M | | **done 2026-12-24**, [how](native-class.md#search): finds across styles and lines, scrolls to it and selects it, next and previous, also when shown as text |
 | U14 | Footnotes, through `MD_FLAG_FOOTNOTES` of MD4C 0.6.0: the mark links to the note and the note back to the mark, also through the way back of U2 (Backspace), in the three profiles | M | U18 for `native` | `[^1]` is drawn as a mark and the notes at the end; both ways followed with mouse and keys; copies and saves keep the text; the conformance of the other examples does not change |
 
 **Later**

@@ -508,6 +508,38 @@ amdt_status amdt_viewer_select_all(amdt_viewer *v)
     if(s!=AMDT_OK) return s;
     return amdt_viewer_selection_set(v,&range);
 }
+amdt_status amdt_viewer_place(const amdt_viewer *v,amdt_selection *out)
+{
+    const location *p;
+    amdt_page_position at;
+    amdt_caret caret={0,0};
+    if(!keyboard(v) || !out) return AMDT_INVALID_ARGUMENT;
+    if(v->has_selection) { *out=v->selection; return AMDT_OK; }
+    p=current_const(v);
+    if((p->x || p->y) && (v->ops->caret_at(v->page,0,0,p->x,p->y,&at)!=AMDT_OK ||
+                          v->ops->semantic(v->page,at,&caret)!=AMDT_OK)) caret=(amdt_caret){0,0};
+    *out=(amdt_selection){v->doc,caret,caret};
+    return AMDT_OK;
+}
+amdt_status amdt_viewer_show(amdt_viewer *v,const amdt_selection *range)
+{
+    amdt_page_position from,to;
+    amdt_page_rect r,end;
+    amdt_status s;
+    uint32_t above;
+    if(!keyboard(v) || !range) return AMDT_INVALID_ARGUMENT;
+    s=amdt_viewer_selection_set(v,range);
+    if(s==AMDT_OK) s=v->ops->find_semantic(v->page,range->start,AMDT_DISPLAY_AFTER,&from);
+    if(s==AMDT_OK) s=v->ops->caret_rect(v->page,from,&r);
+    if(s!=AMDT_OK) return s;
+    v->focus=v->hover=0;
+    if(v->ops->find_semantic(v->page,range->end,AMDT_DISPLAY_BEFORE,&to)==AMDT_OK &&
+       v->ops->caret_rect(v->page,to,&end)==AMDT_OK && end.y==r.y && end.x>r.x) r.width=end.x+end.width-r.x;
+    if(r.width>v->width) r.width=v->width;
+    above=min_u(r.y,2*r.height);
+    if(5*r.height<v->height) { r.y-=above; r.height+=above+2*r.height; }
+    reveal_rect(v,r); return AMDT_OK;
+}
 static int word_byte(char c)
 {
     unsigned char u=(unsigned char)c;

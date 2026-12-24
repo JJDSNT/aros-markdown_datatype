@@ -37,6 +37,8 @@ struct MarkdownLines
 
 #define TEXT_BACK 16 /* places kept for going back; the oldest is dropped */
 #define TITLE_LENGTH 112
+#define SEARCH_LENGTH 100
+#define FOUND_PARTS 8 /* rows, or parts of them, that show what was found */
 #define TEXT_DRAG 4  /* pixels that make a press a drag, as in the view */
 
 struct MarkdownData
@@ -62,6 +64,14 @@ struct MarkdownData
     WORD                  press_x, press_y;
     struct { LONG top, left; ULONG focus; } back[TEXT_BACK];
     ULONG                 backs;   /* places to go back to */
+    /* Search. When shown as text, what was found is drawn as marked. */
+    char                  search[SEARCH_LENGTH]; /* ISO-8859-1, "" = none yet */
+    volatile BOOL         searching; /* the window that asks is open, or opens */
+    volatile BOOL         leaving;   /* it must close: the object leaves its window */
+    struct Task *volatile searcher;  /* its process, once that runs */
+    amdt_selection        found;     /* the last one, while it is marked */
+    amdt_textpart         part[FOUND_PARTS];
+    ULONG                 parts;     /* 0 = nothing marked */
     /* What the window title tells; see Say(). */
     ULONG                 told;    /* the target it names, 0 = none */
     volatile BOOL         message; /* it tells what happened, until the user goes on */

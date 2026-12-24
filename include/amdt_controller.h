@@ -112,6 +112,12 @@ uint32_t amdt_viewer_outlined(const amdt_viewer *);
 uint32_t amdt_viewer_pressed(const amdt_viewer *);
 amdt_status amdt_viewer_pressed_boxes(const amdt_viewer *,amdt_page_rect *,uint32_t capacity,uint32_t *count);
 amdt_status amdt_viewer_focus_step(amdt_viewer *,int direction);
+/* Where a search goes on: the selection, or an empty range at what is seen
+ * first. */
+amdt_status amdt_viewer_place(const amdt_viewer *,amdt_selection *out);
+/* Select a range and scroll until its start is seen, with some lines around
+ * it. No history entry. */
+amdt_status amdt_viewer_show(amdt_viewer *,const amdt_selection *);
 /* Select the word at a point of the viewport, as a double click does: the
  * run of letters, digits, '_' and non-ASCII characters around the position,
  * within one text leaf. Elsewhere the selection becomes empty. */

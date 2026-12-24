@@ -115,6 +115,9 @@ static amdt_status DoHandle(struct Operation *op)
         if (status == AMDT_INVALID_ARGUMENT)
             status = AMDT_OK;
         break;
+    case VIEW_SHOW:
+        status = amdt_viewer_show(viewer, op->place);
+        break;
     }
 
     amdt_viewer_state_get(viewer, &is);
@@ -145,6 +148,37 @@ amdt_status ViewHandle(struct MarkdownView *view, enum ViewInput input, LONG x, 
     op.y      = y;
     op.result = result;
     result->target = amdt_viewer_outlined(view->viewer);
+    return Run(&op);
+}
+
+amdt_status ViewShow(struct MarkdownView *view, const amdt_selection *found, struct ViewResult *result)
+{
+    struct Operation op;
+    amdt_selection   place = *found;
+
+    memset(result, 0, sizeof(*result));
+    memset(&op, 0, sizeof(op));
+    op.run    = DoHandle;
+    op.view   = view;
+    op.input  = VIEW_SHOW;
+    op.place  = &place;
+    op.result = result;
+    return Run(&op);
+}
+
+static amdt_status DoPlace(struct Operation *op)
+{
+    return amdt_viewer_place(op->view->viewer, op->place);
+}
+
+amdt_status ViewPlace(struct MarkdownView *view, amdt_selection *place)
+{
+    struct Operation op;
+
+    memset(&op, 0, sizeof(op));
+    op.run   = DoPlace;
+    op.view  = view;
+    op.place = place;
     return Run(&op);
 }
 

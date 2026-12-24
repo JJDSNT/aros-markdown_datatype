@@ -36,7 +36,8 @@ enum ViewInput { VIEW_DOWN, VIEW_WORD, VIEW_MOVE, VIEW_TICK, VIEW_UP, VIEW_CANCE
                  VIEW_OPEN,                 /* it: follow the link, copy the code */
                  VIEW_BACK,                 /* where the last link was followed, or a page up */
                  VIEW_STEP, VIEW_LINE,      /* extend the selection, x = -1 or 1 */
-                 VIEW_ALL };
+                 VIEW_ALL,
+                 VIEW_SHOW };               /* only by ViewShow() */
 
 /* What an input event asks of the caller. text is UTF-8, freed with free(). */
 struct ViewResult
@@ -59,6 +60,9 @@ void        ViewGetRange(struct MarkdownView *view, struct ViewRange *range);
 /* update: the window still shows what the last call drew. */
 amdt_status ViewDraw(struct MarkdownView *view, struct RastPort *rp, LONG x, LONG y, LONG top, LONG left, BOOL update);
 amdt_status ViewHandle(struct MarkdownView *view, enum ViewInput input, LONG x, LONG y, struct ViewResult *result);
+/* Where a search goes on from, and showing and selecting what it found. */
+amdt_status ViewPlace(struct MarkdownView *view, amdt_selection *place);
+amdt_status ViewShow(struct MarkdownView *view, const amdt_selection *found, struct ViewResult *result);
 /* Characters that the fonts lack, shown by a mark. */
 ULONG       ViewMissing(struct MarkdownView *view);
 /* The selected text, or *text = NULL without a selection. */

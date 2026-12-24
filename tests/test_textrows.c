@@ -154,6 +154,13 @@ int main(int argc, char **argv)
             }
         }
         CHECK(found);
+        for (i = 0; i < rows.run_count; ++i) { /* and back: the parts of a run's text are that run */
+            amdt_textpart part[4]; uint32_t n;
+            CHECK(amdt_textrows_locate(doc, &o, &rows, i, 0, i, rows.runs[i].length, &s) == AMDT_OK);
+            if (!s.document) continue;
+            CHECK(amdt_textrows_parts(doc, &o, &s, part, 4, &n) == AMDT_OK && n);
+            CHECK(part[0].first >= rows.runs[i].text && part[n - 1].end <= rows.runs[i].text + rows.runs[i].length);
+        }
         for (i = 0; i < rows.run_count; ++i) {
             const amdt_textrun *r = &rows.runs[i]; char utf8[256], latin[512]; size_t n, k, j = 0;
             CHECK(amdt_textrows_locate(doc, &o, &rows, i, 0, i, r->length, &s) == AMDT_OK);

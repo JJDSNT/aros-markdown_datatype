@@ -32,6 +32,17 @@ int amdt_selection_intersects(const amdt_selection *range, uint32_t node,
  * On insufficient capacity return AMDT_LIMIT without writing. */
 amdt_status amdt_selection_copy(const amdt_document *doc, const amdt_selection *range,
                                 char *buffer, size_t capacity, size_t *length);
+/* The next (direction 1) place of a UTF-8 text after `from`, or the previous one
+ * (-1) before it, going on at the other end: then *wrapped is 1. Finds it across
+ * styles, links and line breaks, but within one block or table cell. Any run
+ * of white space is one space. Capitals of Latin, Greek and Cyrillic are as
+ * small letters, and typographic quotes and dashes as those of ASCII.
+ * out->document is NULL if it is nowhere, or if the text is only space.
+ * AMDT_LIMIT: more than AMDT_SEARCH_LIMIT characters. `from` need only be
+ * ordered: a caret of a block is before its text. */
+#define AMDT_SEARCH_LIMIT 128u
+amdt_status amdt_search(const amdt_document *doc, const char *text, size_t length,
+                        const amdt_selection *from, int direction, amdt_selection *out, int *wrapped);
 /* Copy the complete semantic fenced/indented code block, excluding fences
  * and info string, including semantic whitespace and terminal newline. */
 amdt_status amdt_code_copy(const amdt_document *doc, uint32_t block,

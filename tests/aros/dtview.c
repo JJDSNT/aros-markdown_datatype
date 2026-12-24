@@ -150,7 +150,8 @@ static int inject(const char *input)
 {
     static const struct { const char *name; UWORD code; } codes[] = {
         { "Tab", 0x42 }, { "Return", 0x44 }, { "BackSpace", 0x41 }, { "Home", RAWKEY_HOME }, { "Down", CURSORDOWN },
-        { "Right", CURSORRIGHT }, { "a", 0x20 }, { "c", 0x33 }
+        { "Right", CURSORRIGHT }, { "a", 0x20 }, { "c", 0x33 },
+        { "n", 0x36 }, { "e", 0x12 }, { "d", 0x22 }, { "l", 0x28 }, { "Escape", 0x45 }
     };
     static const struct { const char *name; UWORD flag; } held_with[] = {
         { "shift+", IEQUALIFIER_LSHIFT }, { "ctrl+", IEQUALIFIER_CONTROL }, { "Super_R+", IEQUALIFIER_RCOMMAND }
@@ -1876,6 +1877,77 @@ static int answers(const char *title, const char *name, int text)
     return 0;
 }
 
+/* ---- search, in MultiView ---- */
+
+/* As if the user chose an item of the last menu that begins so. MultiView
+ * gives none of them a key. */
+static int choose(struct Window *w, const char *text)
+{
+    struct Menu *menu = w->MenuStrip;
+    struct MenuItem *item;
+    struct MsgPort *port;
+    struct IntuiMessage *m;
+    int number = 0, i = 0;
+    if (!menu) return 0;
+    for (; menu->NextMenu; menu = menu->NextMenu) ++number;
+    for (item = menu->FirstItem; item; item = item->NextItem, ++i)
+        if ((item->Flags & ITEMTEXT) && !strcmp((char *)((struct IntuiText *)item->ItemFill)->IText, text)) break;
+    if (!item || !(item->Flags & ITEMENABLED) || !(port = CreateMsgPort()) || !(m = calloc(1, sizeof(*m)))) return 0;
+    item->NextSelect = MENUNULL;
+    m->ExecMessage.mn_ReplyPort = port; m->ExecMessage.mn_Length = sizeof(*m);
+    m->Class = IDCMP_MENUPICK; m->Code = FULLMENUNUM(number, i, NOSUB); m->IDCMPWindow = w;
+    PutMsg(w->UserPort, &m->ExecMessage);
+    WaitPort(port); GetMsg(port);
+    DeleteMsgPort(port); free(m);
+    return 1;
+}
+
+static struct Window *asked(int wanted)
+{
+    struct Window *w = NULL;
+    int i;
+    for (i = 0; i < 200 && ((w = window_of("Search")) != NULL) != wanted; ++i) Delay(2);
+    Delay(10);
+    return w;
+}
+
+static int finds(const char *title, const char *name)
+{
+    struct Window *w = window_of(title);
+    char text[64];
+    LONG n;
+    int i, ok;
+    static const struct { const char *part, *menu, *input; } step[] = {
+        { "first", "Search for...", "key n e e d l e Return" }, { "next", "Search for next", "" }, { "round", "Search for next", "" },
+        { "back", "Search for previous", "" }, { "none", "Search for...", "key n Return" }, { "given-up", "Search for...", "key Escape" }
+    };
+    if (!w) return 20;
+    ActivateWindow(w); Delay(10);
+    answered(w, name, "start", "search --onlyvisible --name AROS windowfocus mousemove 700 550", 0);
+    for (i = 0; i < 6; ++i) {
+        ok = choose(w, step[i].menu);
+        if (*step[i].input) {
+            ok &= asked(1) != NULL;
+            if (!i) { snprintf(text, sizeof(text), "%s-ask", name); shot(text); }
+            host("finds", step[i].input);
+            ok &= asked(0) == NULL;
+        }
+        answered(w, name, step[i].part, "", i < 2);
+        clip_put("none", 4);
+        ActivateWindow(w); Delay(5);
+        host("finds", "key Super_R+c"); Delay(50);
+        n = clip_get_chunk(MAKE_ID('U','T','F','8'), text, sizeof(text) - 1);
+        printf("%s-%s-copy\t%d %.*s\t%s\n", name, step[i].part, ok, n < 20 ? n < 0 ? 0 : (int)n : 20, text, n == 57 ? "all" : "");
+    }
+    /* The window that asks must go when the document does. */
+    ok = choose(w, "Search for...") && asked(1);
+    ActivateWindow(w); Delay(10);
+    host("finds", "key Escape");
+    ok &= asked(0) == NULL && !window_of(title);
+    printf("%s-closed\t%d\t\n", name, ok);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int rc = 20;
@@ -1905,6 +1977,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "keys") && argc == 4) rc = keys(argv[2], argv[3]);
     else if (!strcmp(argv[1], "weblinks") && argc == 5) rc = weblinks(argv[2], argv[3], !strcmp(argv[4], "open"));
     else if (!strcmp(argv[1], "answers") && argc == 4) rc = answers(argv[2], argv[3], !strcmp(argv[3], "text"));
+    else if (!strcmp(argv[1], "finds") && argc == 4) rc = finds(argv[2], argv[3]);
     else if (!strcmp(argv[1], "gotlink")) rc = gotlink(argv[2]);
     else if (!strcmp(argv[1], "links")) rc = links(argv[2]);
     else if (!strcmp(argv[1], "linkkeys") && argc == 4) rc = linkkeys(argv[2], argv[3]);

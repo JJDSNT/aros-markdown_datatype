@@ -56,6 +56,12 @@ amdt_status amdt_textrows_locate(const amdt_document *doc, const amdt_textrows_o
                                  const amdt_textrows *rows,
                                  uint32_t first_run, uint32_t first_at,
                                  uint32_t last_run, uint32_t last_at, amdt_selection *out);
+/* The other way round: the bytes of the text that stand for a range of the
+ * document, in parts, as wrapped table cells lie between each other. What does
+ * not fit in `capacity` is left out; *count is what was given. */
+typedef struct { uint32_t first, end; } amdt_textpart;
+amdt_status amdt_textrows_parts(const amdt_document *doc, const amdt_textrows_options *options,
+                                const amdt_selection *range, amdt_textpart *parts, uint32_t capacity, uint32_t *count);
 /* Links of the rows, by their node. Each returns 1, or 0 if there is none.
  * next: the link after (dir > 0) or before (dir < 0) `from` in the order of the
  * document, round past the ends; with from == AMDT_NONE, the first one with a

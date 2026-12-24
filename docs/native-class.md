@@ -65,11 +65,13 @@ With any client, in the rich view and, for links, when shown as text:
 |---|---|---|
 | `STM_NEXT_FIELD`, `STM_PREV_FIELD` | outlines the next or previous link or copy button of a code block, in document order, and scrolls to it. From the view when none is outlined there; at the end it starts again | Tab, Shift-Tab |
 | `STM_ACTIVATE_FIELD` | follows the link or copies the code | Return |
+| `STM_SEARCH` | asks what to [search](#search) for | in the Text menu |
+| `STM_SEARCH_NEXT`, `STM_SEARCH_PREV` | the next or previous place; asks if nothing was asked for yet | in the Text menu |
 | `STM_RETRACE` | back to the place before the last link followed, outline included; with nothing to return to, a page up | Backspace |
 
-The class announces these four, and through `DTA_Methods` copy, clear,
-write, print and trigger, in the three profiles. It does not pass on the search
-triggers and `DTM_SELECT` of `text.datatype`, which do nothing here. A click
+The class announces these seven, and through `DTA_Methods` copy, clear,
+write, print and trigger, in the three profiles. It does not pass on
+`DTM_SELECT` of `text.datatype`, which does nothing here. A click
 takes the outline away.
 
 Shown as text (the contingency of the three profiles), a link is in the
@@ -134,6 +136,33 @@ A target under the pointer has the outline of the keyboard's focus; held down it
 is inverted (`COMPLEMENT`), as a gadget with `GADGHCOMP`. Intuition tells only an
 active gadget where the pointer is, so this begins with the first click in the
 view. As text, a link held down is marked like the one in focus.
+
+## Search
+
+![The window that asks, and what was found, in native and cairo](images/search.png)
+
+MultiView only says "search": the class asks for the text in a small window with
+the buttons Next and Previous, Return for the next place and Escape to give up.
+What is found is selected and scrolled to with some lines around it, so Copy
+copies it. At an end it goes on from the other one, and the title says so; if
+the text is nowhere the title says that, with `DisplayBeep()`. The class keeps
+the text asked for as long as the object lives.
+
+`amdt_search()` works on the document, not on the screen: it finds across
+styles, links and line breaks, but within one block or table cell. A run of white
+space is one space; capitals of Latin, Greek and Cyrillic are as small letters,
+and typographic quotes and dashes as those of ASCII; accents count. Addresses of
+links are not searched. The window gives ISO-8859-1, so what this charset lacks
+cannot be asked for.
+
+Shown as text, what is found is marked by us, as the focus of a link is
+(`amdt_textrows_parts()` gives the bytes), and copied from the document.
+
+The window belongs to a process of its own (`search.c`), as a method must not
+wait for the user. What was asked for goes back to the object as `DTM_TRIGGER`
+through `DoDTMethodA()`. A `GadgetInfo` must not be kept for that: Intuition
+has one `RastPort` for all of them, and it would draw into the window that used
+it last. `DTM_REMOVEDTOBJECT` and `OM_DISPOSE` end the process and wait for it.
 
 ## Clipboard and IFF
 

@@ -241,6 +241,45 @@ static void answers(void)
     CHECK(amdt_text_missing(d)==2);
     amdt_free(d); CHECK(!amdt_action_refusal(NULL));
 }
+/* Everything found on the way round, as text; '|' where it goes round. */
+static void search(const char *md,const char *text,int direction,const char *want)
+{
+    amdt_document *d=parse(md);
+    amdt_selection from={d,{0,0},{0,0}},found;
+    char out[256]="",part[64];
+    size_t n;
+    int i,wrapped;
+    for(i=0;i<8;++i) {
+        CHECK(amdt_search(d,text,strlen(text),&from,direction,&found,&wrapped)==AMDT_OK);
+        if(!found.document) { strcat(out,"-"); break; }
+        if(wrapped) { strcat(out,"|"); if(i) break; }
+        CHECK(amdt_selection_copy(d,&found,part,sizeof(part),&n)==AMDT_OK);
+        strcat(out,part); strcat(out,";"); from=found;
+    }
+    if(strcmp(out,want)) { printf("search %s: %s, not %s\n",text,out,want); CHECK(0); }
+    amdt_free(d);
+}
+static void searches(void)
+{
+    char longer[200];
+    amdt_document *d=parse("x");
+    amdt_selection from={d,{0,0},{0,0}},found;
+    int wrapped;
+    search("One **t**wo *THR*ee\n\nthree `th`[re](x)e","three",1,"THRee;three;three;|");
+    search("One **t**wo *THR*ee\n\nthree `th`[re](x)e","three",-1,"|three;three;THRee;|");
+    search("a b\nc d\\\ne","b c D  e",1,"b c d\ne;|");
+    search("a b\n\nc","b c",1,"-"); search("|a|b|\n|-|-|\n|c|d|","a b",1,"-");
+    search("aaaa","aa",1,"aa;aa;|"); search("aaaa","aa",-1,"|aa;aa;|");
+    search("x","  ",1,"-"); search("x","",1,"-"); search("","x",1,"-");
+    search("\xc3\x81gua \xce\xa3\xce\xaf\xcf\x82 \xd0\x96\xd0\x81 \xc5\xbd \xe2\x80\x9cq\xe2\x80\x9d \xe2\x80\x94","\xc3\xa1GUA \xcf\x83\xce\xaf\xcf\x83 \xd0\xb6\xd1\x91 \xc5\xbe \"q\" -",1,
+           "\xc3\x81gua \xce\xa3\xce\xaf\xcf\x82 \xd0\x96\xd0\x81 \xc5\xbd \xe2\x80\x9cq\xe2\x80\x9d \xe2\x80\x94;|");
+    search("```\nint  x;\nint y;\n```","x; int",1,"x;\nint;|"); search("a [b](needle) c","needle",1,"-");
+    memset(longer,'a',sizeof(longer));
+    CHECK(amdt_search(d,longer,AMDT_SEARCH_LIMIT,&from,1,&found,&wrapped)==AMDT_OK && !found.document);
+    CHECK(amdt_search(d,longer,AMDT_SEARCH_LIMIT+1,&from,1,&found,&wrapped)==AMDT_LIMIT);
+    CHECK(amdt_search(d,"x",1,&from,0,&found,&wrapped)==AMDT_INVALID_ARGUMENT);
+    amdt_free(d);
+}
 static void anchors_and_clicks(void)
 {
     amdt_document *d=parse("[go](#a%C3%A7%C3%A3o-e-caf%C3%A9) [top](#) [bad](#other)\n\n## Ação e **Café!**\n\n## Ação e Café!\n\n~~~c\nx\n~~~");
@@ -312,6 +351,6 @@ int main(void)
 {
     unsigned groups=0;
     RUN(semantic_selection); RUN(code_copy); RUN(table_copy); RUN(code_indent); RUN(whole_document); RUN(lexical_profiles);
-    RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(addresses); RUN(answers); RUN(anchors_and_clicks);
+    RUN(lexical_checks); RUN(lexer_bounds); RUN(link_policy); RUN(addresses); RUN(answers); RUN(searches); RUN(anchors_and_clicks);
     printf("%u selection/copy/syntax/action groups passed\n",groups); return 0;
 }

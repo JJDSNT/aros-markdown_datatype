@@ -363,6 +363,7 @@ struct Operation
     ULONG                width, height;
     BOOL                 update;
     enum ViewInput       input;
+    amdt_selection      *place;
     struct ViewResult   *result;
     amdt_status          status;
 };

@@ -337,6 +337,31 @@ def check_answers(run, profiles):
     return not results or not all(results)
 
 
+def check_search(run, profiles):
+    """What the title says after each search in MultiView, and what is copied then: what was found."""
+    results = []
+    for p in profiles:
+        path = run / p / "upper" / "out" / "finds.txt"
+        rows = [l.split("\t") for l in path.read_text(encoding="latin-1").splitlines()] if path.exists() else []
+        got, looks = {r[0]: r[1] for r in rows if len(r) == 3}, {r[0]: r[2] for r in rows if len(r) == 3}
+        for m in ("find-view", "find-text"):
+            plain = f"{m}.md"
+            want = {"start": plain, "first": plain, "next": plain, "round": "Found, from the start again: needle",
+                    "back": "Found, from the end again: needle", "none": "Not found: (nneedle|needlen)",
+                    "first-copy": "1 needle", "next-copy": "1 neeDLE", "round-copy": "1 needle",
+                    "back-copy": "1 neeDLE", "none-copy": "1 neeDLE", "given-up-copy": "1 neeDLE", "closed": "1"}
+            wrong = {k: got.get(f"{m}-{k}", "missing") for k, v in want.items() if not re.fullmatch(v, got.get(f"{m}-{k}", "").removeprefix("SYS:"))}
+            results.append(not wrong)
+            print(f"{'PASS' if not wrong else 'FAIL'} {p} {m}: found across styles, both ways and round, told and selected{': ' + str(wrong) if wrong else ''}")
+            look = [looks.get(f"{m}-{k}", k) for k in ("start", "first", "next", "round", "back")]
+            # found again from below, the first place is scrolled to with some lines above it
+            good = len(set(look[:3])) == 3 and look[2] == look[4] and look[3] not in (look[0], look[2])
+            results.append(good)
+            print(f"{'PASS' if good else 'FAIL'} {p} {m}: what is found is drawn as selected, and the same when found again{'' if good else ': ' + str(look)}")
+    print(f"{sum(results)}/{len(results)} search checks passed")
+    return not results or not all(results)
+
+
 def check_drawn(run, ftxt):
     """The view of the native profile: the guest compares its own pictures."""
     out, results = run / "upper" / "out", []
@@ -519,6 +544,8 @@ if __name__ == "__main__":
         sys.exit(check_rich(pathlib.Path(sys.argv[2]), *sys.argv[3:]))
     if len(sys.argv) >= 4 and sys.argv[1] == "checkanswers":
         sys.exit(check_answers(pathlib.Path(sys.argv[2]), sys.argv[3:]))
+    if len(sys.argv) >= 4 and sys.argv[1] == "checksearch":
+        sys.exit(check_search(pathlib.Path(sys.argv[2]), sys.argv[3:]))
     if len(sys.argv) >= 4 and sys.argv[1] == "checklinks":
         sys.exit(check_web(pathlib.Path(sys.argv[2]), sys.argv[3:]))
     if len(sys.argv) == 4 and sys.argv[1] == "checkdrawn":
